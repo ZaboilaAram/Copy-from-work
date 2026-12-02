@@ -3837,14 +3837,245 @@ def _w95dll_windll(name, *args, **kwargs):
     return _W95DLL_REAL_WINDLL_CLASS(name, *args, **kwargs)
 
 
+# # ----- the taskbar button of a borderless window (what WS_EX_APPWINDOW did): an invisible Tk window holds it ----------
+# def _w95tb_attach(root):
+    # import tkinter
+    # proxy = getattr(root, "_w95_taskbar", None)
+    # if proxy is not None:
+        # return
+    # try:
+        # proxy = tkinter.Toplevel(root)
+        # proxy.title(tkinter.Wm.wm_title(root) or "Bitpack")
+        # try:
+            # proxy.attributes("-alpha", 0.0)
+        # except tkinter.TclError:
+            # pass
+        # proxy.geometry("1x1+%d+%d" % (max(0, root.winfo_x()), max(0, root.winfo_y())))
+    # except tkinter.TclError:
+        # return
+    # root._w95_taskbar = proxy
+    # state = {"busy": False}
+
+    # def guarded(action):
+        # if state["busy"]:
+            # return
+        # state["busy"] = True
+        # try:
+            # action()
+        # except tkinter.TclError:
+            # pass
+        # finally:
+            # state["busy"] = False
+
+    # def bring_root(event=None):                                     # the taskbar button was pressed
+        # if event is not None and event.widget is not proxy:
+            # return
+        # guarded(lambda: (root.deiconify(), root.lift(), root.focus_force()))
+
+    # def hide_root(event):                                           # minimized from the taskbar
+        # if event.widget is proxy and str(proxy.state()) == "iconic":
+            # guarded(root.withdraw)
+
+    # def close_from_taskbar():
+        # handler = root.protocol("WM_DELETE_WINDOW")
+        # if handler:
+            # root.tk.call(handler)
+        # else:
+            # root.destroy()
+    # proxy.protocol("WM_DELETE_WINDOW", close_from_taskbar)
+    # proxy.bind("<FocusIn>", bring_root)
+    # proxy.bind("<Map>", bring_root)
+    # proxy.bind("<Unmap>", hide_root)
+    # tag = "W95Taskbar%d" % id(root)                                  # (a tool's own root.bind cannot replace these)
+
+    # def follow(event):
+        # if event.widget is not root:
+            # return
+        # if getattr(root, "_w95_taskbar", None) is not proxy:
+            # return
+        # try:
+            # if not proxy.winfo_exists():
+                # return
+            # if event.type == tkinter.EventType.Unmap and root.state() == "withdrawn":
+                # if str(proxy.state()) != "iconic":      # minimizat: butonul trebuie sa ramana
+                    # guarded(proxy.withdraw)
+            # elif event.type == tkinter.EventType.Map and proxy.state() == "withdrawn":
+                # guarded(proxy.deiconify)
+        # except tkinter.TclError:
+            # pass
+    # # def follow(event):
+        # # if event.widget is not root:
+            # # return
+        # # if getattr(root, "_w95_taskbar", None) is not proxy:     # proxy vechi, deja distrus
+            # # return
+        # # try:
+            # # if not proxy.winfo_exists():
+                # # return
+            # # if event.type == tkinter.EventType.Unmap and root.state() == "withdrawn":
+                # # guarded(proxy.withdraw)
+            # # elif event.type == tkinter.EventType.Map and proxy.state() == "withdrawn":
+                # # guarded(proxy.deiconify)
+        # # except tkinter.TclError:
+            # # pass
+    # # def follow(event):
+        # # if event.widget is not root:
+            # # return
+        # # if event.type == tkinter.EventType.Unmap and root.state() == "withdrawn":
+            # # guarded(proxy.withdraw)
+        # # elif event.type == tkinter.EventType.Map and proxy.state() == "withdrawn":
+            # # guarded(proxy.deiconify)
+    # root.bind_class(tag, "<Map>", follow)
+    # root.bind_class(tag, "<Unmap>", follow)
+    # root.bindtags((tag,) + tuple(t for t in root.bindtags() if t != tag))
+
+
+# def _w95tb_detach(root):
+    # import tkinter
+    # proxy = getattr(root, "_w95_taskbar", None)
+    # if proxy is None:
+        # return
+    # root._w95_taskbar = None
+    # tag = "W95Taskbar%d" % id(root)
+    # for sequence in ("<Map>", "<Unmap>"):                  # nu mai ascultam evenimentele unui proxy distrus
+        # try:
+            # root.unbind_class(tag, sequence)
+        # except tkinter.TclError:
+            # pass
+    # try:
+        # proxy.destroy()
+    # except Exception:
+        # pass
+# # def _w95tb_detach(root):
+    # # proxy = getattr(root, "_w95_taskbar", None)
+    # # if proxy is not None:
+        # # root._w95_taskbar = None
+        # # try:
+            # # proxy.destroy()
+        # # except Exception:
+            # # pass
+
+
+# def w95_install_no_dlls():
+    # import tkinter
+    # if getattr(_w95dll_ctypes, "_w95dll_installed", False):             # (pasted twice: installed once)
+        # return
+    # _w95dll_ctypes._w95dll_real_windll = _W95DLL_REAL_WINDLL
+    # _w95dll_ctypes._w95dll_real_oledll = _W95DLL_REAL_OLEDLL
+    # _w95dll_ctypes._w95dll_real_windll_class = _W95DLL_REAL_WINDLL_CLASS
+    # if _W95DLL_REAL_WINDLL is not None:
+        # _w95dll_ctypes.windll = _W95NoDllLoader(_W95DLL_REAL_WINDLL)
+    # if _W95DLL_REAL_OLEDLL is not None:
+        # _w95dll_ctypes.oledll = _W95NoDllLoader(_W95DLL_REAL_OLEDLL)
+    # if _W95DLL_REAL_WINDLL_CLASS is not None:
+        # _w95dll_ctypes.WinDLL = _w95dll_windll
+    # _w95dll_ctypes._w95dll_installed = True
+    # if _w95cmd_os.name != "nt":
+        # return
+    # real_override, real_title = tkinter.Wm.wm_overrideredirect, tkinter.Wm.wm_title
+    # real_iconify = tkinter.Wm.wm_iconify
+
+    # def override(self, boolean=None):
+        # # cu proxy: niciodata bara nativa (minimize merge prin proxy)
+        # if (boolean is not None and not boolean and isinstance(self, tkinter.Tk)
+                # and getattr(self, "_w95_taskbar", None) is not None):
+            # return ""
+        # result = real_override(self, boolean)
+        # if boolean is not None and isinstance(self, tkinter.Tk):
+            # (_w95tb_attach if boolean else _w95tb_detach)(self)
+        # return result
+
+    # def iconify(self):
+        # proxy = getattr(self, "_w95_taskbar", None) if isinstance(self, tkinter.Tk) else None
+        # if proxy is not None:
+            # try:
+                # proxy.iconify()          # butonul din taskbar ramane, minimizat
+                # self.withdraw()          # fereastra W95 dispare
+                # return ""
+            # except tkinter.TclError:
+                # pass
+        # return real_iconify(self)
+    # # real_override, real_title = tkinter.Wm.wm_overrideredirect, tkinter.Wm.wm_title
+
+    # # def override(self, boolean=None):
+        # # result = real_override(self, boolean)
+        # # if boolean is not None and isinstance(self, tkinter.Tk):
+            # # (_w95tb_attach if boolean else _w95tb_detach)(self)
+        # # return result
+
+    # def title(self, string=None):
+        # result = real_title(self, string)
+        # proxy = getattr(self, "_w95_taskbar", None) if string is not None else None
+        # if proxy is not None:
+            # try:
+                # real_title(proxy, string)
+            # except tkinter.TclError:
+                # pass
+        # return result
+    # tkinter.Wm.wm_overrideredirect = tkinter.Wm.overrideredirect = override
+    # tkinter.Wm.wm_iconify = tkinter.Wm.iconify = iconify
+    # tkinter.Wm.wm_title = tkinter.Wm.title = title
+
+
+# w95_install_no_dlls()
 # ----- the taskbar button of a borderless window (what WS_EX_APPWINDOW did): an invisible Tk window holds it ----------
+# The invisible window is a child of the tool's window. Tools that empty their window (for w in root.winfo_children():
+# w.destroy()) do not see it any more (winfo_children leaves it out), and if it is destroyed anyway it is made again.
+def _w95tb_alive(root):
+    """The invisible taskbar window of root, when it still exists; else None (and the dead one is forgotten)."""
+    proxy = getattr(root, "_w95_taskbar", None)
+    if proxy is None:
+        return None
+    try:
+        if proxy.winfo_exists():
+            return proxy
+    except Exception:
+        pass
+    try:
+        root._w95_taskbar = None
+    except Exception:
+        pass
+    return None
+
+
+def _w95tb_borderless(root):
+    """True when the window has no Windows frame (overrideredirect)."""
+    try:
+        return bool(int(root.tk.call("wm", "overrideredirect", root._w)))
+    except Exception:
+        return False
+
+
+def _w95tb_later(root, func):
+    """Runs func when Tk is idle. The command is the interpreter's own (not the window's), so it is still there if
+    the window is destroyed in between (an 'after' of the window then printed: invalid command name ...again)."""
+    app = root.tk
+    name = "w95tb_later_%d" % id(func)
+
+    def run():
+        try:
+            app.deletecommand(name)
+        except Exception:
+            pass
+        try:
+            func()
+        except Exception:
+            pass
+    try:
+        app.createcommand(name, run)
+        app.call("after", "idle", name)
+    except Exception:
+        pass
+
+
 def _w95tb_attach(root):
     import tkinter
-    proxy = getattr(root, "_w95_taskbar", None)
-    if proxy is not None:
+    if _w95tb_alive(root) is not None:
         return
     try:
+        if not root.winfo_exists():
+            return
         proxy = tkinter.Toplevel(root)
+        proxy._w95_taskbar_proxy = True                                  # (left out of winfo_children)
         proxy.title(tkinter.Wm.wm_title(root) or "Bitpack")
         try:
             proxy.attributes("-alpha", 0.0)
@@ -3873,8 +4104,11 @@ def _w95tb_attach(root):
         guarded(lambda: (root.deiconify(), root.lift(), root.focus_force()))
 
     def hide_root(event):                                           # minimized from the taskbar
-        if event.widget is proxy and str(proxy.state()) == "iconic":
-            guarded(root.withdraw)
+        try:
+            if event.widget is proxy and str(proxy.state()) == "iconic":
+                guarded(root.withdraw)
+        except tkinter.TclError:
+            pass
 
     def close_from_taskbar():
         handler = root.protocol("WM_DELETE_WINDOW")
@@ -3882,32 +4116,61 @@ def _w95tb_attach(root):
             root.tk.call(handler)
         else:
             root.destroy()
+
+    def lost(event):                                                # destroyed while the window still lives
+        if event.widget is not proxy or getattr(root, "_w95_taskbar", None) is not proxy:
+            return
+        root._w95_taskbar = None
+
+        def again():
+            try:
+                if root.winfo_exists() and _w95tb_borderless(root):
+                    _w95tb_attach(root)
+            except Exception:
+                pass
+        _w95tb_later(root, again)
     proxy.protocol("WM_DELETE_WINDOW", close_from_taskbar)
     proxy.bind("<FocusIn>", bring_root)
     proxy.bind("<Map>", bring_root)
     proxy.bind("<Unmap>", hide_root)
+    proxy.bind("<Destroy>", lost, add="+")
     tag = "W95Taskbar%d" % id(root)                                  # (a tool's own root.bind cannot replace these)
 
     def follow(event):
         if event.widget is not root:
             return
-        if event.type == tkinter.EventType.Unmap and root.state() == "withdrawn":
-            guarded(proxy.withdraw)
-        elif event.type == tkinter.EventType.Map and proxy.state() == "withdrawn":
-            guarded(proxy.deiconify)
+        current = _w95tb_alive(root)
+        if current is not proxy:                                    # an older taskbar window, already gone
+            return
+        try:
+            if event.type == tkinter.EventType.Unmap and str(root.state()) == "withdrawn":
+                if str(proxy.state()) != "iconic":                  # minimized: the button stays
+                    guarded(proxy.withdraw)
+            elif event.type == tkinter.EventType.Map and str(proxy.state()) == "withdrawn":
+                guarded(proxy.deiconify)
+        except tkinter.TclError:
+            pass
     root.bind_class(tag, "<Map>", follow)
     root.bind_class(tag, "<Unmap>", follow)
     root.bindtags((tag,) + tuple(t for t in root.bindtags() if t != tag))
 
 
 def _w95tb_detach(root):
+    import tkinter
     proxy = getattr(root, "_w95_taskbar", None)
-    if proxy is not None:
-        root._w95_taskbar = None
+    if proxy is None:
+        return
+    root._w95_taskbar = None                                        # (first: the Destroy handler does nothing)
+    tag = "W95Taskbar%d" % id(root)
+    for sequence in ("<Map>", "<Unmap>"):                           # no more events for a destroyed taskbar window
         try:
-            proxy.destroy()
-        except Exception:
+            root.unbind_class(tag, sequence)
+        except tkinter.TclError:
             pass
+    try:
+        proxy.destroy()
+    except Exception:
+        pass
 
 
 def w95_install_no_dlls():
@@ -3927,28 +4190,56 @@ def w95_install_no_dlls():
     if _w95cmd_os.name != "nt":
         return
     real_override, real_title = tkinter.Wm.wm_overrideredirect, tkinter.Wm.wm_title
+    real_iconify = tkinter.Wm.wm_iconify
+    real_children = tkinter.Misc.winfo_children
 
     def override(self, boolean=None):
+        if boolean is not None and not boolean and isinstance(self, tkinter.Tk) and _w95tb_borderless(self):
+            # a window with the Windows 95 title bar keeps it: minimize goes through the taskbar window
+            if _w95tb_alive(self) is None:
+                _w95tb_attach(self)
+            if _w95tb_alive(self) is not None:
+                return ""
         result = real_override(self, boolean)
         if boolean is not None and isinstance(self, tkinter.Tk):
             (_w95tb_attach if boolean else _w95tb_detach)(self)
         return result
 
+    def iconify(self):
+        if isinstance(self, tkinter.Tk):
+            proxy = _w95tb_alive(self)
+            if proxy is None and _w95tb_borderless(self):
+                _w95tb_attach(self)
+                proxy = _w95tb_alive(self)
+            if proxy is not None:
+                try:
+                    proxy.iconify()          # the taskbar button stays, minimized
+                    self.withdraw()          # the Windows 95 window goes away
+                    return ""
+                except tkinter.TclError:
+                    pass
+        return real_iconify(self)
+
     def title(self, string=None):
         result = real_title(self, string)
-        proxy = getattr(self, "_w95_taskbar", None) if string is not None else None
+        proxy = _w95tb_alive(self) if string is not None and isinstance(self, tkinter.Tk) else None
         if proxy is not None:
             try:
                 real_title(proxy, string)
             except tkinter.TclError:
                 pass
         return result
+
+    def children(self):
+        """winfo_children without the invisible taskbar window (a tool that empties its window keeps it)."""
+        return [w for w in real_children(self) if not getattr(w, "_w95_taskbar_proxy", False)]
     tkinter.Wm.wm_overrideredirect = tkinter.Wm.overrideredirect = override
+    tkinter.Wm.wm_iconify = tkinter.Wm.iconify = iconify
     tkinter.Wm.wm_title = tkinter.Wm.title = title
+    tkinter.Misc.winfo_children = children
 
 
 w95_install_no_dlls()
-
 
 # ═════ TK INTERPRETERS ONLY DELETED BY THE MAIN THREAD
 # (against "Tcl_AsyncDelete: async handler deleted by the wrong thread", which stops all of Bitpack)
@@ -5267,97 +5558,97 @@ def bpk95_import(source_path, db_path, script=None):
         memory.close()
     return tables, replaced
     
-def bpk95_encode(script):
-    """Textul SQL -> sirul de caractere din init.bpk95."""
-    import base64
-    import hashlib
-    import zlib
-    payload = zlib.compress(script.encode("utf-8"), 9)
-    checksum = hashlib.sha256(payload).hexdigest()[:16]
-    return "%s:%s:%s:%s" % (BPK95_MAGIC, BPK95_VERSION, checksum, base64.b64encode(payload).decode("ascii"))
+# def bpk95_encode(script):
+    # """Textul SQL -> sirul de caractere din init.bpk95."""
+    # import base64
+    # import hashlib
+    # import zlib
+    # payload = zlib.compress(script.encode("utf-8"), 9)
+    # checksum = hashlib.sha256(payload).hexdigest()[:16]
+    # return "%s:%s:%s:%s" % (BPK95_MAGIC, BPK95_VERSION, checksum, base64.b64encode(payload).decode("ascii"))
 
 
-def bpk95_decode(text):
-    """Sirul de caractere din init.bpk95 -> textul SQL. Un fisier vechi (text SQL) ramane cum e."""
-    import base64
-    import binascii
-    import hashlib
-    import zlib
-    text = text.strip().lstrip("\ufeff")
-    if not text.startswith(BPK95_MAGIC + ":"):
-        return text                                   # fisier vechi sau .sql: deja text SQL
-    parts = text.split(":", 3)
-    if len(parts) != 4 or parts[1] != BPK95_VERSION:
-        raise ValueError("Unknown init.bpk95 format (version %s)." % (parts[1] if len(parts) > 1 else "?"))
-    try:
-        payload = base64.b64decode("".join(parts[3].split()), validate=True)
-    except (binascii.Error, ValueError):
-        raise ValueError("The .bpk95 file is damaged (it is not a valid character string).")
-    if hashlib.sha256(payload).hexdigest()[:16] != parts[2]:
-        raise ValueError("The .bpk95 file is damaged (checksum mismatch).")
-    try:
-        return zlib.decompress(payload).decode("utf-8")
-    except (zlib.error, UnicodeDecodeError):
-        raise ValueError("The .bpk95 file is damaged (it cannot be unpacked).")
+# def bpk95_decode(text):
+    # """Sirul de caractere din init.bpk95 -> textul SQL. Un fisier vechi (text SQL) ramane cum e."""
+    # import base64
+    # import binascii
+    # import hashlib
+    # import zlib
+    # text = text.strip().lstrip("\ufeff")
+    # if not text.startswith(BPK95_MAGIC + ":"):
+        # return text                                   # fisier vechi sau .sql: deja text SQL
+    # parts = text.split(":", 3)
+    # if len(parts) != 4 or parts[1] != BPK95_VERSION:
+        # raise ValueError("Unknown init.bpk95 format (version %s)." % (parts[1] if len(parts) > 1 else "?"))
+    # try:
+        # payload = base64.b64decode("".join(parts[3].split()), validate=True)
+    # except (binascii.Error, ValueError):
+        # raise ValueError("The .bpk95 file is damaged (it is not a valid character string).")
+    # if hashlib.sha256(payload).hexdigest()[:16] != parts[2]:
+        # raise ValueError("The .bpk95 file is damaged (checksum mismatch).")
+    # try:
+        # return zlib.decompress(payload).decode("utf-8")
+    # except (zlib.error, UnicodeDecodeError):
+        # raise ValueError("The .bpk95 file is damaged (it cannot be unpacked).")
 
 
-def bpk95_read_script(path):
-    """Scriptul SQL dintr-un fisier .bpk95 (nou sau vechi) sau .sql."""
-    with open(path, "r", encoding="utf-8-sig") as handle:
-        return bpk95_decode(handle.read())
+# def bpk95_read_script(path):
+    # """Scriptul SQL dintr-un fisier .bpk95 (nou sau vechi) sau .sql."""
+    # with open(path, "r", encoding="utf-8-sig") as handle:
+        # return bpk95_decode(handle.read())
 
 
-def bpk95_stamp(script):
-    """Data din antetul scriptului ('-- Generated: ...') sau ''."""
-    for line in script.split("\n")[:8]:
-        if line.startswith("-- Generated:"):
-            return line.replace("-- Generated:", "").strip()
-    return ""
+# def bpk95_stamp(script):
+    # """Data din antetul scriptului ('-- Generated: ...') sau ''."""
+    # for line in script.split("\n")[:8]:
+        # if line.startswith("-- Generated:"):
+            # return line.replace("-- Generated:", "").strip()
+    # return ""
 
 
-def bpk95_export(db_path, out_path, plain_sql=False):
-    """Exporta baza in out_path: sir de caractere (.bpk95) sau text SQL (plain_sql=True, .sql).
-    -> (tabele, instructiuni, marime in octeti). Un export esuat nu lasa un fisier pe jumatate."""
-    import os
-    if not os.path.isfile(db_path):
-        raise FileNotFoundError("Config/dbo_bitpack.db not found.")
-    script, tables, statements = bpk95_dump_sql(db_path, os.path.basename(out_path))
-    folder = os.path.dirname(out_path)
-    if folder and not os.path.isdir(folder):
-        os.makedirs(folder)
-    temp = out_path + ".part"
-    with open(temp, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(script if plain_sql else bpk95_encode(script))
-    os.replace(temp, out_path)
-    return tables, statements, os.path.getsize(out_path)
+# def bpk95_export(db_path, out_path, plain_sql=False):
+    # """Exporta baza in out_path: sir de caractere (.bpk95) sau text SQL (plain_sql=True, .sql).
+    # -> (tabele, instructiuni, marime in octeti). Un export esuat nu lasa un fisier pe jumatate."""
+    # import os
+    # if not os.path.isfile(db_path):
+        # raise FileNotFoundError("Config/dbo_bitpack.db not found.")
+    # script, tables, statements = bpk95_dump_sql(db_path, os.path.basename(out_path))
+    # folder = os.path.dirname(out_path)
+    # if folder and not os.path.isdir(folder):
+        # os.makedirs(folder)
+    # temp = out_path + ".part"
+    # with open(temp, "w", encoding="utf-8", newline="\n") as handle:
+        # handle.write(script if plain_sql else bpk95_encode(script))
+    # os.replace(temp, out_path)
+    # return tables, statements, os.path.getsize(out_path)
 
 
-def bpk95_import(source_path, db_path, script=None):
-    """Reconstruieste db_path din source_path (.bpk95 nou / vechi sau .sql). Creeaza Config si
-    dbo_bitpack.db daca lipsesc. Scriptul ruleaza intai intr-o baza in memorie: daca are o eroare,
-    baza existenta ramane neatinsa. -> (tabele, True daca exista o baza care a fost inlocuita)."""
-    import os
-    import sqlite3
-    if script is None:
-        script = bpk95_read_script(source_path)
-    memory = sqlite3.connect(":memory:")
-    try:
-        memory.executescript(script)
-        memory.commit()
-        tables = memory.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
-                                "AND name NOT LIKE 'sqlite_%'").fetchone()[0]
-        folder = os.path.dirname(db_path)
-        if folder and not os.path.isdir(folder):
-            os.makedirs(folder)
-        replaced = os.path.isfile(db_path) and os.path.getsize(db_path) > 0
-        target = sqlite3.connect(db_path, timeout=10)
-        try:
-            memory.backup(target)                     # baza noua inlocuieste tot continutul, dintr-o data
-        finally:
-            target.close()
-    finally:
-        memory.close()
-    return tables, replaced
+# def bpk95_import(source_path, db_path, script=None):
+    # """Reconstruieste db_path din source_path (.bpk95 nou / vechi sau .sql). Creeaza Config si
+    # dbo_bitpack.db daca lipsesc. Scriptul ruleaza intai intr-o baza in memorie: daca are o eroare,
+    # baza existenta ramane neatinsa. -> (tabele, True daca exista o baza care a fost inlocuita)."""
+    # import os
+    # import sqlite3
+    # if script is None:
+        # script = bpk95_read_script(source_path)
+    # memory = sqlite3.connect(":memory:")
+    # try:
+        # memory.executescript(script)
+        # memory.commit()
+        # tables = memory.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table' "
+                                # "AND name NOT LIKE 'sqlite_%'").fetchone()[0]
+        # folder = os.path.dirname(db_path)
+        # if folder and not os.path.isdir(folder):
+            # os.makedirs(folder)
+        # replaced = os.path.isfile(db_path) and os.path.getsize(db_path) > 0
+        # target = sqlite3.connect(db_path, timeout=10)
+        # try:
+            # memory.backup(target)                     # baza noua inlocuieste tot continutul, dintr-o data
+        # finally:
+            # target.close()
+    # finally:
+        # memory.close()
+    # return tables, replaced
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # PRODUCT KEY (Windows 95 look). Everything it needs is inside this function (nothing else at module level).
@@ -17067,9 +17358,6 @@ LIMITS TO KNOW
 - Junk File Manager (junk/manager)
   Finds temporary and leftover files and cleans them up
 
-- Device Manager (device/manager)
-  The devices of the PC, grouped by type
-
 - Terminal (terminal/terminal)
   A command line with all the Bitpack commands (the cmd and the PowerShell ones): HELP lists them, help <command> explains one
 
@@ -17420,7 +17708,6 @@ SPECIALIZED TOOL ACCOUNTS:
 - dataplotter/dataplotter - Simple data plotter
 - dbobitpackdash/dbobitpackdash - dbo_bitpack.db database viewer dashboard
 - decisiontree/decisiontree - Decision tree designer
-- device/manager - Device manager
 - diagram/beta - Diagram creation and editing (beta version)
 - disktool/utility - Disk utility visualizer
 - docmrg/docmrg - Documente merge tool
@@ -18914,8 +19201,439 @@ def on_auto_login_check():
     # When unchecked - do nothing, just ignore the auto-login file
 
 def open_current_folder_for_Multiapp():
-    current_dir = os.getcwd()
-    os.startfile(current_dir)
+    """Open Bitpack Folder (login window): a Windows 95 Explorer that shows the Bitpack folder and its subfolders,
+    and cannot go above it. Folders open with a double-click; text files open in a viewer; nothing is started in
+    Windows."""
+    import os
+    import time
+    import tkinter as tk
+    import tkinter.font as tkfont
+
+    FACE, SHADOW, LIGHT, NAVY, BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#000000"
+    FONT = ("MS Sans Serif", 8)
+    FONT_B = ("MS Sans Serif", 8, "bold")
+    MONO = ("Courier New", 9)
+    TEXT_TYPES = {".txt", ".log", ".csv", ".json", ".ini", ".cfg", ".conf", ".md", ".py", ".sql", ".xml", ".html",
+                  ".htm", ".css", ".js", ".bat", ".cmd", ".ps1", ".yaml", ".yml", ".lic95", ".bpk95", ".tplg95"}
+    ROOT_DIR = os.path.realpath(os.getcwd())
+    ROOT_NAME = os.path.basename(ROOT_DIR.rstrip("\\/")) or ROOT_DIR
+
+    owner = tk._default_root
+    existing = getattr(owner, "_bitpack_explorer", None) if owner is not None else None
+    try:
+        if existing is not None and existing.winfo_exists():
+            existing.deiconify()
+            existing.lift()
+            existing.focus_force()
+            return
+    except tk.TclError:
+        pass
+
+    def inside(path):
+        """True for the Bitpack folder and what is below it (links that lead out of it count as outside)."""
+        try:
+            real = os.path.realpath(path)
+            return os.path.normcase(os.path.commonpath([real, ROOT_DIR])) == os.path.normcase(ROOT_DIR)
+        except ValueError:                                    # (another drive)
+            return False
+
+    def shown_path(path):
+        rel = os.path.relpath(path, ROOT_DIR)
+        return ROOT_NAME if rel == "." else os.path.join(ROOT_NAME, rel)
+
+    def size_text(size):
+        kb = (size + 1023) // 1024
+        return "{:,}KB".format(kb) if kb < 10240 else "{:,.1f}MB".format(size / 1048576.0)
+
+    def type_text(name, is_dir):
+        if is_dir:
+            return "File Folder"
+        ext = os.path.splitext(name)[1][1:]
+        return (ext.upper() + " File") if ext else "File"
+
+    def subfolders(path):
+        try:
+            return sorted([e.name for e in os.scandir(path) if e.is_dir(follow_symlinks=False) and inside(e.path)],
+                          key=str.lower)
+        except OSError:
+            return []
+
+    # ----- the window (Windows 95 title bar, in front of the login) -------------------------------------------
+    win = tk.Toplevel(owner) if owner is not None else tk.Tk()
+    if owner is not None:
+        owner._bitpack_explorer = win
+        try:
+            win.transient(owner)
+        except tk.TclError:
+            pass
+    win.title("Exploring - %s" % ROOT_NAME)
+    win.overrideredirect(True)
+    win.configure(bg=FACE, bd=2, relief="raised")
+    width, height = min(820, win.winfo_screenwidth() - 60), min(540, win.winfo_screenheight() - 100)
+    win.geometry("%dx%d+%d+%d" % (width, height, (win.winfo_screenwidth() - width) // 2,
+                                  (win.winfo_screenheight() - height) // 3))
+    state = {"folder": ROOT_DIR, "entries": [], "sort": "name", "reverse": False, "max": None, "open": {ROOT_DIR}}
+    marlett = "Marlett" in tkfont.families(win)
+    glyphs = {"max": "1", "restore": "2", "close": "r"} if marlett else {"max": "[]", "restore": "=", "close": "X"}
+    pixel = tk.PhotoImage(master=win, width=1, height=1)
+    win._bitpack_pixel = pixel
+
+    def image(parts):
+        img = tk.PhotoImage(master=win, width=16, height=16)
+        for colour, x0, y0, x1, y1 in parts:
+            img.put(colour, to=(x0, y0, x1, y1))
+        return img
+    folder_parts = [("#808000", 1, 3, 7, 5), ("#808000", 1, 4, 15, 14), ("#ffff80", 2, 5, 14, 13),
+                    ("#ffff80", 2, 4, 6, 5)]
+    icons = {"folder": image(folder_parts),
+             "open": image(folder_parts + [("#ffffc0", 3, 7, 15, 13)]),
+             "file": image([("#000000", 3, 1, 13, 15), ("#ffffff", 4, 2, 12, 14), ("#808080", 10, 2, 12, 4),
+                            ("#808080", 5, 6, 11, 7), ("#808080", 5, 9, 11, 10)]),
+             "up": image(folder_parts + [("#000000", 7, 7, 8, 12), ("#000000", 5, 9, 10, 10),
+                                         ("#000000", 6, 8, 9, 9)])}
+    win._bitpack_icons = icons
+
+    bar = tk.Frame(win, bg=NAVY, height=20)
+    bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
+    bar.pack_propagate(False)
+    tk.Label(bar, image=icons["open"], bg=NAVY).pack(side="left", padx=(2, 3))
+    title = tk.Label(bar, text="Exploring - %s" % ROOT_NAME, bg=NAVY, fg=LIGHT, font=FONT_B, anchor="w")
+    title.pack(side="left", fill="x", expand=True)
+
+    def caption(key, command):
+        return tk.Button(bar, text=glyphs[key], command=command, font=("Marlett", 7) if marlett else FONT_B,
+                         image=pixel, compound="center", width=12, height=10, padx=0, pady=0, bg=FACE,
+                         activebackground=FACE, relief="raised", bd=2, highlightthickness=0, takefocus=0)
+
+    def close():
+        if owner is not None and getattr(owner, "_bitpack_explorer", None) is win:
+            owner._bitpack_explorer = None
+        win.destroy()
+
+    def toggle_max():
+        if state["max"]:
+            win.geometry(state["max"])
+            state["max"] = None
+            max_button.config(text=glyphs["max"])
+        else:
+            state["max"] = win.geometry()
+            area = None
+            try:
+                area = w95_work_area()                         # the screen without the taskbar (global layer)
+            except Exception:
+                area = None
+            x, y, right, bottom = area or (0, 0, win.winfo_screenwidth(), win.winfo_screenheight() - 40)
+            win.geometry("%dx%d+%d+%d" % (right - x, bottom - y, x, y))
+            max_button.config(text=glyphs["restore"])
+    caption("close", close).pack(side="right", padx=2)
+    max_button = caption("max", toggle_max)
+    max_button.pack(side="right")
+
+    def press(event):
+        win._drag = (event.x_root - win.winfo_x(), event.y_root - win.winfo_y())
+
+    def drag(event):
+        if not state["max"]:
+            win.geometry("+%d+%d" % (event.x_root - win._drag[0], event.y_root - win._drag[1]))
+    for widget in (bar, title):
+        widget.bind("<ButtonPress-1>", press)
+        widget.bind("<B1-Motion>", drag)
+        widget.bind("<Double-Button-1>", lambda e: toggle_max())
+
+    # ----- toolbar: Up, the address (inside Bitpack), Copy Path ----------------------------------------------
+    toolbar = tk.Frame(win, bg=FACE, bd=1, relief="raised")
+    toolbar.pack(side="top", fill="x")
+    up_button = tk.Button(toolbar, image=icons["up"], width=22, height=20, bg=FACE, activebackground=FACE, bd=2,
+                          relief="raised", highlightthickness=0, takefocus=0, command=lambda: go_up())
+    up_button.pack(side="left", padx=(4, 2), pady=3)
+    tk.Label(toolbar, text="Address:", font=FONT, bg=FACE).pack(side="left", padx=(6, 2))
+    address = tk.Label(toolbar, text="", font=FONT, bg=LIGHT, relief="sunken", bd=2, anchor="w", padx=4)
+    address.pack(side="left", fill="x", expand=True, padx=(0, 6), pady=3)
+    tk.Button(toolbar, text="Copy Path", font=FONT, bg=FACE, activebackground=FACE, bd=2, relief="raised",
+              highlightthickness=0, takefocus=0, command=lambda: copy_path()).pack(side="right", padx=4)
+
+    # ----- status bar ----------------------------------------------------------------------------------------
+    status = tk.Frame(win, bg=FACE)
+    status.pack(side="bottom", fill="x", padx=2, pady=(0, 2))
+    grip = tk.Canvas(status, width=14, height=14, bg=FACE, bd=0, highlightthickness=0,
+                     cursor="size_nw_se" if os.name == "nt" else "bottom_right_corner")
+    for i in (2, 6, 10):
+        grip.create_line(13, i, i, 13, fill=LIGHT)
+        grip.create_line(13, i + 1, i + 1, 13, fill=SHADOW)
+    grip.pack(side="right", anchor="se")
+
+    def grip_press(event):
+        win._resize = (event.x_root, event.y_root, win.winfo_width(), win.winfo_height())
+
+    def grip_drag(event):
+        if not state["max"]:
+            x0, y0, w0, h0 = win._resize
+            win.geometry("%dx%d" % (max(520, w0 + event.x_root - x0), max(320, h0 + event.y_root - y0)))
+    grip.bind("<ButtonPress-1>", grip_press)
+    grip.bind("<B1-Motion>", grip_drag)
+    status_right = tk.Label(status, text="", font=FONT, bg=FACE, relief="sunken", bd=1, width=22, anchor="w", padx=4)
+    status_right.pack(side="right", padx=1)
+    status_left = tk.Label(status, text="", font=FONT, bg=FACE, relief="sunken", bd=1, anchor="w", padx=4)
+    status_left.pack(side="left", fill="x", expand=True, padx=1)
+
+    # ----- the two panes: All Folders (tree) and the contents -----------------------------------------------
+    panes = tk.PanedWindow(win, orient="horizontal", sashwidth=5, sashrelief="raised", bg=FACE, bd=0)
+    panes.pack(fill="both", expand=True, padx=4, pady=4)
+    left = tk.Frame(panes, bg=FACE)
+    panes.add(left, minsize=150, width=230)
+    tk.Label(left, text="All Folders", font=FONT_B, bg=FACE, anchor="w", relief="raised", bd=1).pack(fill="x")
+    tree_holder = tk.Frame(left, bg=LIGHT, bd=2, relief="sunken")
+    tree_holder.pack(fill="both", expand=True)
+    tree_scroll = tk.Scrollbar(tree_holder, orient="vertical")
+    tree_scroll.pack(side="right", fill="y")
+    tree = tk.Text(tree_holder, font=FONT, bg=LIGHT, bd=0, highlightthickness=0, wrap="none", cursor="arrow",
+                   yscrollcommand=tree_scroll.set, spacing1=1, width=28)
+    tree.pack(fill="both", expand=True)
+    tree_scroll.config(command=tree.yview)
+    tree.tag_configure("current", background=NAVY, foreground=LIGHT)
+    tree.bind("<Key>", lambda e: "break")
+
+    right = tk.Frame(panes, bg=FACE)
+    panes.add(right, minsize=300)
+    header = tk.Canvas(right, height=18, bg=FACE, highlightthickness=0, bd=0)
+    header.pack(fill="x")
+    list_holder = tk.Frame(right, bg=LIGHT, bd=2, relief="sunken")
+    list_holder.pack(fill="both", expand=True)
+    list_scroll = tk.Scrollbar(list_holder, orient="vertical")
+    list_scroll.pack(side="right", fill="y")
+    listing = tk.Listbox(list_holder, font=MONO, bg=LIGHT, bd=0, highlightthickness=0, activestyle="none",
+                         selectbackground=NAVY, selectforeground=LIGHT, selectmode="extended", exportselection=False,
+                         yscrollcommand=list_scroll.set)
+    listing.pack(fill="both", expand=True)
+    list_scroll.config(command=listing.yview)
+    columns = (("Name", "name", 34), ("Size", "size", 10), ("Type", "type", 14), ("Modified", "mtime", 16))
+    char = tkfont.Font(font=MONO).measure("0")
+
+    def row_text(entry):
+        name = entry["name"] + ("\\" if entry["is_dir"] else "")
+        name = name if len(name) <= 33 else name[:32] + "~"
+        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["mtime"])) if entry["mtime"] else ""
+        return " %-34s%10s  %-14s%s" % (name, "" if entry["is_dir"] else size_text(entry["size"]),
+                                        type_text(entry["name"], entry["is_dir"])[:13], stamp)
+
+    def draw_header():
+        header.delete("all")
+        x = 2
+        for title_, key, width_ in columns:
+            w = width_ * char + (char if key == "name" else 2 * char if key == "size" else 0)
+            header.create_rectangle(x, 0, x + w, 17, fill=FACE, outline="")
+            header.create_line(x, 17, x, 0, x + w - 1, 0, fill=LIGHT)
+            header.create_line(x, 17, x + w - 1, 17, x + w - 1, 0, fill=SHADOW)
+            mark = (" v" if state["reverse"] else " ^") if key == state["sort"] else ""
+            header.create_text(x + 5, 9, text=title_ + mark, anchor="w", font=FONT)
+            header.create_rectangle(x, 0, x + w, 17, outline="", fill="", tags=("col", key))
+            x += w
+
+    def header_click(event):
+        x = 2
+        for title_, key, width_ in columns:
+            w = width_ * char + (char if key == "name" else 2 * char if key == "size" else 0)
+            if x <= event.x < x + w:
+                state["reverse"] = not state["reverse"] if state["sort"] == key else False
+                state["sort"] = key
+                fill_list()
+                return
+            x += w
+    header.bind("<Button-1>", header_click)
+
+    def fill_list():
+        folder = state["folder"]
+        entries = []
+        try:
+            items = list(os.scandir(folder))
+        except OSError as exc:
+            status_left.config(text="%s is not accessible: %s" % (shown_path(folder), exc.strerror or exc))
+            items = []
+        for item in items:
+            try:
+                is_dir = item.is_dir(follow_symlinks=False)
+                if not inside(item.path):                     # a link that leads out of the Bitpack folder
+                    continue
+                info = item.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            entries.append({"name": item.name, "path": item.path, "is_dir": is_dir,
+                            "size": 0 if is_dir else info.st_size, "mtime": info.st_mtime})
+        key = state["sort"]
+
+        def order(e):
+            return {"name": e["name"].lower(), "size": e["size"], "type": type_text(e["name"], e["is_dir"]).lower(),
+                    "mtime": e["mtime"]}[key]
+        folders = sorted([e for e in entries if e["is_dir"]], key=order, reverse=state["reverse"])
+        files = sorted([e for e in entries if not e["is_dir"]], key=order, reverse=state["reverse"])
+        state["entries"] = folders + files
+        listing.delete(0, "end")
+        for entry in state["entries"]:
+            listing.insert("end", row_text(entry))
+            if entry["is_dir"]:
+                listing.itemconfig("end", fg="#000080")
+        total = sum(e["size"] for e in files)
+        status_left.config(text="%d object(s)" % len(state["entries"]))
+        status_right.config(text=size_text(total) if files else "")
+        draw_header()
+
+    def fill_tree():
+        tree.config(state="normal")
+        tree.delete("1.0", "end")
+        tree._rows = []
+
+        def add(path, depth):
+            is_open = path in state["open"]
+            children = subfolders(path)
+            marker = ("[-]" if is_open else "[+]") if children else "   "
+            name = ROOT_NAME if path == ROOT_DIR else os.path.basename(path)
+            tree.insert("end", "  " * depth + marker + " ")
+            tree.image_create("end", image=icons["open" if path == state["folder"] else "folder"], padx=2)
+            tree.insert("end", " " + name + "\n", ("current",) if path == state["folder"] else ())
+            tree._rows.append((path, bool(children)))
+            if is_open:
+                for child in children:
+                    add(os.path.join(path, child), depth + 1)
+        add(ROOT_DIR, 0)
+
+    def tree_click(event):
+        index = int(tree.index("@%d,%d" % (event.x, event.y)).split(".")[0]) - 1
+        rows = getattr(tree, "_rows", [])
+        if not 0 <= index < len(rows):
+            return "break"
+        path, has_children = rows[index]
+        line = tree.get("%d.0" % (index + 1), "%d.end" % (index + 1))
+        marker_at = len(line) - len(line.lstrip(" "))
+        column = int(tree.index("@%d,%d" % (event.x, event.y)).split(".")[1])
+        if has_children and marker_at <= column <= marker_at + 3:            # [+] / [-]: open or close
+            state["open"].symmetric_difference_update({path})
+            fill_tree()
+            return "break"
+        navigate(path)
+        return "break"
+    tree.bind("<Button-1>", tree_click)
+
+    def navigate(path):
+        if not inside(path) or not os.path.isdir(path):
+            return
+        state["folder"] = os.path.realpath(path)
+        parent = state["folder"]
+        while os.path.normcase(parent) != os.path.normcase(ROOT_DIR):          # the folders above it are opened
+            parent = os.path.dirname(parent)
+            state["open"].add(parent)
+        address.config(text=shown_path(state["folder"]))
+        up_button.config(state="disabled" if os.path.normcase(state["folder"]) == os.path.normcase(ROOT_DIR)
+                         else "normal")
+        title.config(text="Exploring - %s" % shown_path(state["folder"]))
+        fill_list()
+        fill_tree()
+
+    def go_up():
+        if os.path.normcase(state["folder"]) != os.path.normcase(ROOT_DIR):
+            navigate(os.path.dirname(state["folder"]))
+
+    def selected():
+        return [state["entries"][i] for i in listing.curselection() if i < len(state["entries"])]
+
+    def copy_path():
+        paths = [e["path"] for e in selected()] or [state["folder"]]
+        win.clipboard_clear()
+        win.clipboard_append("\n".join(paths))
+        status_left.config(text="Copied: %s" % ("%d path(s)" % len(paths) if len(paths) > 1 else paths[0]))
+
+    def view_file(entry):
+        """Text files in a Windows 95 viewer (read only)."""
+        try:
+            with open(entry["path"], "rb") as fh:
+                data = fh.read(2 * 1048576)
+        except OSError as exc:
+            status_left.config(text="Cannot open %s: %s" % (entry["name"], exc.strerror or exc))
+            return
+        for encoding in ("utf-8-sig", "cp1250", "latin-1"):
+            try:
+                text = data.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                continue
+        viewer = tk.Toplevel(win)
+        viewer.overrideredirect(True)
+        viewer.configure(bg=FACE, bd=2, relief="raised")
+        viewer.transient(win)
+        vbar = tk.Frame(viewer, bg=NAVY, height=20)
+        vbar.pack(fill="x", padx=1, pady=(1, 0))
+        vbar.pack_propagate(False)
+        vtitle = tk.Label(vbar, text="%s - Viewer" % entry["name"], bg=NAVY, fg=LIGHT, font=FONT_B, anchor="w")
+        vtitle.pack(side="left", padx=4, fill="x", expand=True)
+        tk.Button(vbar, text=glyphs["close"], command=viewer.destroy, font=("Marlett", 7) if marlett else FONT_B,
+                  image=pixel, compound="center", width=12, height=10, padx=0, pady=0, bg=FACE, activebackground=FACE,
+                  relief="raised", bd=2, highlightthickness=0, takefocus=0).pack(side="right", padx=2)
+
+        def vpress(event):
+            viewer._drag = (event.x_root - viewer.winfo_x(), event.y_root - viewer.winfo_y())
+        for widget in (vbar, vtitle):
+            widget.bind("<ButtonPress-1>", vpress)
+            widget.bind("<B1-Motion>", lambda e: viewer.geometry("+%d+%d" % (e.x_root - viewer._drag[0],
+                                                                                e.y_root - viewer._drag[1])))
+        holder = tk.Frame(viewer, bg=LIGHT, bd=2, relief="sunken")
+        holder.pack(fill="both", expand=True, padx=6, pady=6)
+        ys = tk.Scrollbar(holder, orient="vertical")
+        ys.pack(side="right", fill="y")
+        xs = tk.Scrollbar(holder, orient="horizontal")
+        xs.pack(side="bottom", fill="x")
+        body = tk.Text(holder, font=MONO, bg=LIGHT, bd=0, highlightthickness=0, wrap="none", width=90, height=28,
+                       yscrollcommand=ys.set, xscrollcommand=xs.set)
+        body.pack(fill="both", expand=True)
+        ys.config(command=body.yview)
+        xs.config(command=body.xview)
+        body.insert("1.0", text + ("\n\n[... only the first 2 MB are shown]" if len(data) >= 2 * 1048576 else ""))
+        body.bind("<Key>", lambda e: None if (e.state & 4 and e.keysym.lower() in ("c", "a")) or e.keysym in (
+            "Up", "Down", "Left", "Right", "Prior", "Next", "Home", "End") else "break")
+        tk.Button(viewer, text="Close", width=9, font=FONT_B, bg=FACE, activebackground=FACE, relief="raised", bd=2,
+                  highlightthickness=1, highlightbackground=BLACK, command=viewer.destroy).pack(pady=(0, 8))
+        viewer.bind("<Escape>", lambda e: viewer.destroy())
+        viewer.update_idletasks()
+        viewer.geometry("+%d+%d" % (win.winfo_rootx() + 40, win.winfo_rooty() + 40))
+        viewer.lift()
+        viewer.focus_force()
+
+    def open_entry(event=None):
+        items = selected()
+        if not items:
+            return
+        entry = items[0]
+        if entry["is_dir"]:
+            navigate(entry["path"])
+        elif os.path.splitext(entry["name"])[1].lower() in TEXT_TYPES:
+            view_file(entry)
+        else:
+            status_left.config(text="%s: no viewer here for this type of file (Copy Path gives its path)." %
+                               entry["name"])
+
+    def context_menu(event):
+        index = listing.nearest(event.y)
+        if index >= 0 and index not in listing.curselection():
+            listing.selection_clear(0, "end")
+            listing.selection_set(index)
+        menu = tk.Menu(win, tearoff=0, font=FONT, bg=FACE, activebackground=NAVY, activeforeground=LIGHT)
+        menu.add_command(label="Open", command=open_entry)
+        menu.add_command(label="Copy Path", command=copy_path)
+        menu.add_separator()
+        menu.add_command(label="Up One Level", command=go_up)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    listing.bind("<Double-Button-1>", open_entry)
+    listing.bind("<Return>", open_entry)
+    listing.bind("<BackSpace>", lambda e: go_up())
+    listing.bind("<Button-3>", context_menu)
+    win.bind("<Escape>", lambda e: close())
+    win.bind("<F5>", lambda e: navigate(state["folder"]))
+    navigate(ROOT_DIR)
+    win.lift()
+    win.focus_force()
+    listing.focus_set()
 
 def show_auto_login_popup():
     """Shows popup for entering auto-login data"""
@@ -38584,7 +39302,7 @@ if testvarr == 12:
                 self.status_label.config(text=text)
 
             def show_about(self):
-                mbox.showinfo("About %s" % TITLE, "Bitpack\n%s\nVersion 2.0\n\n%s\n\n\u00a9 2026 Muap Team" % (
+                mbox.showinfo("About %s" % TITLE, "Bitpack\n%s\nVersion 2.0\n\n%s\n\n2026 Muap Team" % (
                     TITLE, "Make quizzes with multiple response, true/false and open questions, then take them and keep "
                     "the results." if MAKER else "Take the quizzes and see your results."), parent=self.root_QIUIZZZ)
 
@@ -40692,7 +41410,7 @@ if testvarr2 == 122:
                 self.status_label.config(text=text)
 
             def show_about(self):
-                mbox.showinfo("About %s" % TITLE, "Bitpack\n%s\nVersion 2.0\n\n%s\n\n\u00a9 2026 Muap Team" % (
+                mbox.showinfo("About %s" % TITLE, "Bitpack\n%s\nVersion 2.0\n\n%s\n\n2026 Muap Team" % (
                     TITLE, "Make quizzes with multiple response, true/false and open questions, then take them and keep "
                     "the results." if MAKER else "Take the quizzes and see your results."), parent=self.root_QIUIZZZ)
 
@@ -70556,9 +71274,6 @@ if w95var == 1998 or w95var1 == 1997:
     - Junk File Manager (junk/manager)
       Finds temporary and leftover files and cleans them up
 
-    - Device Manager (device/manager)
-      The devices of the PC, grouped by type
-
     - Terminal (terminal/terminal)
       A command line with all the Bitpack commands (the cmd and the PowerShell ones): HELP lists them, help <command> explains one
 
@@ -70916,7 +71631,6 @@ if w95var == 1998 or w95var1 == 1997:
     - dataplotter/dataplotter - Simple data plotter
     - dbobitpackdash/dbobitpackdash - dbo_bitpack.db database viewer dashboard
     - decisiontree/decisiontree - Decision tree designer
-    - device/manager - Device manager
     - diagram/beta - Diagram creation and editing (beta version)
     - disktool/utility - Disk utility visualizer
     - docmrg/docmrg - Documente merge tool
@@ -71795,25 +72509,24 @@ if w95var == 1998 or w95var1 == 1997:
                                             self.found(info)
                             self.progress(share_to, "Recent files scan completed")
 
-                        def scan_browser_cache(self, share_from=0, share_to=100):
-                            profile = os.environ.get("USERPROFILE", "")
-                            paths = [os.path.join(profile, "AppData", "Local", "Google", "Chrome", "User Data", "Default", "Cache"),
-                                     os.path.join(profile, "AppData", "Local", "Mozilla", "Firefox", "Profiles"),
-                                     os.path.join(profile, "AppData", "Local", "Microsoft", "Edge", "User Data", "Default", "Cache"),
-                                     os.path.join(profile, "AppData", "Local", "Microsoft", "Windows", "INetCache")]
-                            paths = [p for p in paths if profile and os.path.isdir(p)]
-                            total = max(1, len(paths))
-                            for i, path in enumerate(paths):
-                                if self.stopped:
-                                    return
-                                self.walk(path, "Browser Cache", share_from + (share_to - share_from) * i / total,
-                                          share_from + (share_to - share_from) * (i + 1) / total)
-                            self.progress(share_to, "Browser cache scan completed")
+                        # def scan_browser_cache(self, share_from=0, share_to=100):
+                            # profile = os.environ.get("USERPROFILE", "")
+                            # paths = [os.path.join(profile, "AppData", "Local", "Google", "Chrome", "User Data", "Default", "Cache"),
+                                     # os.path.join(profile, "AppData", "Local", "Mozilla", "Firefox", "Profiles"),
+                                     # os.path.join(profile, "AppData", "Local", "Microsoft", "Edge", "User Data", "Default", "Cache"),
+                                     # os.path.join(profile, "AppData", "Local", "Microsoft", "Windows", "INetCache")]
+                            # paths = [p for p in paths if profile and os.path.isdir(p)]
+                            # total = max(1, len(paths))
+                            # for i, path in enumerate(paths):
+                                # if self.stopped:
+                                    # return
+                                # self.walk(path, "Browser Cache", share_from + (share_to - share_from) * i / total,
+                                          # share_from + (share_to - share_from) * (i + 1) / total)
+                            # self.progress(share_to, "Browser cache scan completed")
 
                         def run(self, sources):
                             """All the chosen sources in one thread; Stop ends all of them (each step used to clear it)."""
-                            methods = {"Recycle Bin Files": self.scan_recycle_bin, "Temporary Files": self.scan_temp_files,
-                                       "Recent Documents": self.scan_recent_files, "Browser Cache": self.scan_browser_cache}
+                            methods = {"Recycle Bin Files": self.scan_recycle_bin, "Temporary Files": self.scan_temp_files, "Recent Documents": self.scan_recent_files}
                             sources = [s for s in sources if s in methods]
                             try:
                                 for index, source in enumerate(sources):
@@ -72217,15 +72930,24 @@ if w95var == 1998 or w95var1 == 1997:
                                 "Recycle Bin Files": tk.BooleanVar(value=True),
                                 "Temporary Files": tk.BooleanVar(value=True),
                                 "Recent Documents": tk.BooleanVar(value=True),
-                                "Browser Cache": tk.BooleanVar(value=False),
-                                "System Restore Points": tk.BooleanVar(value=False),
                             }
                             for recovery_type, var in self.recovery_types.items():
-                                available = recovery_type != "System Restore Points"
-                                tk.Checkbutton(left_panel, text=recovery_type + ("" if available else "\n(not available)"),
-                                               variable=var, font=FONT, bg=FACE, activebackground=FACE, selectcolor=LIGHT,
-                                               justify="left", highlightthickness=0, state="normal" if available else "disabled",
-                                               disabledforeground=SHADOW).pack(anchor="w", padx=10, pady=1)
+                                tk.Checkbutton(left_panel, text=recovery_type, variable=var, font=FONT, bg=FACE,
+                                               activebackground=FACE, selectcolor=LIGHT, justify="left",
+                                               highlightthickness=0).pack(anchor="w", padx=10, pady=1)
+                            # self.recovery_types = {
+                                # "Recycle Bin Files": tk.BooleanVar(value=True),
+                                # "Temporary Files": tk.BooleanVar(value=True),
+                                # "Recent Documents": tk.BooleanVar(value=True),
+                                # "Browser Cache": tk.BooleanVar(value=False),
+                                # "System Restore Points": tk.BooleanVar(value=False),
+                            # }
+                            # for recovery_type, var in self.recovery_types.items():
+                                # available = recovery_type != "System Restore Points"
+                                # tk.Checkbutton(left_panel, text=recovery_type + ("" if available else "\n(not available)"),
+                                               # variable=var, font=FONT, bg=FACE, activebackground=FACE, selectcolor=LIGHT,
+                                               # justify="left", highlightthickness=0, state="normal" if available else "disabled",
+                                               # disabledforeground=SHADOW).pack(anchor="w", padx=10, pady=1)
                             tk.Label(left_panel, text="File Types:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(12, 2))
                             self.file_types = {
                                 "Documents": tk.BooleanVar(value=True),
@@ -72447,9 +73169,13 @@ if w95var == 1998 or w95var1 == 1997:
                                              "warning")
                                 return
                             sources = [name for name, var in self.recovery_types.items() if var.get()]
-                            if not [s for s in sources if s != "System Restore Points"]:
+                            if not sources:
                                 self.message("New Scan", "Tick at least one recovery type.", "warning")
                                 return
+                            # sources = [name for name, var in self.recovery_types.items() if var.get()]
+                            # if not [s for s in sources if s != "System Restore Points"]:
+                                # self.message("New Scan", "Tick at least one recovery type.", "warning")
+                                # return
                             self.clear_results(quiet=True)
                             self._start(sources, "Starting comprehensive scan...")
 
@@ -72650,16 +73376,14 @@ if w95var == 1998 or w95var1 == 1997:
                             info_text = ("This software helps you recover deleted files from:\n"
                                          "  - Recycle Bin (including hidden files)\n"
                                          "  - Temporary file locations\n"
-                                         "  - Recent document lists\n"
-                                         "  - Browser cache files\n"
-                                         "  - System restore points\n\n"
+                                         "  - Recent document lists\n\n"
                                          "Features:\n"
                                          "  - Multiple recovery sources\n"
                                          "  - File preview capabilities\n"
                                          "  - Batch recovery operations\n\n"
                                          "CAUTION: This tool accesses system files and folders.\n"
                                          "Use responsibly and ensure you have proper permissions.\n\n"
-                                         "Copyright \u00a9 2026 Tudor Marmureanu")
+                                         "Copyright 2026 Tudor Marmureanu")
                             self.message("About File Recovery", "File Recovery\nVersion 1.0 - Advanced File Recovery Tool\n\n" +
                                          info_text)
 
@@ -72718,17 +73442,21 @@ if w95var == 1998 or w95var1 == 1997:
                 recover_tunnel_95(self.rootW95dist, desk=self)
 
             def create_file_recovery(self):
-                """File Fisher: the same code as the fisher account, kept here in w95dist."""
-                def file_fisher_95(master=None, desk=None):
-                    """File Fisher (Windows 95 look).
-                    file_fisher_95()                              -> its own window (the fishervar block)
-                    file_fisher_95(self.rootW95dist, desk=self)   -> a window on the w95dist desktop, with a taskbar button
+                """File Recovery of the Bitpack Desktop: Recover Tunnel, the same code as the recovery account,
+                kept here in w95dist (a window on the desktop, with a taskbar button)."""
+                def recover_tunnel_95(master=None, desk=None):
+                    """Recover Tunnel (Windows 95 look): searches all the internal drives for the copies a lost or damaged file
+                    leaves behind - backup and old copies, Office autosave and unsaved documents, temporary copies, interrupted
+                    downloads - or for all the files of the chosen types, and copies the chosen ones to a safe folder.
+                    recover_tunnel_95()                              -> its own window (the recoveryVarr block)
+                    recover_tunnel_95(self.rootW95dist, desk=self)   -> a window on the w95dist desktop, with a taskbar button
                     """
                     import os
                     import queue
                     import shutil
                     import string
                     import threading
+                    from datetime import datetime
                     import tkinter as tk
                     import tkinter.font as tkfont
                     from tkinter import filedialog
@@ -72739,32 +73467,109 @@ if w95var == 1998 or w95var1 == 1997:
                     LIST_FONT = ("Courier New", 9)
                     IS_WINDOWS = os.name == "nt"
                     W95_CUSTOM_TITLE_BAR = True          # False = the normal Windows title bar (own window only)
-                    TITLE = "File Fisher"
-                    MAX_RESULTS = 50000                  # the list stops growing here (the window stays fast)
-                    FILE_TYPES = {
-                        "All Files": [],
-                        "Images (jpg,png,gif)": ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.tiff', '.ico'],
-                        "Documents (doc,pdf,txt)": ['.doc', '.docx', '.pdf', '.txt', '.rtf', '.odt', '.ods', '.odp', '.md', '.html',
-                                                    '.htm', '.xls', '.xlsx', '.csv', '.rtf', '.ppt', '.pptx', '.json', '.log'],
-                        "Videos (mp4,avi,mov)": ['.mp4', '.avi', '.mov', '.mkv', '.wmv', '.flv'],
-                        "Audio (mp3,wav,flac)": ['.mp3', '.wav', '.flac', '.aac', '.ogg', '.wma'],
+                    TITLE = "Recover Tunnel"
+                    LOG_FILE = "recovery_log.txt"
+                    MAX_RESULTS = 20000                  # a scan stops listing after this many files (the window stays fast)
+                    COLUMNS = (("File Name", 34, "name"), ("Size", 10, "file_size"), ("Type", 10, "type"),
+                               ("Folder", 44, "location"), ("Date Modified", 17, "date"), ("Found as", 14, "status"))
+                    FILE_EXTENSIONS = {
+                        "Documents": [".txt", ".doc", ".docx", ".docm", ".pdf", ".rtf", ".odt", ".xls", ".xlsx", ".xlsm", ".xlsb", ".csv", ".ppt", ".pptx",
+                                      ".ods", ".odp", ".md", ".html", ".htm", ".xml", ".json", ".sql", ".vsd", ".vsdx", ".pub"],
+                        "Images": [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".ico", ".webp", ".heic", ".psd"],
+                        "Videos": [".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm"],
+                        "Audio": [".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a"],
+                        "Archives": [".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"],
                     }
-                    # skipped by a normal scan, searched by a Deep Scan
-                    SYSTEM_FOLDERS = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin",
-                                      "system volume information", "recovery", "appdata", "$windows.~bt", "$windows.~ws",
-                                      "windows.old", "msocache", "perflogs", "proc", "sys", "dev", "run", "snap"}
-                    COLUMNS = (("File Name", 34, "name"), ("Size", 10, "size"), ("Type", 7, "type"), ("Status", 9, "status"),
-                               ("Folder", 60, "folder"))
+                    # what a lost file leaves behind, and how it is recognised
+                    LOOK_FOR = [("backup", "Backup and old copies"), ("autosave", "Autosave and unsaved documents"),
+                                ("temp", "Temporary copies"), ("download", "Interrupted downloads"),
+                                ("all", "All files of the chosen types")]
+                    FOUND_AS = {"backup": "Backup copy", "autosave": "Autosave", "temp": "Temporary", "download": "Download",
+                                "all": "File"}
+                    BACKUP_EXT = {".bak", ".old", ".orig", ".sav", ".backup", ".bkp", ".bk", ".previous", ".prev"}
+                    AUTOSAVE_EXT = {".asd", ".wbk", ".xar", ".autosave", ".autorecover"}
+                    AUTOSAVE_TYPE = {".asd": ".doc", ".wbk": ".doc", ".xar": ".xls"}
+                    TEMP_EXT = {".tmp", ".temp", "._mp", ".$$$", ".~tmp"}
+                    DOWNLOAD_EXT = {".crdownload", ".part", ".partial", ".download", ".opdownload"}
+                    AUTOSAVE_FOLDERS = ("\\unsavedfiles", "\\autorecover", "\\autosave", "/unsavedfiles", "/autorecover",
+                                        "/autosave")
+                    TEMP_FOLDERS = ("\\temp\\", "\\tmp\\", "/temp/", "/tmp/")
+                    # folders of Windows and of the programs: nothing of the user's is there (the Recycle Bin is not searched)
+                    SKIP_FOLDERS = {"windows", "program files", "program files (x86)", "$recycle.bin", "recycler", "recycled",
+                                    "system volume information", "recovery", "$windows.~bt", "$windows.~ws", "$winreagent",
+                                    "config.msi", "msocache", "perflogs", "$sysreset", "$getcurrent", "proc", "sys", "dev", "run",
+                                    "snap"}
 
-                    def format_size(size):
-                        size = float(size)
+                    # ══════════════════════════════════════════════════════════════
+                    # HELPERS (no tkinter: they also run in the scanning thread)
+                    # ══════════════════════════════════════════════════════════════
+
+                    def format_size(size_bytes):
+                        if size_bytes == 0:
+                            return "0 B"
+                        size = float(size_bytes)
                         for unit in ("B", "KB", "MB", "GB"):
-                            if size < 1024:
+                            if size < 1024 or unit == "GB":
                                 return "%.1f %s" % (size, unit)
-                            size /= 1024
-                        return "%.1f TB" % size
+                            size /= 1024.0
+
+                    def file_type(extension):
+                        for name, extensions in FILE_EXTENSIONS.items():
+                            if extension in extensions:
+                                return name
+                        return "Other"
+
+                    def real_extension(name):
+                        """The extension of the file a copy stands for: report.docx.bak -> .docx, ~WRL0001.tmp -> '',
+                        Document1.asd -> .doc."""
+                        stem, ext = os.path.splitext(name.lower())
+                        if ext in AUTOSAVE_TYPE:
+                            return AUTOSAVE_TYPE[ext]
+                        while ext in BACKUP_EXT | TEMP_EXT | DOWNLOAD_EXT | AUTOSAVE_EXT:
+                            stem, ext = os.path.splitext(stem)
+                        return ext
+
+                    def found_as(name, folder):
+                        """The kinds of copy a file is: a list of 'backup', 'autosave', 'temp', 'download'."""
+                        low, place = name.lower(), folder.lower() + os.sep
+                        ext = os.path.splitext(low)[1]
+                        kinds = []
+                        if ext in BACKUP_EXT or low.endswith("~") or ".bak." in low:
+                            kinds.append("backup")
+                        if ext in AUTOSAVE_EXT or any(f in place for f in AUTOSAVE_FOLDERS) or low.startswith("~wr"):
+                            kinds.append("autosave")
+                        if ext in TEMP_EXT or any(f in place for f in TEMP_FOLDERS):
+                            kinds.append("temp")
+                        if ext in DOWNLOAD_EXT:
+                            kinds.append("download")
+                        return kinds
+
+                    def internal_drives():
+                        """[(root, label)] of the drives inside the computer (not USB sticks, CDs or network drives)."""
+                        found = []
+                        try:
+                            import psutil
+                            for part in psutil.disk_partitions(all=False):
+                                opts = part.opts.lower()
+                                if IS_WINDOWS and ("removable" in opts or "cdrom" in opts or "remote" in opts):
+                                    continue
+                                if not IS_WINDOWS and not part.mountpoint == "/":
+                                    continue
+                                try:
+                                    total = psutil.disk_usage(part.mountpoint).total
+                                except OSError:
+                                    continue
+                                found.append((part.mountpoint, "%s  (%s)" % (part.mountpoint, format_size(total))))
+                        except Exception:
+                            pass
+                        if not found:
+                            roots = [letter + ":\\" for letter in string.ascii_uppercase[2:] if os.path.exists(letter + ":\\")] \
+                                if IS_WINDOWS else ["/"]
+                            found = [(r, r) for r in roots]
+                        return found
 
                     def unique_destination(folder, name):
+                        """name.ext, name (2).ext, ... so recovered files never overwrite each other."""
                         stem, ext = os.path.splitext(name)
                         candidate, number = os.path.join(folder, name), 2
                         while os.path.exists(candidate):
@@ -72773,137 +73578,210 @@ if w95var == 1998 or w95var1 == 1997:
                         return candidate
 
                     # ══════════════════════════════════════════════════════════════
-                    # THE SCAN (a thread that only talks to the window through a queue)
+                    # THE RECOVERY ENGINE (runs in a thread; talks to the window only through a queue)
                     # ══════════════════════════════════════════════════════════════
 
-                    def scan(drive, extensions, deep, events, stop):
-                        """One pass (it walked the whole drive twice and slept after every file)."""
-                        found = scanned = 0
-                        try:
-                            top = sorted(os.scandir(drive), key=lambda e: e.name.lower())
-                        except OSError as exc:
-                            events.put(("error", str(exc)))
-                            events.put(("done", 0, 0, False))
-                            return
-                        total = max(1, len(top))
+                    class RealFileRecoveryEngine:
+                        def __init__(self, events, stop, options):
+                            self.events, self.stop, self.options = events, stop, options
+                            self.count = 0
+                            self.looked = 0
+                            self.seen = set()
 
-                        def wanted(entry):
-                            if not deep and (entry.name.lower() in SYSTEM_FOLDERS or entry.name.startswith((".", "$"))):
-                                return False
-                            return True
+                        @property
+                        def stopped(self):
+                            return self.stop.is_set()
 
-                        def take(path, name):
-                            nonlocal found
-                            if extensions and os.path.splitext(name)[1].lower() not in extensions:
-                                return
+                        def progress(self, value, text):
+                            self.events.put(("progress", int(value), text))
+
+                        def kind_of(self, name, folder, mtime):
+                            """The 'Found as' of a file, or None when the chosen options leave it out."""
+                            look_for = self.options["look_for"]
+                            kinds = [k for k in found_as(name, folder) if k in look_for]
+                            kind = kinds[0] if kinds else ("all" if "all" in look_for else None)
+                            if kind is None:
+                                return None
+                            types = self.options["types"]
+                            if not types.get("All Files"):
+                                real_type = file_type(real_extension(name))
+                                # a copy whose own type cannot be told (~WRL0001.tmp) is kept; a plain file needs its type ticked
+                                if not types.get(real_type) and not (real_type == "Other" and kind != "all"):
+                                    return None
+                            max_age = self.options.get("max_age", 0)
+                            if max_age and (datetime.now() - mtime).days > max_age:
+                                return None
+                            return kind
+
+                        def take(self, entry, folder):
+                            self.looked += 1
+                            name = entry.name
+                            if name.startswith("~$") or name.startswith("."):
+                                return                                   # (Office lock files and hidden dot-files)
                             try:
-                                size = os.path.getsize(path)
+                                stat = entry.stat(follow_symlinks=False)
                             except OSError:
                                 return
-                            found += 1
-                            if found <= MAX_RESULTS:
-                                ext = os.path.splitext(name)[1]
-                                events.put(("found", {"path": path, "name": name, "size": size, "type": ext.upper()[1:] if ext
-                                                      else "Unknown", "status": "Existing", "folder": os.path.dirname(path)}))
-                            elif found == MAX_RESULTS + 1:
-                                events.put(("limit", MAX_RESULTS))
+                            if stat.st_size < 100:
+                                return
+                            mtime = datetime.fromtimestamp(stat.st_mtime)
+                            kind = self.kind_of(name, folder, mtime)
+                            if kind is None:
+                                return
+                            key = os.path.normcase(entry.path)
+                            if key in self.seen:
+                                return
+                            self.seen.add(key)
+                            self.count += 1
+                            if self.count == MAX_RESULTS:
+                                self.events.put(("limit", MAX_RESULTS))
+                            if self.count > MAX_RESULTS:
+                                return
+                            status = FOUND_AS[kind] if os.access(entry.path, os.R_OK) else "No access"
+                            self.events.put(("found", {"name": name, "file_size": stat.st_size, "size": format_size(stat.st_size),
+                                                       "type": file_type(real_extension(name)), "location": folder,
+                                                       "date": mtime.strftime("%Y-%m-%d %H:%M"), "status": status,
+                                                       "full_path": entry.path, "is_dir": False}))
 
-                        for index, entry in enumerate(top):
-                            if stop.is_set():
-                                break
-                            events.put(("progress", 100.0 * index / total, entry.name, scanned))
+                        def walk(self, top):
+                            """All the folders below top (not the links / junctions, not the folders of Windows)."""
+                            stack = [top]
+                            while stack:
+                                if self.stopped:
+                                    return
+                                folder = stack.pop()
+                                try:
+                                    entries = list(os.scandir(folder))
+                                except OSError:
+                                    continue                              # no access: skipped
+                                for entry in entries:
+                                    try:
+                                        if entry.is_dir(follow_symlinks=False):
+                                            attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) or 0
+                                            if attributes & 0x400 or entry.name.lower() in SKIP_FOLDERS:
+                                                continue                  # a junction / link, or a folder of Windows
+                                            stack.append(entry.path)
+                                        elif entry.is_file(follow_symlinks=False):
+                                            self.take(entry, folder)
+                                    except OSError:
+                                        continue
+                                if self.looked % 3000 < 50:
+                                    self.events.put(("looked", self.looked))
+
+                        def scan_drive(self, root, share_from, share_to):
                             try:
-                                if entry.is_file(follow_symlinks=False):
-                                    scanned += 1
-                                    take(entry.path, entry.name)
+                                top = sorted(os.scandir(root), key=lambda e: e.name.lower())
+                            except OSError as exc:
+                                self.events.put(("error", "%s: %s" % (root, exc.strerror or exc)))
+                                return
+                            total = max(1, len(top))
+                            for index, entry in enumerate(top):
+                                if self.stopped:
+                                    return
+                                self.progress(share_from + (share_to - share_from) * index / total,
+                                              "Scanning %s" % entry.path[:70])
+                                try:
+                                    if entry.is_file(follow_symlinks=False):
+                                        self.take(entry, root)
+                                    elif entry.is_dir(follow_symlinks=False) and entry.name.lower() not in SKIP_FOLDERS:
+                                        attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) or 0
+                                        if not attributes & 0x400:
+                                            self.walk(entry.path)
+                                except OSError:
                                     continue
-                                if not entry.is_dir(follow_symlinks=False) or not wanted(entry):
-                                    continue
-                            except OSError:
-                                continue
-                            for folder, dirs, files in os.walk(entry.path):
-                                if stop.is_set():
-                                    break
-                                if not deep:
-                                    dirs[:] = [d for d in dirs if d.lower() not in SYSTEM_FOLDERS and not d.startswith((".", "$"))]
-                                for name in files:
-                                    scanned += 1
-                                    take(os.path.join(folder, name), name)
-                                    if scanned % 2000 == 0:
-                                        events.put(("progress", 100.0 * index / total, folder, scanned))
-                                        if stop.is_set():
-                                            break
-                        events.put(("done", found, scanned, stop.is_set()))
+                            self.progress(share_to, "%s scanned" % root)
+
+                        def run(self, drives):
+                            """All the chosen drives in one thread; Stop ends the scan."""
+                            try:
+                                for index, root in enumerate(drives):
+                                    if self.stopped:
+                                        break
+                                    self.scan_drive(root, 100.0 * index / len(drives), 100.0 * (index + 1) / len(drives))
+                            except Exception as exc:
+                                self.events.put(("error", str(exc)))
+                            self.events.put(("done", self.stopped, self.count, self.looked))
 
                     # ══════════════════════════════════════════════════════════════
                     # THE WINDOW
                     # ══════════════════════════════════════════════════════════════
 
-                    class RetroFileRecovery:
+                    class RetroRecoverApp:
                         def __init__(self):
                             self.embedded = master is not None
                             if self.embedded:
-                                self.rootfish = tk.Toplevel(master)
-                                self.rootfish.overrideredirect(True)
+                                self.rootrecovv = tk.Toplevel(master)
+                                self.rootrecovv.overrideredirect(True)
                             else:
-                                self.rootfish = tk.Tk()
+                                self.rootrecovv = tk.Tk()
                             self.custom_frame = self.embedded or (IS_WINDOWS and W95_CUSTOM_TITLE_BAR)
                             self.maximized = False
                             self.normal_geometry = None
                             self.minimizing = False
-                            self.scanning = False
-                            self.copying = False
-                            self.recovered_files = []
-                            self.sort_key, self.sort_reverse = None, False
                             self.events = queue.Queue()
                             self.stop_event = threading.Event()
+                            self.worker = None
+                            self.is_scanning = False
+                            self.recovering = False
+                            self.recoverable_files = []
+                            self.rows = []                              # list index -> file info
+                            self.sort_key, self.sort_reverse = None, False
                             self.jobs = {}
-                            root = self.rootfish
+                            self.setup_window()
+                            self.setup_variables()
+                            self._make_icon()
+                            self.create_title_bar()
+                            self.create_menu()
+                            self.create_toolbar()
+                            self.create_status_bar()
+                            self.create_main_interface()
+                            self.clear_results()
+                            self.update_time()
+                            self.poll()
+                            if self.embedded:
+                                if desk is not None:
+                                    desk.add_window_to_taskbar(TITLE, self.rootrecovv)
+                                self.rootrecovv.lift()
+                                self.rootrecovv.focus_force()
+                            elif self.custom_frame:
+                                self.rootrecovv.configure(bd=2, relief="raised")
+                                self.rootrecovv.after(10, self._enable_custom_frame)
+                            if not self.embedded:
+                                self.rootrecovv.bind_all("<ButtonPress-1>", self._focus_on_click, add="+")
+
+                        # ----- window frame ------------------------------------------------------------------------
+                        def setup_window(self):
+                            root = self.rootrecovv
                             root.title(TITLE)
-                            width = min(760, root.winfo_screenwidth() - 40)
-                            height = min(600, root.winfo_screenheight() - 80)
+                            width = min(940, root.winfo_screenwidth() - 40)
+                            height = min(700, root.winfo_screenheight() - 80)
                             root.geometry("%dx%d+%d+%d" % (width, height, max(0, (root.winfo_screenwidth() - width) // 2),
                                                            max(0, (root.winfo_screenheight() - height) // 2 - 20)))
-                            root.minsize(600, 460)
+                            root.minsize(740, 500)
                             root.configure(bg=FACE)
                             root.protocol("WM_DELETE_WINDOW", self.close)
                             if self.embedded:
                                 root.configure(bd=2, relief="raised")
-                            self.drive_var = tk.StringVar()
-                            self.deep_scan_var = tk.BooleanVar(value=False)
-                            self.file_types_var = tk.StringVar(value="All Files")
-                            self.progress_var = tk.StringVar(value="Ready to scan...")
-                            self.status_var = tk.StringVar(value="Ready")
-                            self._make_icon()
-                            self.create_title_bar()
-                            self.create_menu()
-                            self.create_status_bar()
-                            self.create_widgets()
-                            self.refresh_drives()
-                            self.poll()
-                            if self.embedded:
-                                if desk is not None:
-                                    desk.add_window_to_taskbar(TITLE, root)
-                                root.lift()
-                                root.focus_force()
-                            elif self.custom_frame:
-                                root.configure(bd=2, relief="raised")
-                                root.after(10, self._enable_custom_frame)
-                            if not self.embedded:
-                                root.bind_all("<ButtonPress-1>", self._focus_on_click, add="+")
 
-                        # ----- window frame ------------------------------------------------------------------------
+                        def setup_variables(self):
+                            self.status_text = tk.StringVar(value="Ready")
+                            self.current_operation = tk.StringVar(value="")
+                            self.files_found = tk.IntVar(value=0)
+                            self.create_log = tk.BooleanVar(value=True)
+                            self.verify_files = tk.BooleanVar(value=True)
+                            self.max_age_var = tk.StringVar(value="0")
+
                         def _make_icon(self):
                             icon = tk.PhotoImage(width=16, height=16)
-                            for x0, y0, x1, y1, colour in ((1, 0, 10, 14, BLACK), (2, 1, 9, 13, LIGHT), (3, 3, 8, 4, SHADOW),
-                                                           (3, 5, 8, 6, SHADOW), (8, 6, 13, 7, BLACK), (7, 7, 14, 12, BLACK),
-                                                           (8, 7, 13, 12, "#a0e0ff"), (8, 12, 13, 13, BLACK),
-                                                           (12, 12, 14, 14, "#804000"), (13, 13, 16, 16, "#804000")):
+                            for x0, y0, x1, y1, colour in ((1, 8, 15, 15, BLACK), (2, 9, 14, 14, FACE), (3, 11, 9, 12, SHADOW),
+                                                           (11, 11, 13, 12, "#00c000"), (7, 0, 9, 4, "#008000"),
+                                                           (5, 4, 11, 5, "#008000"), (6, 5, 10, 6, "#008000"),
+                                                           (7, 6, 9, 7, "#008000")):
                                 icon.put(colour, to=(x0, y0, x1, y1))
                             self.icon = icon
 
                         def create_title_bar(self):
-                            root = self.rootfish
+                            root = self.rootrecovv
                             marlett = "Marlett" in tkfont.families(root)
                             self.glyphs = ({"min": "0", "max": "1", "restore": "2", "close": "r"} if marlett
                                            else {"min": "_", "max": "[]", "restore": "=", "close": "X"})
@@ -72943,49 +73821,16 @@ if w95var == 1998 or w95var1 == 1997:
                             self.caption_parts[1].config(fg=LIGHT if active else FACE)
 
                         def _enable_custom_frame(self):
-                            root = self.rootfish
-                            root.overrideredirect(True)
-                            root.update_idletasks()
-                            # the taskbar button is set once Tk has finished making the window borderless (set at once, Tk took
-                            # it back when it showed the window again, so the program had no button in the taskbar)
-                            root.after(30, self._apply_taskbar_style)
+                            self.rootrecovv.overrideredirect(True)
+                            self._apply_taskbar_style()
 
                         def _apply_taskbar_style(self, attempt=0):
-                            root = self.rootfish
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                            except (ImportError, AttributeError):
-                                return                                      # not Windows
-                            try:
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if not hwnd:
-                                    raise OSError("the window is not there yet")
-                                style = user32.GetWindowLongW(hwnd, -20)
-                                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                            except Exception:
-                                if attempt < 6:
-                                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                                return
-                            root.withdraw()
-                            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                            if attempt < 3:
-                                root.after(400, lambda: self._check_taskbar(attempt + 1))
-
-                        def _check_taskbar(self, attempt):
-                            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                            root = self.rootfish
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                                    self._apply_taskbar_style(attempt)
-                            except Exception:
-                                pass
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack layer
+                            (w95_commands_all.py): nothing to do here."""
+                            return None
 
                         def _on_map(self, event):
-                            root = self.rootfish
+                            root = self.rootrecovv
                             if event.widget is root and self.minimizing and root.state() == "normal":
                                 self.minimizing = False
                                 root.overrideredirect(True)
@@ -72994,90 +73839,74 @@ if w95var == 1998 or w95var1 == 1997:
                         def minimize(self):
                             if self.embedded:
                                 if desk is not None:
-                                    desk.bring_window_to_front(self.rootfish)
+                                    desk.bring_window_to_front(self.rootrecovv)    # the w95dist taskbar hides / shows it
                                 else:
-                                    self.rootfish.withdraw()
+                                    self.rootrecovv.withdraw()
                                 return
                             if self.custom_frame:
                                 self.minimizing = True
-                                self.rootfish.overrideredirect(False)
-                            self.rootfish.iconify()
+                                self.rootrecovv.overrideredirect(False)
+                            self.rootrecovv.iconify()
 
                         def toggle_maximize(self):
-                            root = self.rootfish
-                            if self.embedded and desk is not None:      # on the w95dist desktop: the desktop keeps it
-                                root._w95_max = getattr(self, "btn_max", None)   # (its button shows [] or restore)
+                            root = self.rootrecovv
+                            if self.embedded and desk is not None and hasattr(desk, "toggle_window_maximize"):
+                                root._w95_max = getattr(self, "btn_max", None)     # on the w95dist desktop: the desktop keeps it
                                 desk.toggle_window_maximize(root)
-                                self.maximized = str(root) in desk._maximized
+                                self.maximized = str(root) in getattr(desk, "_maximized", ())
                                 return
                             if self.maximized:
                                 root.geometry(self.normal_geometry)
                             else:
                                 self.normal_geometry = root.geometry()
                                 if self.embedded:
-                                    x, y, width, height = desk.desk_area()      # the size of the Bitpack desktop
-                                    root.geometry("%dx%d+%d+%d" % (width, height, x, y))
-                                # if self.embedded:
-                                    # parent = root.master
-                                    # taskbar = getattr(desk, "taskbar", None)
-                                    # height = parent.winfo_height() - (taskbar.winfo_height() if taskbar is not None else 0)
-                                    # root.geometry("%dx%d+%d+%d" % (parent.winfo_width(), height, parent.winfo_rootx(),
-                                                                   # parent.winfo_rooty()))
+                                    parent = root.master
+                                    taskbar = getattr(desk, "taskbar", None)
+                                    height = parent.winfo_height() - (taskbar.winfo_height() if taskbar is not None else 0)
+                                    root.geometry("%dx%d+%d+%d" % (parent.winfo_width(), height, parent.winfo_rootx(),
+                                                                   parent.winfo_rooty()))
                                 else:
                                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                                     if IS_WINDOWS:
-                                        try:
-                                            import ctypes
-                                            from ctypes import wintypes
-                                            rect = wintypes.RECT()
-                                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                                        except Exception:
-                                            pass
+                                        area = w95_work_area()                    # the screen without the taskbar (global layer)
+                                        if area:
+                                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                             self.maximized = not self.maximized
                             if hasattr(self, "btn_max"):
                                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
 
                         def _caption_press(self, event):
-                            self.rootfish.lift()
-                            self._drag = (event.x_root - self.rootfish.winfo_x(), event.y_root - self.rootfish.winfo_y())
+                            self.rootrecovv.lift()
+                            self._drag = (event.x_root - self.rootrecovv.winfo_x(), event.y_root - self.rootrecovv.winfo_y())
 
                         def _caption_drag(self, event):
                             if not self.maximized:
-                                self.rootfish.geometry("+%d+%d" % (event.x_root - self._drag[0], event.y_root - self._drag[1]))
+                                self.rootrecovv.geometry("+%d+%d" % (event.x_root - self._drag[0], event.y_root - self._drag[1]))
 
                         def _grip_press(self, event):
-                            root = self.rootfish
+                            root = self.rootrecovv
                             self._resize = (event.x_root, event.y_root, root.winfo_width(), root.winfo_height())
 
                         def _grip_drag(self, event):
                             if not self.maximized:
                                 x0, y0, width, height = self._resize
-                                self.rootfish.geometry("%dx%d" % (max(600, width + event.x_root - x0),
-                                                                  max(460, height + event.y_root - y0)))
+                                self.rootrecovv.geometry("%dx%d" % (max(740, width + event.x_root - x0),
+                                                                    max(500, height + event.y_root - y0)))
 
                         def _focus_on_click(self, event):
                             """Windows: a window without the Windows title bar does not take the keyboard back by itself once
                             another window had it. A click in a text field gives it the keyboard again."""
-                            if isinstance(event.widget, (tk.Entry, tk.Text, tk.Listbox)):
+                            widget = event.widget
+                            if isinstance(widget, (tk.Entry, tk.Spinbox, tk.Text, tk.Listbox)):
                                 try:
-                                    event.widget.focus_force()
+                                    widget.focus_force()
                                 except tk.TclError:
                                     pass
 
-                        # ----- Windows 95 message box (always in front) ----------------------------------------------
-                        def button(self, parent, text, command, width=None, default=False, state="normal"):
-                            widget = tk.Button(parent, text=text, command=command, font=FONT_B if default else FONT, bg=FACE,
-                                               fg=BLACK, activebackground=FACE, relief="raised", bd=2, padx=8, pady=1, state=state,
-                                               disabledforeground=SHADOW, highlightthickness=1 if default else 0,
-                                               highlightbackground=BLACK, takefocus=0)
-                            if width:
-                                widget.config(width=width)
-                            return widget
-
-                        def message(self, title, text, icon="info"):
-                            root = self.rootfish
+                        # ----- Windows 95 dialogs (always in front) --------------------------------------------------
+                        def _dialog(self, title):
+                            root = self.rootrecovv
                             win = tk.Toplevel(root)
                             win.overrideredirect(True)
                             win.configure(bg=FACE, bd=2, relief="raised")
@@ -73087,25 +73916,22 @@ if w95var == 1998 or w95var1 == 1997:
                             bar.pack(fill="x", padx=1, pady=(1, 0))
                             bar.pack_propagate(False)
                             tk.Label(bar, text=title, bg=NAVY, fg=LIGHT, font=FONT_B).pack(side="left", padx=4)
-                            self.caption_button(bar, "close", win.destroy).pack(side="right", padx=2)
-                            body = tk.Frame(win, bg=FACE)
-                            body.pack(fill="both", expand=True, padx=14, pady=(12, 6))
-                            picture = tk.Canvas(body, width=32, height=32, bg=FACE, highlightthickness=0)
-                            if icon == "error":
-                                picture.create_oval(2, 2, 30, 30, fill="#ff0000", outline="#800000")
-                                picture.create_line(10, 10, 22, 22, fill="white", width=3)
-                                picture.create_line(22, 10, 10, 22, fill="white", width=3)
-                            elif icon == "warning":
-                                picture.create_polygon(16, 2, 30, 29, 2, 29, fill="#ffff00", outline=BLACK)
-                                picture.create_text(16, 19, text="!", fill=BLACK, font=("Times New Roman", 15, "bold"))
-                            else:
-                                picture.create_oval(2, 2, 30, 30, fill=LIGHT, outline=BLACK)
-                                picture.create_text(16, 16, text="i", fill="#0000ff", font=("Times New Roman", 16, "bold"))
-                            picture.pack(side="left", anchor="n", padx=(0, 12))
-                            tk.Label(body, text=text, bg=FACE, font=FONT, justify="left", wraplength=380).pack(side="left")
-                            self.button(win, "OK", win.destroy, width=9, default=True).pack(pady=(4, 12))
-                            win.bind("<Return>", lambda e: win.destroy())
-                            win.bind("<Escape>", lambda e: win.destroy())
+                            close_button = self.caption_button(bar, "close", win.destroy)
+                            close_button.pack(side="right", padx=2)
+
+                            def press(event):
+                                win._drag = (event.x_root - win.winfo_x(), event.y_root - win.winfo_y())
+
+                            def drag(event):
+                                win.geometry("+%d+%d" % (event.x_root - win._drag[0], event.y_root - win._drag[1]))
+
+                            for widget in (bar,) + tuple(bar.winfo_children()[:1]):
+                                widget.bind("<ButtonPress-1>", press)
+                                widget.bind("<B1-Motion>", drag)
+                            return win, close_button
+
+                        def _run_modal(self, win, wait=True):
+                            root = self.rootrecovv
                             win.update_idletasks()
                             w, h = win.winfo_reqwidth(), win.winfo_reqheight()
                             win.geometry("+%d+%d" % (root.winfo_rootx() + max(0, (root.winfo_width() - w) // 2),
@@ -73123,11 +73949,56 @@ if w95var == 1998 or w95var1 == 1997:
                             # when the box closes (even within 100 ms, or with the whole tool) nothing is left waiting
                             win.bind("<Destroy>", lambda e, w=win, j=clicks_job: w.after_cancel(j) if e.widget is w else None,
                                      add="+")
-                            root.wait_window(win)
+                            if wait:
+                                root.wait_window(win)
 
-                        # ----- layout ----------------------------------------------------------------------------------
+                        def button(self, parent, text, command, width=None, default=False, state="normal"):
+                            widget = tk.Button(parent, text=text, command=command, font=FONT_B if default else FONT, bg=FACE,
+                                               fg=BLACK, activebackground=FACE, relief="raised", bd=2, padx=8, pady=1, state=state,
+                                               disabledforeground=SHADOW, highlightthickness=1 if default else 0,
+                                               highlightbackground=BLACK, takefocus=0)
+                            if width:
+                                widget.config(width=width)
+                            return widget
+
+                        def message(self, title, text, icon="info", buttons=("OK",), default=0):
+                            win, close_button = self._dialog(title)
+                            result = {"value": buttons[-1] if len(buttons) > 1 else None}
+
+                            def answer(value):
+                                result["value"] = value
+                                win.destroy()
+
+                            close_button.config(command=lambda: answer(buttons[-1]))
+                            body = tk.Frame(win, bg=FACE)
+                            body.pack(fill="both", expand=True, padx=14, pady=(12, 6))
+                            picture = tk.Canvas(body, width=32, height=32, bg=FACE, highlightthickness=0)
+                            if icon == "error":
+                                picture.create_oval(2, 2, 30, 30, fill="#ff0000", outline="#800000")
+                                picture.create_line(10, 10, 22, 22, fill="white", width=3)
+                                picture.create_line(22, 10, 10, 22, fill="white", width=3)
+                            elif icon == "warning":
+                                picture.create_polygon(16, 2, 30, 29, 2, 29, fill="#ffff00", outline=BLACK)
+                                picture.create_text(16, 19, text="!", fill=BLACK, font=("Times New Roman", 15, "bold"))
+                            else:
+                                picture.create_oval(2, 2, 30, 30, fill=LIGHT, outline=BLACK)
+                                picture.create_text(16, 16, text="?" if icon == "question" else "i", fill="#0000ff",
+                                                    font=("Times New Roman", 16, "bold"))
+                            picture.pack(side="left", anchor="n", padx=(0, 12))
+                            tk.Label(body, text=text, bg=FACE, font=FONT, justify="left", wraplength=400).pack(side="left")
+                            row = tk.Frame(win, bg=FACE)
+                            row.pack(pady=(4, 12))
+                            for index, label in enumerate(buttons):
+                                self.button(row, label, lambda v=label: answer(v), width=9, default=index == default).pack(
+                                    side="left", padx=4)
+                            win.bind("<Return>", lambda e: answer(buttons[default]))
+                            win.bind("<Escape>", lambda e: answer(buttons[-1]))
+                            self._run_modal(win)
+                            return result["value"]
+
+                        # ----- menu, toolbar, panels -----------------------------------------------------------------
                         def create_menu(self):
-                            bar = tk.Frame(self.rootfish, bg=FACE)
+                            bar = tk.Frame(self.rootrecovv, bg=FACE)
                             bar.pack(side="top", fill="x")
 
                             def menubutton(text):
@@ -73141,84 +74012,103 @@ if w95var == 1998 or w95var1 == 1997:
                                 return menu
 
                             m = menubutton("File")
-                            m.add_command(label="Extract Selected...", command=self.recover_files)
+                            m.add_command(label="New Scan", command=self.new_scan, underline=0)
+                            m.add_command(label="Recover Selected...", command=self.recover_selected, underline=0)
+                            m.add_command(label="Open Recovery Log", command=self.open_log, underline=5)
                             m.add_separator()
-                            m.add_command(label="Exit", command=self.close)
-                            m = menubutton("Scan")
-                            m.add_command(label="Start Scan", command=self.start_scan)
-                            m.add_command(label="Stop Scan", command=self.stop_scan)
+                            m.add_command(label="Exit", command=self.close, underline=1)
+                            m = menubutton("Tools")
+                            m.add_command(label="Quick Scan: Autosave and Backups", command=self.quick_scan, underline=0)
+                            m.add_command(label="Stop Scan", command=self.stop_scan, underline=0)
                             m.add_separator()
-                            m.add_command(label="Refresh Drives", command=self.refresh_drives)
+                            m.add_command(label="Settings", command=self.show_settings, underline=1)
                             m = menubutton("Help")
-                            m.add_command(label="About", command=lambda: self.message(
-                                "About File Fisher", "File Fisher\n\nSearches a drive for files of the chosen type and copies the "
-                                "ones you select to another folder.\n\nA normal scan skips the system folders (Windows, Program "
-                                "Files, AppData, hidden folders...); Deep Scan searches them too."))
+                            m.add_command(label="How to Use", command=self.show_help, underline=0)
+                            m.add_command(label="About", command=self.show_about, underline=0)
 
-                        def _group(self, parent, title):
-                            group = tk.LabelFrame(parent, text=" %s " % title, font=FONT, bg=FACE, bd=2, relief="groove")
-                            group.pack(fill="x", padx=8, pady=(6, 0))
-                            return group
+                        def create_toolbar(self):
+                            toolbar = tk.Frame(self.rootrecovv, bg=FACE, relief="raised", bd=1)
+                            toolbar.pack(side="top", fill="x")
 
-                        def _option_menu(self, parent, variable, values, width):
-                            menu = tk.OptionMenu(parent, variable, *values)
-                            menu.config(font=FONT, bg=LIGHT, activebackground=LIGHT, relief="sunken", bd=2, highlightthickness=0,
-                                        width=width, anchor="w")
-                            menu["menu"].config(font=FONT, bg=FACE, activebackground=NAVY, activeforeground=LIGHT)
-                            return menu
+                            def tb(text, command):
+                                self.button(toolbar, text, command).pack(side="left", padx=1, pady=3)
 
-                        def create_widgets(self):
-                            main = tk.Frame(self.rootfish, bg=FACE)
-                            main.pack(fill="both", expand=True)
-                            drive_frame = self._group(main, "Select Drive to Scan")
-                            self.drive_holder = tk.Frame(drive_frame, bg=FACE)
-                            self.drive_holder.pack(side="left", padx=6, pady=6)
-                            self.button(drive_frame, "Refresh", self.refresh_drives).pack(side="left", padx=4)
+                            tb("New Scan", self.new_scan)
+                            tb("Quick Scan", self.quick_scan)
+                            tb("Recover Selected", self.recover_selected)
+                            tb("Preview", self.preview_file)
+                            tk.Frame(toolbar, width=2, height=22, bg=FACE, relief="sunken", bd=1).pack(side="left", padx=5, pady=3)
+                            tb("Clear", self.clear_results)
+                            tb("Stop", self.stop_scan)
 
-                            options = self._group(main, "Scan Options")
-                            tk.Checkbutton(options, text="Deep Scan (slower but more thorough: also the system folders)",
-                                           variable=self.deep_scan_var, font=FONT, bg=FACE, activebackground=FACE, selectcolor=LIGHT,
-                                           highlightthickness=0).pack(anchor="w", padx=6, pady=(4, 2))
-                            row = tk.Frame(options, bg=FACE)
-                            row.pack(anchor="w", padx=6, pady=(0, 6))
-                            tk.Label(row, text="File Types:", font=FONT, bg=FACE).pack(side="left")
-                            # Fix: a list to choose from (typing in the old box silently meant "All Files")
-                            self._option_menu(row, self.file_types_var, list(FILE_TYPES), 24).pack(side="left", padx=6)
+                        def create_main_interface(self):
+                            main_frame = tk.Frame(self.rootrecovv, bg=FACE)
+                            main_frame.pack(fill="both", expand=True, padx=6, pady=6)
 
-                            controls = tk.Frame(main, bg=FACE)
-                            controls.pack(fill="x", padx=8, pady=(8, 0))
-                            self.scan_btn = self.button(controls, "Start Scan", self.start_scan, width=12, default=True)
-                            self.scan_btn.pack(side="left")
-                            self.stop_btn = self.button(controls, "Stop Scan", self.stop_scan, width=12, state="disabled")
-                            self.stop_btn.pack(side="left", padx=6)
-                            self.recover_btn = self.button(controls, "Extract Selected...", self.recover_files, width=16,
-                                                           state="disabled")
-                            self.recover_btn.pack(side="right")
+                            left_panel = tk.LabelFrame(main_frame, text=" Recovery Options ", font=FONT, bg=FACE, relief="groove",
+                                                       bd=2)
+                            left_panel.pack(side="left", fill="y", padx=(0, 6))
+                            tk.Label(left_panel, text="Look for:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(6, 2))
+                            self.look_for = {}
+                            for key, label in LOOK_FOR:
+                                var = tk.BooleanVar(value=key != "all")
+                                self.look_for[key] = var
+                                tk.Checkbutton(left_panel, text=label, variable=var, font=FONT, bg=FACE, activebackground=FACE,
+                                               selectcolor=LIGHT, justify="left", highlightthickness=0).pack(anchor="w", padx=10,
+                                                                                                              pady=1)
+                            tk.Label(left_panel, text="File Types:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(10, 2))
+                            self.file_types = {
+                                "Documents": tk.BooleanVar(value=True),
+                                "Images": tk.BooleanVar(value=True),
+                                "Videos": tk.BooleanVar(value=True),
+                                "Audio": tk.BooleanVar(value=True),
+                                "Archives": tk.BooleanVar(value=True),
+                                "All Files": tk.BooleanVar(value=False),
+                            }
+                            for file_kind, var in self.file_types.items():
+                                tk.Checkbutton(left_panel, text=file_kind, variable=var, font=FONT, bg=FACE, activebackground=FACE,
+                                               selectcolor=LIGHT, highlightthickness=0).pack(anchor="w", padx=10, pady=1)
+                            tk.Label(left_panel, text="Internal Drives:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6,
+                                                                                                     pady=(10, 2))
+                            self.drive_vars = []
+                            for root_path, label in internal_drives():
+                                var = tk.BooleanVar(value=True)
+                                self.drive_vars.append((root_path, var))
+                                tk.Checkbutton(left_panel, text=label, variable=var, font=FONT, bg=FACE, activebackground=FACE,
+                                               selectcolor=LIGHT, highlightthickness=0).pack(anchor="w", padx=10, pady=1)
+                            tk.Label(left_panel, text="Quick Actions:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(10, 4))
+                            self.button(left_panel, "Autosave and Backups", self.quick_scan).pack(fill="x", padx=6, pady=(2, 8))
 
-                            progress = self._group(main, "Scan Progress")
-                            tk.Label(progress, textvariable=self.progress_var, font=FONT, bg=FACE, anchor="w").pack(fill="x", padx=8,
-                                                                                                                 pady=(4, 2))
-                            self.progress_bar = tk.Canvas(progress, height=18, bg=LIGHT, relief="sunken", bd=2, highlightthickness=0)
-                            self.progress_bar.pack(fill="x", padx=8, pady=(0, 6))
-                            self._progress = 0
-                            self.progress_bar.bind("<Configure>", lambda e: self.draw_progress(self._progress))
+                            right_panel = tk.Frame(main_frame, bg=FACE)
+                            right_panel.pack(side="right", fill="both", expand=True)
+                            tk.Label(right_panel, text="Recoverable Files", font=FONT_B, bg=FACE).pack(anchor="w", pady=(0, 4))
 
-                            results = tk.LabelFrame(main, text=" Found Files ", font=FONT, bg=FACE, bd=2, relief="groove")
-                            results.pack(fill="both", expand=True, padx=8, pady=6)
-                            holder = tk.Frame(results, bg=LIGHT, relief="sunken", bd=2)
-                            holder.pack(fill="both", expand=True, padx=6, pady=6)
+                            # Win95 list view: a header row and the rows, scrolled together (no ttk)
+                            progress_frame = tk.Frame(right_panel, bg=FACE)
+                            progress_frame.pack(side="bottom", fill="x", pady=(6, 0))
+                            self.progress_bar = tk.Canvas(progress_frame, height=18, bg=LIGHT, relief="sunken", bd=2,
+                                                          highlightthickness=0)
+                            self.progress_bar.pack(fill="x", pady=2)
+                            self.progress_bar.bind("<Configure>", lambda e: self.update_progress(self._progress_value))
+                            self._progress_value = 0
+                            tk.Label(progress_frame, textvariable=self.current_operation, font=FONT, bg=FACE, anchor="w").pack(
+                                fill="x")
+
+                            holder = tk.Frame(right_panel, bg=LIGHT, relief="sunken", bd=2)
+                            holder.pack(fill="both", expand=True)
                             vbar = tk.Scrollbar(holder, orient="vertical")
                             vbar.pack(side="right", fill="y")
                             hbar = tk.Scrollbar(holder, orient="horizontal")
                             hbar.pack(side="bottom", fill="x")
                             self.char_w = tkfont.Font(font=LIST_FONT).measure("0")
                             self.header = tk.Listbox(holder, font=LIST_FONT, height=1, bg=FACE, fg=BLACK, bd=0, highlightthickness=0,
-                                                     activestyle="none", selectbackground=FACE, selectforeground=BLACK,
-                                                     exportselection=False, cursor="hand2")
+                                                     relief="raised", activestyle="none", selectbackground=FACE,
+                                                     selectforeground=BLACK, exportselection=False, cursor="hand2")
                             self.header.pack(side="top", fill="x")
                             self.listbox = tk.Listbox(holder, font=LIST_FONT, bg=LIGHT, fg=BLACK, bd=0, highlightthickness=0,
                                                       selectmode="extended", activestyle="none", selectbackground=NAVY,
-                                                      selectforeground=LIGHT, exportselection=False, yscrollcommand=vbar.set)
+                                                      selectforeground=LIGHT, exportselection=False, yscrollcommand=vbar.set,
+                                                      xscrollcommand=hbar.set)
                             self.listbox.pack(side="top", fill="both", expand=True)
                             vbar.config(command=self.listbox.yview)
 
@@ -73229,12 +74119,59 @@ if w95var == 1998 or w95var1 == 1997:
                             self.listbox.config(xscrollcommand=lambda first, last: (hbar.set(first, last),
                                                                                    self.header.xview_moveto(first)))
                             self.header.bind("<ButtonRelease-1>", self._header_click)
-                            self.listbox.bind("<Control-a>", lambda e: (self.listbox.selection_set(0, "end"), "break")[1])
+                            self.listbox.bind("<Double-Button-1>", lambda e: self.preview_file())
                             self.listbox.bind("<Button-3>", self._context_menu)
+                            self.listbox.bind("<Control-a>", lambda e: (self.listbox.selection_set(0, "end"), "break")[1])
                             self._draw_header()
 
+                        def _line(self, values):
+                            parts = []
+                            for (_title, width, _key), value in zip(COLUMNS, values):
+                                text = str(value)
+                                parts.append((text[:width - 2] + "~ ") if len(text) > width - 1 else text.ljust(width))
+                            return " " + "".join(parts)
+
+                        def _draw_header(self):
+                            titles = []
+                            for title, _width, key in COLUMNS:
+                                mark = (" v" if self.sort_reverse else " ^") if key == self.sort_key else ""
+                                titles.append(title + mark)
+                            self.header.delete(0, "end")
+                            self.header.insert("end", self._line(titles))
+
+                        def _header_click(self, event):
+                            self.header.selection_clear(0, "end")
+                            x = event.x + self.header.xview()[0] * len(self._line([""] * len(COLUMNS))) * self.char_w
+                            position, column = 1 * self.char_w, None
+                            for title, width, key in COLUMNS:
+                                if position <= x < position + width * self.char_w:
+                                    column = key
+                                    break
+                                position += width * self.char_w
+                            if column is None or self.is_scanning:
+                                return
+                            if self.sort_key == column:
+                                self.sort_reverse = not self.sort_reverse
+                            else:
+                                self.sort_key, self.sort_reverse = column, False
+                            self.rows.sort(key=lambda info: (info[column] if column == "file_size" else str(info[column]).lower()),
+                                           reverse=self.sort_reverse)
+                            self._draw_header()
+                            self._refill()
+
+                        def _row_text(self, info):
+                            return self._line((info["name"], info["size"], info["type"], info["location"], info["date"],
+                                               info["status"]))
+
+                        def _refill(self):
+                            self.listbox.delete(0, "end")
+                            for info in self.rows:
+                                self.listbox.insert("end", self._row_text(info))
+                                if info["status"] == "No access":
+                                    self.listbox.itemconfig("end", fg=SHADOW)
+
                         def create_status_bar(self):
-                            bar = tk.Frame(self.rootfish, bg=FACE)
+                            bar = tk.Frame(self.rootrecovv, bg=FACE)
                             bar.pack(side="bottom", fill="x", padx=2, pady=(0, 2))
                             if not self.embedded:
                                 grip = tk.Canvas(bar, width=14, height=14, bg=FACE, bd=0, highlightthickness=0,
@@ -73246,222 +74183,391 @@ if w95var == 1998 or w95var1 == 1997:
                                 grip.pack(side="right", anchor="se")
                                 grip.bind("<ButtonPress-1>", self._grip_press)
                                 grip.bind("<B1-Motion>", self._grip_drag)
-                            self.count_label = tk.Label(bar, text="0 file(s)", font=FONT, bg=FACE, relief="sunken", bd=1, width=16,
-                                                        anchor="w", padx=4)
-                            self.count_label.pack(side="right", padx=1)
-                            tk.Label(bar, textvariable=self.status_var, font=FONT, bg=FACE, relief="sunken", bd=1, anchor="w",
-                                     padx=4).pack(side="left", fill="x", expand=True, padx=1)
+                            self.time_label = tk.Label(bar, text="", font=FONT, bg=FACE, relief="sunken", bd=1, width=10)
+                            self.time_label.pack(side="right", padx=1)
+                            self.files_label = tk.Label(bar, text="Files found: 0", font=FONT, bg=FACE, relief="sunken", bd=1,
+                                                        width=18, anchor="w", padx=4)
+                            self.files_label.pack(side="right", padx=1)
+                            self.status_label = tk.Label(bar, textvariable=self.status_text, font=FONT, bg=FACE, anchor="w",
+                                                         relief="sunken", bd=1, padx=4)
+                            self.status_label.pack(side="left", fill="x", expand=True, padx=1)
 
-                        # ----- list ------------------------------------------------------------------------------------
-                        def _line(self, values):
-                            parts = []
-                            for (_title, width, _key), value in zip(COLUMNS, values):
-                                text = str(value)
-                                parts.append((text[:width - 2] + "~ ") if len(text) > width - 1 else text.ljust(width))
-                            return " " + "".join(parts)
+                        def update_time(self):
+                            self.time_label.config(text=datetime.now().strftime("%H:%M:%S"))
+                            self.jobs["clock"] = self.rootrecovv.after(1000, self.update_time)
 
-                        def _row(self, info):
-                            return self._line((info["name"], format_size(info["size"]), info["type"], info["status"], info["folder"]))
-
-                        def _draw_header(self):
-                            titles = [title + ((" v" if self.sort_reverse else " ^") if key == self.sort_key else "")
-                                      for title, _w, key in COLUMNS]
-                            self.header.delete(0, "end")
-                            self.header.insert("end", self._line(titles))
-
-                        def _header_click(self, event):
-                            self.header.selection_clear(0, "end")
-                            total = len(self._line([""] * len(COLUMNS))) * self.char_w
-                            x = event.x + self.header.xview()[0] * total
-                            position, column = self.char_w, None
-                            for _title, width, key in COLUMNS:
-                                if position <= x < position + width * self.char_w:
-                                    column = key
-                                    break
-                                position += width * self.char_w
-                            if column is None or self.scanning:
-                                return
-                            self.sort_reverse = not self.sort_reverse if self.sort_key == column else False
-                            self.sort_key = column
-                            self.recovered_files.sort(key=lambda f: f[column] if column == "size" else str(f[column]).lower(),
-                                                      reverse=self.sort_reverse)
-                            self._draw_header()
-                            self.listbox.delete(0, "end")
-                            for info in self.recovered_files:
-                                self.listbox.insert("end", self._row(info))
-
-                        def draw_progress(self, value):
-                            self._progress = value
+                        def update_progress(self, value, operation=""):
+                            """Windows 95 progress blocks (only from the window's own thread)."""
+                            self._progress_value = value
                             canvas = self.progress_bar
                             canvas.delete("all")
                             width, height = canvas.winfo_width() - 4, canvas.winfo_height() - 4
-                            for i in range(int(width * max(0, min(100, value)) / 100) // 9):
-                                canvas.create_rectangle(3 + i * 9, 3, 3 + i * 9 + 7, height + 1, fill=NAVY, outline="")
+                            if width > 2:
+                                for i in range(int(width * max(0, min(100, value)) / 100) // 9):
+                                    canvas.create_rectangle(3 + i * 9, 3, 3 + i * 9 + 7, height + 1, fill=NAVY, outline="")
+                            if operation:
+                                self.current_operation.set(operation)
 
-                        # ----- drives and scanning -----------------------------------------------------------------------
-                        def refresh_drives(self):
-                            if IS_WINDOWS:
-                                drives = [letter + ":\\" for letter in string.ascii_uppercase if os.path.exists(letter + ":\\")]
-                            else:
-                                drives = ["/"]
-                            for child in self.drive_holder.winfo_children():
-                                child.destroy()
-                            if self.drive_var.get() not in drives:
-                                self.drive_var.set(drives[0] if drives else "")
-                            self._option_menu(self.drive_holder, self.drive_var, drives or [""], 18).pack()
-                            self.status_var.set("%d drive(s) found" % len(drives))
-
-                        def start_scan(self):
-                            if self.scanning or self.copying:
-                                return
-                            if not self.drive_var.get():
-                                self.message("Warning", "Please select a drive to scan!", "warning")
-                                return
-                            self.scanning = True
-                            self.stop_event = threading.Event()
-                            self.scan_btn.config(state="disabled")
-                            self.stop_btn.config(state="normal")
-                            self.recover_btn.config(state="disabled")
-                            self.listbox.delete(0, "end")
-                            self.recovered_files = []
-                            self.count_label.config(text="0 file(s)")
-                            self.progress_var.set("Scanning %s..." % self.drive_var.get())
-                            self.status_var.set("Scanning...")
-                            self.draw_progress(0)
-                            extensions = FILE_TYPES.get(self.file_types_var.get(), [])
-                            threading.Thread(target=scan, args=(self.drive_var.get(), extensions, self.deep_scan_var.get(),
-                                                                self.events, self.stop_event), daemon=True).start()
-
-                        def stop_scan(self):
-                            if self.scanning:
-                                self.stop_event.set()
-                                self.progress_var.set("Stopping...")
+                        # ----- the queue from the scanning / recovery thread --------------------------------------------
+                        def _add_found(self, batch):
+                            for info in batch:
+                                self.recoverable_files.append(info)
+                                self.rows.append(info)
+                                self.listbox.insert("end", self._row_text(info))
+                                if info["status"] == "No access":
+                                    self.listbox.itemconfig("end", fg=SHADOW)
+                            if batch:
+                                self.files_found.set(len(self.recoverable_files))
+                                self.files_label.config(text="Files found: %d" % self.files_found.get())
+                            del batch[:]
 
                         def poll(self):
                             batch = []
                             try:
-                                for _ in range(3000):
+                                for _ in range(2000):
                                     event = self.events.get_nowait()
-                                    if event[0] == "found":
+                                    kind = event[0]
+                                    if kind == "found":
                                         batch.append(event[1])
                                         continue
-                                    self._add(batch)
-                                    if event[0] == "progress":
-                                        self.draw_progress(event[1])
-                                        self.progress_var.set("Scanning: %s  (%d files looked at)" % (event[2][:60], event[3]))
-                                    elif event[0] == "limit":
-                                        self.status_var.set("More than %d files - only the first %d are listed." % (event[1],
+                                    self._add_found(batch)        # the files found so far are listed before anything else
+                                    if kind == "progress":
+                                        self.update_progress(event[1], event[2])
+                                    elif kind == "looked":
+                                        self.status_text.set("Scanning... %s files looked at" % "{:,}".format(event[1]))
+                                    elif kind == "limit":
+                                        self.status_text.set("More than %d files - only the first %d are listed." % (event[1],
                                                                                                                     event[1]))
-                                    elif event[0] == "error":
-                                        self.message("Error", "Scan error: %s" % event[1], "error")
-                                    elif event[0] == "done":
-                                        self._finished(*event[1:])
-                                    elif event[0] == "copied":
-                                        self._copied(*event[1:])
+                                    elif kind == "error":
+                                        self.status_text.set("Not scanned: %s" % event[1])
+                                    elif kind == "done":
+                                        self._scan_finished(event[1], event[2], event[3])
+                                    elif kind == "recovered":
+                                        self._recovery_finished(*event[1:])
                             except queue.Empty:
                                 pass
-                            self._add(batch)
-                            self.jobs["poll"] = self.rootfish.after(60, self.poll)
+                            self._add_found(batch)
+                            self.jobs["poll"] = self.rootrecovv.after(60, self.poll)
 
-                        def _add(self, batch):
-                            for info in batch:
-                                self.recovered_files.append(info)
-                                self.listbox.insert("end", self._row(info))
-                            if batch:
-                                self.count_label.config(text="%d file(s)" % len(self.recovered_files))
-                            del batch[:]
+                        def _options(self, look_for=None):
+                            try:
+                                max_age = max(0, int(self.max_age_var.get()))
+                            except ValueError:
+                                max_age = 0
+                            if look_for is None:
+                                look_for = set(key for key, var in self.look_for.items() if var.get())
+                            return {"types": {name: var.get() for name, var in self.file_types.items()}, "max_age": max_age,
+                                    "look_for": look_for}
 
-                        def _finished(self, found, scanned, stopped):
-                            self.scanning = False
-                            self.scan_btn.config(state="normal")
-                            self.stop_btn.config(state="disabled")
-                            if self.recovered_files:
-                                self.recover_btn.config(state="normal")
+                        def _start(self, look_for=None, status="Scanning the internal drives..."):
+                            if self.is_scanning or self.recovering:
+                                self.message("Scan in Progress", "Please stop the current scan before starting a new one.",
+                                             "warning")
+                                return
+                            options = self._options(look_for)
+                            if not options["look_for"]:
+                                self.message("New Scan", "Tick at least one kind of file under 'Look for'.", "warning")
+                                return
+                            drives = [root_path for root_path, var in self.drive_vars if var.get()]
+                            if not drives:
+                                self.message("New Scan", "Tick at least one drive.", "warning")
+                                return
+                            self.clear_results(quiet=True)
+                            self.stop_event = threading.Event()
+                            engine = RealFileRecoveryEngine(self.events, self.stop_event, options)
+                            self.is_scanning = True
+                            self.started = datetime.now()
+                            self.status_text.set(status)
+                            self.update_progress(0, status)
+                            self.worker = threading.Thread(target=engine.run, args=(drives,), daemon=True)
+                            self.worker.start()
+
+                        def _scan_finished(self, stopped, count, looked):
+                            self.is_scanning = False
+                            seconds = (datetime.now() - self.started).seconds
                             if stopped:
-                                self.progress_var.set("Scan stopped by user - %d file(s) found" % found)
-                                self.status_var.set("Scan stopped")
+                                self.status_text.set("Scan stopped - %d file(s) found" % len(self.recoverable_files))
+                                self.update_progress(self._progress_value, "Scan cancelled")
                             else:
-                                self.draw_progress(100)
-                                self.progress_var.set("Scan completed! Found %d files (%d looked at)" % (found, scanned))
-                                self.status_var.set("Found %d files" % found)
+                                self.status_text.set("Scan completed - %d file(s) found among %s files (%d:%02d)" % (
+                                    len(self.recoverable_files), "{:,}".format(looked), seconds // 60, seconds % 60))
+                                self.update_progress(100, "Scan finished")
 
-                        # ----- copying -------------------------------------------------------------------------------------
-                        def recover_files(self):
-                            selected = [self.recovered_files[i] for i in self.listbox.curselection() if i < len(self.recovered_files)]
-                            if not selected:
-                                self.message("Warning", "Please select files to fish!", "warning")
-                                return
-                            if self.copying:
-                                return
-                            recovery_dir = filedialog.askdirectory(parent=self.rootfish, title="Select Fishing Location")
-                            if not recovery_dir:
-                                return
-                            self.copying = True
-                            self.status_var.set("Copying files...")
-                            indexes = list(self.listbox.curselection())
+                        def new_scan(self):
+                            self._start()
 
-                            def work():                  # in a thread: big files no longer freeze the window
-                                copied, failed = [], []
-                                for number, info in enumerate(selected):
-                                    self.events.put(("progress", 100.0 * number / len(selected), "copying " + info["name"], number))
-                                    try:
-                                        shutil.copy2(info["path"], unique_destination(recovery_dir, info["name"]))
-                                        copied.append(info)
-                                    except (OSError, shutil.Error) as exc:
-                                        failed.append("%s (%s)" % (info["name"], exc))
-                                self.events.put(("copied", copied, failed, len(selected), indexes))
-                            threading.Thread(target=work, daemon=True).start()
+                        def quick_scan(self):
+                            """Only the autosave and backup copies, on all the ticked drives."""
+                            self._start({"autosave", "backup"}, "Looking for autosave and backup copies...")
 
-                        def _copied(self, copied, failed, total, indexes):
-                            self.copying = False
-                            self.draw_progress(100)
-                            for info in copied:
-                                info["status"] = "Copied"
-                            for index in indexes:
-                                if index < len(self.recovered_files):
-                                    self.listbox.delete(index)
-                                    self.listbox.insert(index, self._row(self.recovered_files[index]))
-                                    self.listbox.selection_set(index)
-                            self.progress_var.set("Copied %d of %d file(s)" % (len(copied), total))
-                            self.status_var.set("Copied %d files" % len(copied))
-                            text = "Successfully copied %d out of %d files!" % (len(copied), total)
-                            if failed:
-                                text += "\n\nNot copied:\n" + "\n".join(failed[:8])
-                            self.message("Copy Complete", text, "info" if copied else "warning")
+                        def stop_scan(self):
+                            if self.is_scanning:
+                                self.stop_event.set()
+                                self.status_text.set("Stopping scan...")
+
+                        def clear_results(self, quiet=False):
+                            if self.is_scanning:
+                                return
+                            self.listbox.delete(0, "end")
+                            self.recoverable_files = []
+                            self.rows = []
+                            self.files_found.set(0)
+                            self.files_label.config(text="Files found: 0")
+                            if not quiet:
+                                self.status_text.set("Results cleared")
+                            self.current_operation.set("")
+                            self.update_progress(0, "Ready")
+
+                        # ----- recovery ------------------------------------------------------------------------------------
+                        def _selected_infos(self):
+                            return [self.rows[i] for i in self.listbox.curselection() if i < len(self.rows)]
+
+                        def recover_selected(self):
+                            infos = self._selected_infos()
+                            if not infos:
+                                self.message("No Selection", "Please select files to recover.", "warning")
+                                return
+                            if self.is_scanning or self.recovering:
+                                self.message("Busy", "Wait until the current operation ends.", "warning")
+                                return
+                            dest_folder = filedialog.askdirectory(parent=self.rootrecovv, title="Select Recovery Destination")
+                            if not dest_folder:
+                                return
+                            self.recovering = True
+                            self.status_text.set("Recovering %d file(s)..." % len(infos))
+                            options = {"log": self.create_log.get(), "verify": self.verify_files.get()}
+                            threading.Thread(target=self.perform_recovery, args=(infos, dest_folder, options), daemon=True).start()
+
+                        def perform_recovery(self, infos, dest_folder, options):
+                            """In a thread: copies each file (by its own path, not by its name) to a free name."""
+                            recovered, failed, lines = 0, [], []
+                            for index, info in enumerate(infos):
+                                self.events.put(("progress", int(100 * index / len(infos)), "Recovering %s..." % info["name"]))
+                                source = info["full_path"]
+                                destination = unique_destination(dest_folder, info["name"])
+                                try:
+                                    if not os.path.exists(source):
+                                        raise OSError("the file is no longer there")
+                                    shutil.copy2(source, destination)
+                                    if options["verify"] and os.path.getsize(destination) != os.path.getsize(source):
+                                        raise OSError("the copy has a different size")
+                                    recovered += 1
+                                    lines.append("OK      %s -> %s" % (source, destination))
+                                except (OSError, shutil.Error) as exc:
+                                    failed.append("%s (%s)" % (info["name"], getattr(exc, "strerror", None) or exc))
+                                    lines.append("FAILED  %s (%s)" % (source, exc))
+                            if options["log"]:
+                                try:
+                                    with open(LOG_FILE, "a", encoding="utf-8") as fh:
+                                        fh.write("=== %s  recovery to %s ===\n" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                                                                    dest_folder))
+                                        fh.write("\n".join(lines) + "\n\n")
+                                except OSError:
+                                    pass
+                            self.events.put(("progress", 100, "Recovery completed"))
+                            self.events.put(("recovered", recovered, failed, dest_folder))
+
+                        def _recovery_finished(self, recovered, failed, dest_folder):
+                            self.recovering = False
+                            self.status_text.set("Recovered %d file(s), %d failed" % (recovered, len(failed)))
+                            if recovered:
+                                text = "Successfully recovered %d file(s) to:\n%s" % (recovered, dest_folder)
+                                if failed:
+                                    text += "\n\nFailed to recover %d:\n%s" % (len(failed), "\n".join(failed[:8]))
+                                self.message("Recovery Complete", text)
+                            else:
+                                self.message("Recovery Failed", "No files could be recovered.\n\n" + "\n".join(failed[:8]), "warning")
+
+                        # ----- preview, settings, help, about, log ------------------------------------------------------------
+                        def preview_file(self):
+                            infos = self._selected_infos()
+                            if not infos:
+                                self.message("No Selection", "Please select a file to preview.", "warning")
+                                return
+                            self.show_preview_window(infos[0]["name"], infos[0]["full_path"])
+
+                        def _text_window(self, title, content, width=560, height=420):
+                            win, close_button = self._dialog(title)
+                            win.attributes("-topmost", False)
+                            holder = tk.Frame(win, bg=LIGHT, bd=2, relief="sunken")
+                            holder.pack(fill="both", expand=True, padx=8, pady=8)
+                            scroll = tk.Scrollbar(holder, orient="vertical")
+                            scroll.pack(side="right", fill="y")
+                            xscroll = tk.Scrollbar(holder, orient="horizontal")     # long lines: scrolled, not cut
+                            xscroll.pack(side="bottom", fill="x")
+                            text = tk.Text(holder, font=("Courier New", 9), bg=LIGHT, bd=0, highlightthickness=0, wrap="none",
+                                           yscrollcommand=scroll.set, xscrollcommand=xscroll.set, width=72, height=24)
+                            text.pack(fill="both", expand=True)
+                            scroll.config(command=text.yview)
+                            xscroll.config(command=text.xview)
+                            text.insert("1.0", content)
+                            text.config(state="disabled")
+                            self.button(win, "Close", win.destroy, width=9, default=True).pack(pady=(0, 10))
+                            win.bind("<Escape>", lambda e: win.destroy())
+                            self._run_modal(win, wait=False)
+
+                        def show_preview_window(self, file_name, file_path):
+                            """Text files as text; other files as a hex dump."""
+                            try:
+                                if not os.path.exists(file_path):
+                                    content = "File: %s\nPath: %s\n\nFile no longer exists at this location." % (file_name, file_path)
+                                else:
+                                    size = os.path.getsize(file_path)
+                                    with open(file_path, "rb") as fh:
+                                        data = fh.read(min(size, 1024 * 1024))
+                                    head = "File: %s\nPath: %s\nSize: %s\n\n" % (file_name, file_path, format_size(size))
+                                    if b"\x00" in data[:4096]:
+                                        rows = []
+                                        for offset in range(0, min(len(data), 1024), 16):
+                                            chunk = data[offset:offset + 16]
+                                            rows.append("%08X  %-48s  %s" % (offset, " ".join("%02X" % b for b in chunk),
+                                                                             "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)))
+                                        content = head + "Binary file - the first %d bytes:\n\n" % min(len(data), 1024) + "\n".join(rows)
+                                    else:
+                                        for encoding in ("utf-8-sig", "cp1250", "latin-1"):
+                                            try:
+                                                text = data.decode(encoding)
+                                                break
+                                            except UnicodeDecodeError:
+                                                continue
+                                        content = head + text + ("\n\n[... preview limited to 1 MB]" if size > len(data) else "")
+                            except OSError as exc:
+                                content = "Error previewing file: %s" % exc
+                            self._text_window("Preview: %s" % file_name, content)
+
+                        def show_settings(self):
+                            win, close_button = self._dialog("Settings")
+                            tk.Label(win, text="Recover Tunnel Settings", font=("MS Sans Serif", 10, "bold"), bg=FACE).pack(
+                                pady=(10, 6))
+                            log_var = tk.BooleanVar(value=self.create_log.get())
+                            verify_var = tk.BooleanVar(value=self.verify_files.get())
+                            age_var = tk.StringVar(value=self.max_age_var.get())
+                            frame1 = tk.LabelFrame(win, text=" Recovery Options ", font=FONT, bg=FACE, bd=2, relief="groove")
+                            frame1.pack(fill="x", padx=12, pady=4)
+                            tk.Checkbutton(frame1, text="Create recovery log (%s)" % LOG_FILE, variable=log_var, font=FONT, bg=FACE,
+                                           activebackground=FACE, selectcolor=LIGHT, highlightthickness=0).pack(anchor="w", padx=6)
+                            tk.Checkbutton(frame1, text="Verify recovered files (same size as the original)", variable=verify_var,
+                                           font=FONT, bg=FACE, activebackground=FACE, selectcolor=LIGHT,
+                                           highlightthickness=0).pack(anchor="w", padx=6, pady=(0, 4))
+                            frame2 = tk.LabelFrame(win, text=" Scan Settings ", font=FONT, bg=FACE, bd=2, relief="groove")
+                            frame2.pack(fill="x", padx=12, pady=4)
+                            row = tk.Frame(frame2, bg=FACE)
+                            row.pack(anchor="w", padx=6, pady=4)
+                            tk.Label(row, text="Changed in the last (days, 0 = any age):", font=FONT, bg=FACE).pack(side="left")
+                            tk.Spinbox(row, from_=0, to=3650, width=6, textvariable=age_var, font=FONT, bg=LIGHT, relief="sunken",
+                                       bd=2, highlightthickness=0, buttonbackground=FACE).pack(side="left", padx=6)
+                            error = tk.Label(win, text="", font=FONT, bg=FACE, fg="#c00000")
+                            error.pack()
+
+                            def ok():
+                                try:
+                                    if int(age_var.get()) < 0:
+                                        raise ValueError
+                                except ValueError:
+                                    error.config(text="The number of days must be a whole number (0 or more).")
+                                    return
+                                self.create_log.set(log_var.get())
+                                self.verify_files.set(verify_var.get())
+                                self.max_age_var.set(str(int(age_var.get())))
+                                win.destroy()
+
+                            buttons = tk.Frame(win, bg=FACE)
+                            buttons.pack(pady=(4, 12))
+                            self.button(buttons, "OK", ok, width=9, default=True).pack(side="left", padx=4)
+                            self.button(buttons, "Cancel", win.destroy, width=9).pack(side="left", padx=4)   # Cancel keeps the old
+                            win.bind("<Return>", lambda e: ok())
+                            win.bind("<Escape>", lambda e: win.destroy())
+                            self._run_modal(win)
+
+                        def show_help(self):
+                            self._text_window("How to Use Recover Tunnel", (
+                                "Recover Tunnel searches the whole of the ticked internal drives for what a lost or damaged file\n"
+                                "leaves behind:\n\n"
+                                "  Backup and old copies     .bak .old .orig .sav .backup ... (report.docx.bak, budget.xlsx.old)\n"
+                                "  Autosave and unsaved      Word / Excel autosave (.asd .wbk .xar), the UnsavedFiles and\n"
+                                "                            AutoRecover folders, ~WRL....tmp copies of Word\n"
+                                "  Temporary copies          .tmp files and the files in the Temp folders\n"
+                                "  Interrupted downloads     .crdownload .part .partial\n"
+                                "  All files of the chosen types: every file of the ticked types (as a file search)\n\n"
+                                "1. Tick what to look for, the file types and the drives, then New Scan.\n"
+                                "   Quick Scan looks only for the autosave and backup copies.\n"
+                                "2. Double-click a file to preview it.\n"
+                                "3. Select the files and Recover Selected: they are copied to a folder you choose\n"
+                                "   (best on another drive). The originals stay where they are.\n\n"
+                                "Opening a recovered copy:\n"
+                                "  .asd   Word: File > Open > Recover Unsaved Documents, or open the .asd file in Word\n"
+                                "  .xar   rename to .xlsx and open it in Excel\n"
+                                "  .bak / .old / .tmp   rename to the extension of the original file (report.docx.bak -> report.docx)\n\n"
+                                "Files that are deleted permanently cannot be read back from the disk here."))
+
+                        def show_about(self):
+                            self.message("About Recover Tunnel", "Recover Tunnel\nVersion 2.0\n\nSearches the internal drives for "
+                                         "the copies a lost or damaged file leaves behind - backup and old copies, Office autosave "
+                                         "and unsaved documents, temporary copies, interrupted downloads - and copies the ones you "
+                                         "choose to a safe folder.\n\nCopyright 2026 Tudor Marmureanu")
+
+                        def open_log(self):
+                            """Shows the log in a window."""
+                            if not os.path.exists(LOG_FILE):
+                                self.message("Recovery Log", "No recovery logs found.\n\nThe log is written after each recovery "
+                                             "when 'Create recovery log' is on (Tools > Settings).")
+                                return
+                            try:
+                                with open(LOG_FILE, encoding="utf-8", errors="replace") as fh:
+                                    content = fh.read()[-200000:]
+                            except OSError as exc:
+                                self.message("Recovery Log", "The log could not be read:\n%s" % exc, "error")
+                                return
+                            self._text_window("Recovery Log - %s" % os.path.abspath(LOG_FILE), content)
 
                         def _context_menu(self, event):
                             index = self.listbox.nearest(event.y)
                             if index >= 0 and index not in self.listbox.curselection():
                                 self.listbox.selection_clear(0, "end")
                                 self.listbox.selection_set(index)
-                            menu = tk.Menu(self.rootfish, tearoff=0, font=FONT, bg=FACE, fg=BLACK, activebackground=NAVY,
+                            menu = tk.Menu(self.rootrecovv, tearoff=0, font=FONT, bg=FACE, fg=BLACK, activebackground=NAVY,
                                            activeforeground=LIGHT)
-                            menu.add_command(label="Extract Selected...", command=self.recover_files)
+                            menu.add_command(label="Recover Selected...", command=self.recover_selected)
+                            menu.add_command(label="Preview", command=self.preview_file)
+                            menu.add_command(label="Copy Path", command=self.copy_path)
+                            menu.add_separator()
                             menu.add_command(label="Select All", command=lambda: self.listbox.selection_set(0, "end"))
                             try:
                                 menu.tk_popup(event.x_root, event.y_root)
                             finally:
                                 menu.grab_release()
 
+                        def copy_path(self):
+                            infos = self._selected_infos()
+                            if infos:
+                                self.rootrecovv.clipboard_clear()
+                                self.rootrecovv.clipboard_append("\n".join(info["full_path"] for info in infos))
+                                self.status_text.set("Copied %d path(s)" % len(infos))
+
+                        # ----- closing -----------------------------------------------------------------------------------
                         def close(self):
+                            """Stops the scan and closes."""
                             self.stop_event.set()
                             for job in self.jobs.values():
                                 try:
-                                    self.rootfish.after_cancel(job)
+                                    self.rootrecovv.after_cancel(job)
                                 except tk.TclError:
                                     pass
                             if self.embedded and desk is not None:
-                                desk.close_window(TITLE, self.rootfish)
+                                desk.close_window(TITLE, self.rootrecovv)
                             else:
-                                self.rootfish.destroy()
+                                self.rootrecovv.destroy()
 
-                    app = RetroFileRecovery()
+                        def run(self):
+                            self.rootrecovv.mainloop()
+
+                    app = RetroRecoverApp()
                     if master is None:
-                        app.rootfish.mainloop()
+                        app.run()
                     return app
 
-                file_fisher_95(self.rootW95dist, desk=self)
-
+                recover_tunnel_95(self.rootW95dist, desk=self)
+                
             def update_check_popup(self):
                 """La pornire (dupa 2 - 5 secunde): Bitpack e fara suport de la SUPPORT_END si ruleaza 100% local."""
                 try:
@@ -78724,7 +79830,7 @@ if w95var == 1998 or w95var1 == 1997:
                                 "- Cut, copy and paste (also to and from Excel), fill down / right",
                                 "- Undo and redo, find and replace, sort, AutoSum, column widths and AutoFit",
                                 "- Insert and delete rows and columns: the formulas follow", "",
-                                "\u00a9 2026 Tudor Marmureanu"]), width=72, height=16)
+                                "2026 Tudor Marmureanu"]), width=72, height=16)
 
                         # ----- files -----------------------------------------------------------------------------------
                         def confirm_discard(self):
@@ -96437,7 +97543,7 @@ if MDvar == 777666111:
 
             def show_about(self):
                 self.message("About Markdown Viewer", "Markdown Viewer\nVersion 2.0\n\nView and edit Markdown files: "
-                             "formatted preview, HTML and export.\n\n\u00a9 2026 - Tudor Marmureanu")
+                             "formatted preview, HTML and export.\n\n 2026 - Tudor Marmureanu")
 
             def close(self):
                 if not self.confirm_discard():
@@ -99788,15 +100894,16 @@ if recoveryVarr == 777666090:
     bitpack95_validation("777666090")
 
     def recover_tunnel_95(master=None, desk=None):
-        """Recover Tunnel (Windows 95 look).
+        """Recover Tunnel (Windows 95 look): searches all the internal drives for the copies a lost or damaged file
+        leaves behind - backup and old copies, Office autosave and unsaved documents, temporary copies, interrupted
+        downloads - or for all the files of the chosen types, and copies the chosen ones to a safe folder.
         recover_tunnel_95()                              -> its own window (the recoveryVarr block)
         recover_tunnel_95(self.rootW95dist, desk=self)   -> a window on the w95dist desktop, with a taskbar button
         """
         import os
         import queue
         import shutil
-        import struct
-        import tempfile
+        import string
         import threading
         from datetime import datetime
         import tkinter as tk
@@ -99811,17 +100918,36 @@ if recoveryVarr == 777666090:
         W95_CUSTOM_TITLE_BAR = True          # False = the normal Windows title bar (own window only)
         TITLE = "Recover Tunnel"
         LOG_FILE = "recovery_log.txt"
-        MAX_DEPTH = 3                        # as before: up to 3 folders below each scanned location
         MAX_RESULTS = 20000                  # a scan stops listing after this many files (the window stays fast)
         COLUMNS = (("File Name", 34, "name"), ("Size", 10, "file_size"), ("Type", 10, "type"),
-                   ("Original Location", 44, "location"), ("Date Modified", 17, "date"), ("Status", 13, "status"))
+                   ("Folder", 44, "location"), ("Date Modified", 17, "date"), ("Found as", 14, "status"))
         FILE_EXTENSIONS = {
-            "Documents": [".txt", ".doc", ".docx", ".pdf", ".rtf", ".odt"],
-            "Images": [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".ico"],
+            "Documents": [".txt", ".doc", ".docx", ".docm", ".pdf", ".rtf", ".odt", ".xls", ".xlsx", ".xlsm", ".xlsb", ".csv", ".ppt", ".pptx",
+                          ".ods", ".odp", ".md", ".html", ".htm", ".xml", ".json", ".sql", ".vsd", ".vsdx", ".pub"],
+            "Images": [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tiff", ".tif", ".ico", ".webp", ".heic", ".psd"],
             "Videos": [".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm"],
-            "Audio": [".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma"],
+            "Audio": [".mp3", ".wav", ".flac", ".aac", ".ogg", ".wma", ".m4a"],
             "Archives": [".zip", ".rar", ".7z", ".tar", ".gz", ".bz2"],
         }
+        # what a lost file leaves behind, and how it is recognised
+        LOOK_FOR = [("backup", "Backup and old copies"), ("autosave", "Autosave and unsaved documents"),
+                    ("temp", "Temporary copies"), ("download", "Interrupted downloads"),
+                    ("all", "All files of the chosen types")]
+        FOUND_AS = {"backup": "Backup copy", "autosave": "Autosave", "temp": "Temporary", "download": "Download",
+                    "all": "File"}
+        BACKUP_EXT = {".bak", ".old", ".orig", ".sav", ".backup", ".bkp", ".bk", ".previous", ".prev"}
+        AUTOSAVE_EXT = {".asd", ".wbk", ".xar", ".autosave", ".autorecover"}
+        AUTOSAVE_TYPE = {".asd": ".doc", ".wbk": ".doc", ".xar": ".xls"}
+        TEMP_EXT = {".tmp", ".temp", "._mp", ".$$$", ".~tmp"}
+        DOWNLOAD_EXT = {".crdownload", ".part", ".partial", ".download", ".opdownload"}
+        AUTOSAVE_FOLDERS = ("\\unsavedfiles", "\\autorecover", "\\autosave", "/unsavedfiles", "/autorecover",
+                            "/autosave")
+        TEMP_FOLDERS = ("\\temp\\", "\\tmp\\", "/temp/", "/tmp/")
+        # folders of Windows and of the programs: nothing of the user's is there (the Recycle Bin is not searched)
+        SKIP_FOLDERS = {"windows", "program files", "program files (x86)", "$recycle.bin", "recycler", "recycled",
+                        "system volume information", "recovery", "$windows.~bt", "$windows.~ws", "$winreagent",
+                        "config.msi", "msocache", "perflogs", "$sysreset", "$getcurrent", "proc", "sys", "dev", "run",
+                        "snap"}
 
         # ══════════════════════════════════════════════════════════════
         # HELPERS (no tkinter: they also run in the scanning thread)
@@ -99842,76 +100968,54 @@ if recoveryVarr == 777666090:
                     return name
             return "Other"
 
-        def ansi(raw):
-            try:
-                return raw.decode("mbcs" if IS_WINDOWS else "latin-1")
-            except (LookupError, UnicodeDecodeError):
-                return raw.decode("latin-1")
+        def real_extension(name):
+            """The extension of the file a copy stands for: report.docx.bak -> .docx, ~WRL0001.tmp -> '',
+            Document1.asd -> .doc."""
+            stem, ext = os.path.splitext(name.lower())
+            if ext in AUTOSAVE_TYPE:
+                return AUTOSAVE_TYPE[ext]
+            while ext in BACKUP_EXT | TEMP_EXT | DOWNLOAD_EXT | AUTOSAVE_EXT:
+                stem, ext = os.path.splitext(stem)
+            return ext
 
-        def read_dollar_i(path):
-            """The $I file of the Recycle Bin: (original path, size, deletion time) or None."""
-            try:
-                with open(path, "rb") as fh:
-                    data = fh.read(4096)
-                if len(data) < 28:
-                    return None
-                version, size, filetime = struct.unpack_from("<qqq", data, 0)
-                if version == 1:                                     # Windows Vista / 7 / 8
-                    original = data[24:24 + 520].decode("utf-16le", "ignore").split("\x00")[0]
-                elif version == 2:                                   # Windows 10 / 11
-                    length = struct.unpack_from("<i", data, 24)[0]
-                    original = data[28:28 + length * 2].decode("utf-16le", "ignore").split("\x00")[0]
-                else:
-                    return None
-                try:
-                    deleted = datetime.fromtimestamp((filetime - 116444736000000000) / 1e7)
-                except (OSError, OverflowError, ValueError):
-                    deleted = None
-                return original, size, deleted
-            except (OSError, struct.error):
-                return None
+        def found_as(name, folder):
+            """The kinds of copy a file is: a list of 'backup', 'autosave', 'temp', 'download'."""
+            low, place = name.lower(), folder.lower() + os.sep
+            ext = os.path.splitext(low)[1]
+            kinds = []
+            if ext in BACKUP_EXT or low.endswith("~") or ".bak." in low:
+                kinds.append("backup")
+            if ext in AUTOSAVE_EXT or any(f in place for f in AUTOSAVE_FOLDERS) or low.startswith("~wr"):
+                kinds.append("autosave")
+            if ext in TEMP_EXT or any(f in place for f in TEMP_FOLDERS):
+                kinds.append("temp")
+            if ext in DOWNLOAD_EXT:
+                kinds.append("download")
+            return kinds
 
-        def lnk_target(path):
-            """The file a Windows shortcut (.lnk) points to, or None."""
+        def internal_drives():
+            """[(root, label)] of the drives inside the computer (not USB sticks, CDs or network drives)."""
+            found = []
             try:
-                with open(path, "rb") as fh:
-                    data = fh.read(65536)
-                if len(data) < 76 or data[:4] != b"L\x00\x00\x00":
-                    return None
-                flags = struct.unpack_from("<I", data, 20)[0]
-                pos = 76
-                if flags & 0x01:                                     # HasLinkTargetIDList
-                    pos += 2 + struct.unpack_from("<H", data, pos)[0]
-                if not flags & 0x02:                                 # HasLinkInfo
-                    return None
-                header_size, info_flags = struct.unpack_from("<II", data, pos + 4)
-                if not info_flags & 0x01:                            # VolumeIDAndLocalBasePath
-                    return None
-                base_offset, = struct.unpack_from("<I", data, pos + 16)
-                suffix_offset, = struct.unpack_from("<I", data, pos + 24)
-                if header_size >= 0x24:                              # Unicode paths are there too
-                    unicode_base, = struct.unpack_from("<I", data, pos + 28)
-                    if unicode_base:
-                        text = data[pos + unicode_base:pos + unicode_base + 2048].decode("utf-16le", "ignore")
-                        base = text.split("\x00")[0]
-                    else:
-                        base = ansi(data[pos + base_offset:].split(b"\x00")[0])
-                else:
-                    base = ansi(data[pos + base_offset:].split(b"\x00")[0])
-                suffix = ansi(data[pos + suffix_offset:].split(b"\x00")[0]) if suffix_offset else ""
-                return (base + suffix) if base else None
-            except (OSError, struct.error, IndexError):
-                return None
-
-        def folder_size(path):
-            total = 0
-            for base, _dirs, names in os.walk(path):
-                for name in names:
+                import psutil
+                for part in psutil.disk_partitions(all=False):
+                    opts = part.opts.lower()
+                    if IS_WINDOWS and ("removable" in opts or "cdrom" in opts or "remote" in opts):
+                        continue
+                    if not IS_WINDOWS and not part.mountpoint == "/":
+                        continue
                     try:
-                        total += os.path.getsize(os.path.join(base, name))
+                        total = psutil.disk_usage(part.mountpoint).total
                     except OSError:
-                        pass
-            return total
+                        continue
+                    found.append((part.mountpoint, "%s  (%s)" % (part.mountpoint, format_size(total))))
+            except Exception:
+                pass
+            if not found:
+                roots = [letter + ":\\" for letter in string.ascii_uppercase[2:] if os.path.exists(letter + ":\\")] \
+                    if IS_WINDOWS else ["/"]
+                found = [(r, r) for r in roots]
+            return found
 
         def unique_destination(folder, name):
             """name.ext, name (2).ext, ... so recovered files never overwrite each other."""
@@ -99930,6 +101034,7 @@ if recoveryVarr == 777666090:
             def __init__(self, events, stop, options):
                 self.events, self.stop, self.options = events, stop, options
                 self.count = 0
+                self.looked = 0
                 self.seen = set()
 
             @property
@@ -99939,208 +101044,112 @@ if recoveryVarr == 777666090:
             def progress(self, value, text):
                 self.events.put(("progress", int(value), text))
 
-            def wanted(self, name, mtime):
+            def kind_of(self, name, folder, mtime):
+                """The 'Found as' of a file, or None when the chosen options leave it out."""
+                look_for = self.options["look_for"]
+                kinds = [k for k in found_as(name, folder) if k in look_for]
+                kind = kinds[0] if kinds else ("all" if "all" in look_for else None)
+                if kind is None:
+                    return None
                 types = self.options["types"]
                 if not types.get("All Files"):
-                    kind = file_type(os.path.splitext(name)[1].lower())
-                    if not types.get(kind):
-                        return False
+                    real_type = file_type(real_extension(name))
+                    # a copy whose own type cannot be told (~WRL0001.tmp) is kept; a plain file needs its type ticked
+                    if not types.get(real_type) and not (real_type == "Other" and kind != "all"):
+                        return None
                 max_age = self.options.get("max_age", 0)
-                if max_age and mtime is not None and (datetime.now() - mtime).days > max_age:
-                    return False
-                return True
+                if max_age and (datetime.now() - mtime).days > max_age:
+                    return None
+                return kind
 
-            def found(self, info):
-                key = os.path.normcase(info["full_path"])
+            def take(self, entry, folder):
+                self.looked += 1
+                name = entry.name
+                if name.startswith("~$") or name.startswith("."):
+                    return                                   # (Office lock files and hidden dot-files)
+                try:
+                    stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    return
+                if stat.st_size < 100:
+                    return
+                mtime = datetime.fromtimestamp(stat.st_mtime)
+                kind = self.kind_of(name, folder, mtime)
+                if kind is None:
+                    return
+                key = os.path.normcase(entry.path)
                 if key in self.seen:
                     return
                 self.seen.add(key)
                 self.count += 1
                 if self.count == MAX_RESULTS:
                     self.events.put(("limit", MAX_RESULTS))
-                if self.count <= MAX_RESULTS:
-                    self.events.put(("found", info))
+                if self.count > MAX_RESULTS:
+                    return
+                status = FOUND_AS[kind] if os.access(entry.path, os.R_OK) else "No access"
+                self.events.put(("found", {"name": name, "file_size": stat.st_size, "size": format_size(stat.st_size),
+                                           "type": file_type(real_extension(name)), "location": folder,
+                                           "date": mtime.strftime("%Y-%m-%d %H:%M"), "status": status,
+                                           "full_path": entry.path, "is_dir": False}))
 
-            def file_info(self, path, source, location=None, name=None, deleted=None):
-                """The details of one file (as before: files under 100 bytes and names with . or ~ are skipped)."""
-                try:
-                    stat = os.stat(path)
-                except OSError:
-                    return None
-                is_dir = os.path.isdir(path)
-                name = name or os.path.basename(path)
-                if not is_dir and stat.st_size < 100:
-                    return None
-                if name.startswith(".") or name.startswith("~"):
-                    return None
-                stamp = deleted or datetime.fromtimestamp(stat.st_mtime)
-                if not is_dir and not self.wanted(name, stamp):
-                    return None
-                size = folder_size(path) if is_dir else stat.st_size
-                status = "Recoverable"
-                if not os.access(path, os.R_OK):
-                    status = "Access Denied"
-                elif deleted is not None:
-                    status = "Deleted"
-                return {"name": name, "file_size": size, "size": format_size(size),
-                        "type": "Folder" if is_dir else file_type(os.path.splitext(name)[1].lower()),
-                        "location": location or os.path.dirname(path), "date": stamp.strftime("%Y-%m-%d %H:%M"),
-                        "status": status, "full_path": path, "source": source, "is_dir": is_dir}
+            def walk(self, top):
+                """All the folders below top (not the links / junctions, not the folders of Windows)."""
+                stack = [top]
+                while stack:
+                    if self.stopped:
+                        return
+                    folder = stack.pop()
+                    try:
+                        entries = list(os.scandir(folder))
+                    except OSError:
+                        continue                              # no access: skipped
+                    for entry in entries:
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) or 0
+                                if attributes & 0x400 or entry.name.lower() in SKIP_FOLDERS:
+                                    continue                  # a junction / link, or a folder of Windows
+                                stack.append(entry.path)
+                            elif entry.is_file(follow_symlinks=False):
+                                self.take(entry, folder)
+                        except OSError:
+                            continue
+                    if self.looked % 3000 < 50:
+                        self.events.put(("looked", self.looked))
 
-            def walk(self, root, source, share_from, share_to):
-                """Up to MAX_DEPTH folders below root, one pass."""
+            def scan_drive(self, root, share_from, share_to):
                 try:
-                    top = list(os.scandir(root))
-                except OSError:
+                    top = sorted(os.scandir(root), key=lambda e: e.name.lower())
+                except OSError as exc:
+                    self.events.put(("error", "%s: %s" % (root, exc.strerror or exc)))
                     return
                 total = max(1, len(top))
                 for index, entry in enumerate(top):
                     if self.stopped:
                         return
-                    self.progress(share_from + (share_to - share_from) * index / total, "Scanning: %s" % entry.name[:40])
-                    if entry.is_file(follow_symlinks=False):
-                        info = self.file_info(entry.path, source)
-                        if info:
-                            self.found(info)
-                    elif entry.is_dir(follow_symlinks=False):
-                        base_depth = entry.path.rstrip(os.sep).count(os.sep)
-                        for folder, dirs, names in os.walk(entry.path):
-                            if self.stopped:
-                                return
-                            if folder.rstrip(os.sep).count(os.sep) - base_depth >= MAX_DEPTH - 1:
-                                dirs.clear()
-                            for name in names:
-                                info = self.file_info(os.path.join(folder, name), source)
-                                if info:
-                                    self.found(info)
-
-            # ----- the sources ---------------------------------------------------------------------------
-            def scan_recycle_bin(self, share_from=0, share_to=100):
-                """$Recycle.Bin: the original name, folder and deletion date from each $I file."""
-                drives = [chr(i) + ":\\" for i in range(65, 91) if os.path.exists(chr(i) + ":\\")] if IS_WINDOWS else []
-                total = max(1, len(drives))
-                for d, drive in enumerate(drives):
-                    if self.stopped:
-                        return
-                    self.progress(share_from + (share_to - share_from) * d / total, "Scanning drive %s..." % drive)
-                    for bin_name in ("$Recycle.Bin", "RECYCLER", "Recycled"):
-                        bin_path = os.path.join(drive, bin_name)
-                        if not os.path.isdir(bin_path):
-                            continue
-                        try:
-                            folders = [e.path for e in os.scandir(bin_path) if e.is_dir()] or [bin_path]
-                        except OSError:
-                            continue
-                        for folder in folders:                      # one folder per user (SID)
-                            if self.stopped:
-                                return
-                            try:
-                                entries = list(os.scandir(folder))
-                            except OSError:
-                                continue
-                            names = {e.name for e in entries}
-                            for entry in entries:
-                                if self.stopped:
-                                    return
-                                if entry.name.upper().startswith("$I"):
-                                    partner = "$R" + entry.name[2:]
-                                    if partner not in names:
-                                        continue
-                                    meta = read_dollar_i(entry.path)
-                                    if not meta:
-                                        continue
-                                    original, _size, deleted = meta
-                                    info = self.file_info(os.path.join(folder, partner), "Recycle Bin",
-                                                          location=os.path.dirname(original) or "Recycle Bin",
-                                                          name=os.path.basename(original) or partner,
-                                                          deleted=deleted)
-                                    if info:
-                                        self.found(info)
-                                elif entry.name.upper().startswith("$R") or entry.name.lower() == "desktop.ini":
-                                    continue                        # listed through its $I file
-                                elif entry.is_file():               # older Windows (RECYCLER): plain files
-                                    info = self.file_info(entry.path, "Recycle Bin")
-                                    if info:
-                                        self.found(info)
-                self.progress(share_to, "Recycle Bin scan completed")
-
-            def scan_temp_files(self, share_from=0, share_to=100):
-                paths = [tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", ""),
-                         os.path.join(os.environ.get("USERPROFILE", ""), "AppData", "Local", "Temp"), r"C:\Windows\Temp"]
-                unique = []
-                for path in paths:
-                    if path and os.path.isdir(path) and os.path.normcase(os.path.abspath(path)) not in \
-                            [os.path.normcase(os.path.abspath(p)) for p in unique]:
-                        unique.append(path)
-                total = max(1, len(unique))
-                for i, path in enumerate(unique):
-                    if self.stopped:
-                        return
-                    self.walk(path, "Temp Files", share_from + (share_to - share_from) * i / total,
-                              share_from + (share_to - share_from) * (i + 1) / total)
-                self.progress(share_to, "Temp files scan completed")
-
-            def scan_recent_files(self, share_from=0, share_to=100):
-                """The files the Recent shortcuts point to."""
-                profile = os.environ.get("USERPROFILE", "")
-                folders = [os.path.join(profile, "Recent"),
-                           os.path.join(profile, "AppData", "Roaming", "Microsoft", "Windows", "Recent"),
-                           os.path.join(profile, "AppData", "Roaming", "Microsoft", "Office", "Recent")]
-                folders = [f for f in folders if profile and os.path.isdir(f)]
-                total = max(1, len(folders))
-                for i, folder in enumerate(folders):
-                    if self.stopped:
-                        return
+                    self.progress(share_from + (share_to - share_from) * index / total,
+                                  "Scanning %s" % entry.path[:70])
                     try:
-                        entries = list(os.scandir(folder))
+                        if entry.is_file(follow_symlinks=False):
+                            self.take(entry, root)
+                        elif entry.is_dir(follow_symlinks=False) and entry.name.lower() not in SKIP_FOLDERS:
+                            attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) or 0
+                            if not attributes & 0x400:
+                                self.walk(entry.path)
                     except OSError:
                         continue
-                    count = max(1, len(entries))
-                    for j, entry in enumerate(entries):
-                        if self.stopped:
-                            return
-                        self.progress(share_from + (share_to - share_from) * (i + j / count) / total,
-                                      "Scanning recent files...")
-                        if entry.name.lower().endswith(".lnk"):
-                            target = lnk_target(entry.path)
-                            if target and os.path.isfile(target):
-                                info = self.file_info(target, "Recent Files")
-                                if info:
-                                    self.found(info)
-                        elif entry.is_file():
-                            info = self.file_info(entry.path, "Recent Files")
-                            if info:
-                                self.found(info)
-                self.progress(share_to, "Recent files scan completed")
+                self.progress(share_to, "%s scanned" % root)
 
-            def scan_browser_cache(self, share_from=0, share_to=100):
-                profile = os.environ.get("USERPROFILE", "")
-                paths = [os.path.join(profile, "AppData", "Local", "Google", "Chrome", "User Data", "Default", "Cache"),
-                         os.path.join(profile, "AppData", "Local", "Mozilla", "Firefox", "Profiles"),
-                         os.path.join(profile, "AppData", "Local", "Microsoft", "Edge", "User Data", "Default", "Cache"),
-                         os.path.join(profile, "AppData", "Local", "Microsoft", "Windows", "INetCache")]
-                paths = [p for p in paths if profile and os.path.isdir(p)]
-                total = max(1, len(paths))
-                for i, path in enumerate(paths):
-                    if self.stopped:
-                        return
-                    self.walk(path, "Browser Cache", share_from + (share_to - share_from) * i / total,
-                              share_from + (share_to - share_from) * (i + 1) / total)
-                self.progress(share_to, "Browser cache scan completed")
-
-            def run(self, sources):
-                """All the chosen sources in one thread; Stop ends all of them."""
-                methods = {"Recycle Bin Files": self.scan_recycle_bin, "Temporary Files": self.scan_temp_files,
-                           "Recent Documents": self.scan_recent_files, "Browser Cache": self.scan_browser_cache}
-                sources = [s for s in sources if s in methods]
+            def run(self, drives):
+                """All the chosen drives in one thread; Stop ends the scan."""
                 try:
-                    for index, source in enumerate(sources):
+                    for index, root in enumerate(drives):
                         if self.stopped:
                             break
-                        methods[source](100 * index / len(sources), 100 * (index + 1) / len(sources))
+                        self.scan_drive(root, 100.0 * index / len(drives), 100.0 * (index + 1) / len(drives))
                 except Exception as exc:
                     self.events.put(("error", str(exc)))
-                self.events.put(("done", self.stopped, self.count))
+                self.events.put(("done", self.stopped, self.count, self.looked))
 
         # ══════════════════════════════════════════════════════════════
         # THE WINDOW
@@ -100193,11 +101202,11 @@ if recoveryVarr == 777666090:
             def setup_window(self):
                 root = self.rootrecovv
                 root.title(TITLE)
-                width = min(900, root.winfo_screenwidth() - 40)
+                width = min(940, root.winfo_screenwidth() - 40)
                 height = min(700, root.winfo_screenheight() - 80)
                 root.geometry("%dx%d+%d+%d" % (width, height, max(0, (root.winfo_screenwidth() - width) // 2),
                                                max(0, (root.winfo_screenheight() - height) // 2 - 20)))
-                root.minsize(700, 460)
+                root.minsize(740, 500)
                 root.configure(bg=FACE)
                 root.protocol("WM_DELETE_WINDOW", self.close)
                 if self.embedded:
@@ -100209,7 +101218,7 @@ if recoveryVarr == 777666090:
                 self.files_found = tk.IntVar(value=0)
                 self.create_log = tk.BooleanVar(value=True)
                 self.verify_files = tk.BooleanVar(value=True)
-                self.max_age_var = tk.StringVar(value="30")
+                self.max_age_var = tk.StringVar(value="0")
 
             def _make_icon(self):
                 icon = tk.PhotoImage(width=16, height=16)
@@ -100290,6 +101299,11 @@ if recoveryVarr == 777666090:
 
             def toggle_maximize(self):
                 root = self.rootrecovv
+                if self.embedded and desk is not None and hasattr(desk, "toggle_window_maximize"):
+                    root._w95_max = getattr(self, "btn_max", None)     # on the w95dist desktop: the desktop keeps it
+                    desk.toggle_window_maximize(root)
+                    self.maximized = str(root) in getattr(desk, "_maximized", ())
+                    return
                 if self.maximized:
                     root.geometry(self.normal_geometry)
                 else:
@@ -100326,8 +101340,8 @@ if recoveryVarr == 777666090:
             def _grip_drag(self, event):
                 if not self.maximized:
                     x0, y0, width, height = self._resize
-                    self.rootrecovv.geometry("%dx%d" % (max(700, width + event.x_root - x0),
-                                                        max(460, height + event.y_root - y0)))
+                    self.rootrecovv.geometry("%dx%d" % (max(740, width + event.x_root - x0),
+                                                        max(500, height + event.y_root - y0)))
 
             def _focus_on_click(self, event):
                 """Windows: a window without the Windows title bar does not take the keyboard back by itself once
@@ -100420,7 +101434,7 @@ if recoveryVarr == 777666090:
                     picture.create_text(16, 16, text="?" if icon == "question" else "i", fill="#0000ff",
                                         font=("Times New Roman", 16, "bold"))
                 picture.pack(side="left", anchor="n", padx=(0, 12))
-                tk.Label(body, text=text, bg=FACE, font=FONT, justify="left", wraplength=380).pack(side="left")
+                tk.Label(body, text=text, bg=FACE, font=FONT, justify="left", wraplength=400).pack(side="left")
                 row = tk.Frame(win, bg=FACE)
                 row.pack(pady=(4, 12))
                 for index, label in enumerate(buttons):
@@ -100448,16 +101462,17 @@ if recoveryVarr == 777666090:
 
                 m = menubutton("File")
                 m.add_command(label="New Scan", command=self.new_scan, underline=0)
-                m.add_command(label="Open Recovery Log", command=self.open_log, underline=0)
+                m.add_command(label="Recover Selected...", command=self.recover_selected, underline=0)
+                m.add_command(label="Open Recovery Log", command=self.open_log, underline=5)
                 m.add_separator()
                 m.add_command(label="Exit", command=self.close, underline=1)
                 m = menubutton("Tools")
-                m.add_command(label="Scan Recycle Bin", command=self.scan_recycle_bin, underline=5)
-                m.add_command(label="Scan Temp Files", command=self.scan_temp_files, underline=5)
-                m.add_command(label="Recent Files Scan", command=self.scan_recent_files, underline=0)
+                m.add_command(label="Quick Scan: Autosave and Backups", command=self.quick_scan, underline=0)
+                m.add_command(label="Stop Scan", command=self.stop_scan, underline=0)
                 m.add_separator()
-                m.add_command(label="Settings", command=self.show_settings, underline=0)
+                m.add_command(label="Settings", command=self.show_settings, underline=1)
                 m = menubutton("Help")
+                m.add_command(label="How to Use", command=self.show_help, underline=0)
                 m.add_command(label="About", command=self.show_about, underline=0)
 
             def create_toolbar(self):
@@ -100468,8 +101483,7 @@ if recoveryVarr == 777666090:
                     self.button(toolbar, text, command).pack(side="left", padx=1, pady=3)
 
                 tb("New Scan", self.new_scan)
-                tb("Recycle Bin", self.scan_recycle_bin)
-                tb("Temp Files", self.scan_temp_files)
+                tb("Quick Scan", self.quick_scan)
                 tb("Recover Selected", self.recover_selected)
                 tb("Preview", self.preview_file)
                 tk.Frame(toolbar, width=2, height=22, bg=FACE, relief="sunken", bd=1).pack(side="left", padx=5, pady=3)
@@ -100483,21 +101497,15 @@ if recoveryVarr == 777666090:
                 left_panel = tk.LabelFrame(main_frame, text=" Recovery Options ", font=FONT, bg=FACE, relief="groove",
                                            bd=2)
                 left_panel.pack(side="left", fill="y", padx=(0, 6))
-                tk.Label(left_panel, text="Recovery Types:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(6, 2))
-                self.recovery_types = {
-                    "Recycle Bin Files": tk.BooleanVar(value=True),
-                    "Temporary Files": tk.BooleanVar(value=True),
-                    "Recent Documents": tk.BooleanVar(value=True),
-                    #"Browser Cache": tk.BooleanVar(value=False),
-                    #"System Restore Points": tk.BooleanVar(value=False),
-                }
-                for recovery_type, var in self.recovery_types.items():
-                    available = recovery_type != "System Restore Points"
-                    tk.Checkbutton(left_panel, text=recovery_type + ("" if available else "\n(not available)"),
-                                   variable=var, font=FONT, bg=FACE, activebackground=FACE, selectcolor=LIGHT,
-                                   justify="left", highlightthickness=0, state="normal" if available else "disabled",
-                                   disabledforeground=SHADOW).pack(anchor="w", padx=10, pady=1)
-                tk.Label(left_panel, text="File Types:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(12, 2))
+                tk.Label(left_panel, text="Look for:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(6, 2))
+                self.look_for = {}
+                for key, label in LOOK_FOR:
+                    var = tk.BooleanVar(value=key != "all")
+                    self.look_for[key] = var
+                    tk.Checkbutton(left_panel, text=label, variable=var, font=FONT, bg=FACE, activebackground=FACE,
+                                   selectcolor=LIGHT, justify="left", highlightthickness=0).pack(anchor="w", padx=10,
+                                                                                                  pady=1)
+                tk.Label(left_panel, text="File Types:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(10, 2))
                 self.file_types = {
                     "Documents": tk.BooleanVar(value=True),
                     "Images": tk.BooleanVar(value=True),
@@ -100509,9 +101517,16 @@ if recoveryVarr == 777666090:
                 for file_kind, var in self.file_types.items():
                     tk.Checkbutton(left_panel, text=file_kind, variable=var, font=FONT, bg=FACE, activebackground=FACE,
                                    selectcolor=LIGHT, highlightthickness=0).pack(anchor="w", padx=10, pady=1)
-                tk.Label(left_panel, text="Quick Actions:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(12, 4))
-                self.button(left_panel, "Quick Recycle Scan", self.scan_recycle_bin).pack(fill="x", padx=6, pady=2)
-                self.button(left_panel, "Quick Temp Scan", self.scan_temp_files).pack(fill="x", padx=6, pady=(2, 8))
+                tk.Label(left_panel, text="Internal Drives:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6,
+                                                                                         pady=(10, 2))
+                self.drive_vars = []
+                for root_path, label in internal_drives():
+                    var = tk.BooleanVar(value=True)
+                    self.drive_vars.append((root_path, var))
+                    tk.Checkbutton(left_panel, text=label, variable=var, font=FONT, bg=FACE, activebackground=FACE,
+                                   selectcolor=LIGHT, highlightthickness=0).pack(anchor="w", padx=10, pady=1)
+                tk.Label(left_panel, text="Quick Actions:", font=FONT_B, bg=FACE).pack(anchor="w", padx=6, pady=(10, 4))
+                self.button(left_panel, "Autosave and Backups", self.quick_scan).pack(fill="x", padx=6, pady=(2, 8))
 
                 right_panel = tk.Frame(main_frame, bg=FACE)
                 right_panel.pack(side="right", fill="both", expand=True)
@@ -100575,14 +101590,14 @@ if recoveryVarr == 777666090:
 
             def _header_click(self, event):
                 self.header.selection_clear(0, "end")
-                x = (event.x + self.header.xview()[0] * self._line([""] * len(COLUMNS)).__len__() * self.char_w)
+                x = event.x + self.header.xview()[0] * len(self._line([""] * len(COLUMNS))) * self.char_w
                 position, column = 1 * self.char_w, None
                 for title, width, key in COLUMNS:
                     if position <= x < position + width * self.char_w:
                         column = key
                         break
                     position += width * self.char_w
-                if column is None:
+                if column is None or self.is_scanning:
                     return
                 if self.sort_key == column:
                     self.sort_reverse = not self.sort_reverse
@@ -100601,7 +101616,7 @@ if recoveryVarr == 777666090:
                 self.listbox.delete(0, "end")
                 for info in self.rows:
                     self.listbox.insert("end", self._row_text(info))
-                    if info["status"] == "Access Denied":
+                    if info["status"] == "No access":
                         self.listbox.itemconfig("end", fg=SHADOW)
 
             def create_status_bar(self):
@@ -100648,7 +101663,7 @@ if recoveryVarr == 777666090:
                     self.recoverable_files.append(info)
                     self.rows.append(info)
                     self.listbox.insert("end", self._row_text(info))
-                    if info["status"] == "Access Denied":
+                    if info["status"] == "No access":
                         self.listbox.itemconfig("end", fg=SHADOW)
                 if batch:
                     self.files_found.set(len(self.recoverable_files))
@@ -100667,13 +101682,15 @@ if recoveryVarr == 777666090:
                         self._add_found(batch)        # the files found so far are listed before anything else
                         if kind == "progress":
                             self.update_progress(event[1], event[2])
+                        elif kind == "looked":
+                            self.status_text.set("Scanning... %s files looked at" % "{:,}".format(event[1]))
                         elif kind == "limit":
                             self.status_text.set("More than %d files - only the first %d are listed." % (event[1],
                                                                                                         event[1]))
                         elif kind == "error":
-                            self.message("Scan Error", "An error occurred during scanning:\n%s" % event[1], "error")
+                            self.status_text.set("Not scanned: %s" % event[1])
                         elif kind == "done":
-                            self._scan_finished(event[1], event[2])
+                            self._scan_finished(event[1], event[2], event[3])
                         elif kind == "recovered":
                             self._recovery_finished(*event[1:])
                 except queue.Empty:
@@ -100681,56 +101698,56 @@ if recoveryVarr == 777666090:
                 self._add_found(batch)
                 self.jobs["poll"] = self.rootrecovv.after(60, self.poll)
 
-            def _options(self):
+            def _options(self, look_for=None):
                 try:
                     max_age = max(0, int(self.max_age_var.get()))
                 except ValueError:
                     max_age = 0
-                return {"types": {name: var.get() for name, var in self.file_types.items()}, "max_age": max_age}
+                if look_for is None:
+                    look_for = set(key for key, var in self.look_for.items() if var.get())
+                return {"types": {name: var.get() for name, var in self.file_types.items()}, "max_age": max_age,
+                        "look_for": look_for}
 
-            def _start(self, sources, status):
+            def _start(self, look_for=None, status="Scanning the internal drives..."):
                 if self.is_scanning or self.recovering:
                     self.message("Scan in Progress", "Please stop the current scan before starting a new one.",
                                  "warning")
                     return
-                self.stop_event = threading.Event()
-                engine = RealFileRecoveryEngine(self.events, self.stop_event, self._options())
-                engine.seen = {os.path.normcase(info["full_path"]) for info in self.recoverable_files}
-                self.is_scanning = True
-                self.status_text.set(status)
-                self.update_progress(0, status)
-                self.worker = threading.Thread(target=engine.run, args=(sources,), daemon=True)
-                self.worker.start()
-
-            def _scan_finished(self, stopped, count):
-                self.is_scanning = False
-                if stopped:
-                    self.status_text.set("Scan stopped by user")
-                    self.update_progress(self._progress_value, "Scan cancelled")
-                else:
-                    self.status_text.set("Scan completed - %d file(s) found" % len(self.recoverable_files))
-                    self.update_progress(100, "Scan finished successfully")
-
-            def new_scan(self):
-                if self.is_scanning:
-                    self.message("Scan in Progress", "Please stop the current scan before starting a new one.",
-                                 "warning")
+                options = self._options(look_for)
+                if not options["look_for"]:
+                    self.message("New Scan", "Tick at least one kind of file under 'Look for'.", "warning")
                     return
-                sources = [name for name, var in self.recovery_types.items() if var.get()]
-                if not [s for s in sources if s != "System Restore Points"]:
-                    self.message("New Scan", "Tick at least one recovery type.", "warning")
+                drives = [root_path for root_path, var in self.drive_vars if var.get()]
+                if not drives:
+                    self.message("New Scan", "Tick at least one drive.", "warning")
                     return
                 self.clear_results(quiet=True)
-                self._start(sources, "Starting comprehensive scan...")
+                self.stop_event = threading.Event()
+                engine = RealFileRecoveryEngine(self.events, self.stop_event, options)
+                self.is_scanning = True
+                self.started = datetime.now()
+                self.status_text.set(status)
+                self.update_progress(0, status)
+                self.worker = threading.Thread(target=engine.run, args=(drives,), daemon=True)
+                self.worker.start()
 
-            def scan_recycle_bin(self):
-                self._start(["Recycle Bin Files"], "Scanning Recycle Bin...")
+            def _scan_finished(self, stopped, count, looked):
+                self.is_scanning = False
+                seconds = (datetime.now() - self.started).seconds
+                if stopped:
+                    self.status_text.set("Scan stopped - %d file(s) found" % len(self.recoverable_files))
+                    self.update_progress(self._progress_value, "Scan cancelled")
+                else:
+                    self.status_text.set("Scan completed - %d file(s) found among %s files (%d:%02d)" % (
+                        len(self.recoverable_files), "{:,}".format(looked), seconds // 60, seconds % 60))
+                    self.update_progress(100, "Scan finished")
 
-            def scan_temp_files(self):
-                self._start(["Temporary Files"], "Scanning temporary files...")
+            def new_scan(self):
+                self._start()
 
-            def scan_recent_files(self):
-                self._start(["Recent Documents"], "Scanning recent files...")
+            def quick_scan(self):
+                """Only the autosave and backup copies, on all the ticked drives."""
+                self._start({"autosave", "backup"}, "Looking for autosave and backup copies...")
 
             def stop_scan(self):
                 if self.is_scanning:
@@ -100780,18 +101797,13 @@ if recoveryVarr == 777666090:
                     try:
                         if not os.path.exists(source):
                             raise OSError("the file is no longer there")
-                        if os.path.isdir(source):
-                            shutil.copytree(source, destination)
-                            size_ok = folder_size(destination) == folder_size(source)
-                        else:
-                            shutil.copy2(source, destination)
-                            size_ok = os.path.getsize(destination) == os.path.getsize(source)
-                        if options["verify"] and not size_ok:
+                        shutil.copy2(source, destination)
+                        if options["verify"] and os.path.getsize(destination) != os.path.getsize(source):
                             raise OSError("the copy has a different size")
                         recovered += 1
                         lines.append("OK      %s -> %s" % (source, destination))
                     except (OSError, shutil.Error) as exc:
-                        failed.append("%s (%s)" % (info["name"], exc))
+                        failed.append("%s (%s)" % (info["name"], getattr(exc, "strerror", None) or exc))
                         lines.append("FAILED  %s (%s)" % (source, exc))
                 if options["log"]:
                     try:
@@ -100815,7 +101827,7 @@ if recoveryVarr == 777666090:
                 else:
                     self.message("Recovery Failed", "No files could be recovered.\n\n" + "\n".join(failed[:8]), "warning")
 
-            # ----- preview, settings, about, log ---------------------------------------------------------------
+            # ----- preview, settings, help, about, log ------------------------------------------------------------
             def preview_file(self):
                 infos = self._selected_infos()
                 if not infos:
@@ -100830,10 +101842,13 @@ if recoveryVarr == 777666090:
                 holder.pack(fill="both", expand=True, padx=8, pady=8)
                 scroll = tk.Scrollbar(holder, orient="vertical")
                 scroll.pack(side="right", fill="y")
+                xscroll = tk.Scrollbar(holder, orient="horizontal")     # long lines: scrolled, not cut
+                xscroll.pack(side="bottom", fill="x")
                 text = tk.Text(holder, font=("Courier New", 9), bg=LIGHT, bd=0, highlightthickness=0, wrap="none",
-                               yscrollcommand=scroll.set, width=72, height=24)
+                               yscrollcommand=scroll.set, xscrollcommand=xscroll.set, width=72, height=24)
                 text.pack(fill="both", expand=True)
                 scroll.config(command=text.yview)
+                xscroll.config(command=text.xview)
                 text.insert("1.0", content)
                 text.config(state="disabled")
                 self.button(win, "Close", win.destroy, width=9, default=True).pack(pady=(0, 10))
@@ -100843,10 +101858,7 @@ if recoveryVarr == 777666090:
             def show_preview_window(self, file_name, file_path):
                 """Text files as text; other files as a hex dump."""
                 try:
-                    if os.path.isdir(file_path):
-                        names = sorted(os.listdir(file_path))
-                        content = "Folder: %s\n\n%s" % (file_name, "\n".join(names[:500]) or "(empty)")
-                    elif not os.path.exists(file_path):
+                    if not os.path.exists(file_path):
                         content = "File: %s\nPath: %s\n\nFile no longer exists at this location." % (file_name, file_path)
                     else:
                         size = os.path.getsize(file_path)
@@ -100890,7 +101902,7 @@ if recoveryVarr == 777666090:
                 frame2.pack(fill="x", padx=12, pady=4)
                 row = tk.Frame(frame2, bg=FACE)
                 row.pack(anchor="w", padx=6, pady=4)
-                tk.Label(row, text="Max file age (days, 0 = any):", font=FONT, bg=FACE).pack(side="left")
+                tk.Label(row, text="Changed in the last (days, 0 = any age):", font=FONT, bg=FACE).pack(side="left")
                 tk.Spinbox(row, from_=0, to=3650, width=6, textvariable=age_var, font=FONT, bg=LIGHT, relief="sunken",
                            bd=2, highlightthickness=0, buttonbackground=FACE).pack(side="left", padx=6)
                 error = tk.Label(win, text="", font=FONT, bg=FACE, fg="#c00000")
@@ -100901,7 +101913,7 @@ if recoveryVarr == 777666090:
                         if int(age_var.get()) < 0:
                             raise ValueError
                     except ValueError:
-                        error.config(text="The age must be a whole number (0 or more).")
+                        error.config(text="The number of days must be a whole number (0 or more).")
                         return
                     self.create_log.set(log_var.get())
                     self.verify_files.set(verify_var.get())
@@ -100916,22 +101928,32 @@ if recoveryVarr == 777666090:
                 win.bind("<Escape>", lambda e: win.destroy())
                 self._run_modal(win)
 
+            def show_help(self):
+                self._text_window("How to Use Recover Tunnel", (
+                    "Recover Tunnel searches the whole of the ticked internal drives for what a lost or damaged file\n"
+                    "leaves behind:\n\n"
+                    "  Backup and old copies     .bak .old .orig .sav .backup ... (report.docx.bak, budget.xlsx.old)\n"
+                    "  Autosave and unsaved      Word / Excel autosave (.asd .wbk .xar), the UnsavedFiles and\n"
+                    "                            AutoRecover folders, ~WRL....tmp copies of Word\n"
+                    "  Temporary copies          .tmp files and the files in the Temp folders\n"
+                    "  Interrupted downloads     .crdownload .part .partial\n"
+                    "  All files of the chosen types: every file of the ticked types (as a file search)\n\n"
+                    "1. Tick what to look for, the file types and the drives, then New Scan.\n"
+                    "   Quick Scan looks only for the autosave and backup copies.\n"
+                    "2. Double-click a file to preview it.\n"
+                    "3. Select the files and Recover Selected: they are copied to a folder you choose\n"
+                    "   (best on another drive). The originals stay where they are.\n\n"
+                    "Opening a recovered copy:\n"
+                    "  .asd   Word: File > Open > Recover Unsaved Documents, or open the .asd file in Word\n"
+                    "  .xar   rename to .xlsx and open it in Excel\n"
+                    "  .bak / .old / .tmp   rename to the extension of the original file (report.docx.bak -> report.docx)\n\n"
+                    "Files that are deleted permanently cannot be read back from the disk here."))
+
             def show_about(self):
-                info_text = ("This software helps you recover deleted files from:\n"
-                             "  - Recycle Bin (including hidden files)\n"
-                             "  - Temporary file locations\n"
-                             "  - Recent document lists\n"
-                             "  - Browser cache files\n"
-                             "  - System restore points\n\n"
-                             "Features:\n"
-                             "  - Multiple recovery sources\n"
-                             "  - File preview capabilities\n"
-                             "  - Batch recovery operations\n\n"
-                             "CAUTION: This tool accesses system files and folders.\n"
-                             "Use responsibly and ensure you have proper permissions.\n\n"
-                             "Copyright \u00a9 2026 Tudor Marmureanu")
-                self.message("About File Recovery", "File Recovery\nVersion 1.0 - Advanced File Recovery Tool\n\n" +
-                             info_text)
+                self.message("About Recover Tunnel", "Recover Tunnel\nVersion 2.0\n\nSearches the internal drives for "
+                             "the copies a lost or damaged file leaves behind - backup and old copies, Office autosave "
+                             "and unsaved documents, temporary copies, interrupted downloads - and copies the ones you "
+                             "choose to a safe folder.\n\nCopyright 2026 Tudor Marmureanu")
 
             def open_log(self):
                 """Shows the log in a window."""
@@ -100956,12 +101978,20 @@ if recoveryVarr == 777666090:
                                activeforeground=LIGHT)
                 menu.add_command(label="Recover Selected...", command=self.recover_selected)
                 menu.add_command(label="Preview", command=self.preview_file)
+                menu.add_command(label="Copy Path", command=self.copy_path)
                 menu.add_separator()
                 menu.add_command(label="Select All", command=lambda: self.listbox.selection_set(0, "end"))
                 try:
                     menu.tk_popup(event.x_root, event.y_root)
                 finally:
                     menu.grab_release()
+
+            def copy_path(self):
+                infos = self._selected_infos()
+                if infos:
+                    self.rootrecovv.clipboard_clear()
+                    self.rootrecovv.clipboard_append("\n".join(info["full_path"] for info in infos))
+                    self.status_text.set("Copied %d path(s)" % len(infos))
 
             # ----- closing -----------------------------------------------------------------------------------
             def close(self):
@@ -127616,7 +128646,7 @@ if csvconvvar == 666666666666666666666666666666666666666666:
             def show_about(self):
                 self.message("About CSV Reader", "CSV Reader\nVersion 2.0\n\nOpens CSV files of any size: UTF-8 and ANSI, "
                              "with ';' ',' Tab or '|'.\nClick a column title to sort, drag its edge to resize (double-click "
-                             "the edge to fit).\nSelect cells and copy them into Excel (Ctrl+C).\n\n\u00a9 2026 Tudor Marmureanu")
+                             "the edge to fit).\nSelect cells and copy them into Excel (Ctrl+C).\n\n2026 Tudor Marmureanu")
 
             def close(self):
                 try:
@@ -133070,7 +134100,7 @@ if manageextensionsvar == 1100220022:
 
             def show_about(self):
                 self.message("About Extension Manager", "Bitpack\nExtension Manager\nVersion 2.0\n\nTurns the extensions of "
-                             "the Bitpack suite on and off.\n\n\u00a9 2026 Muap Team")
+                             "the Bitpack suite on and off.\n\n2026 Muap Team")
 
             def close(self):
                 self.rootextensionsS.destroy()
@@ -137325,7 +138355,7 @@ if projmanvar == 111000111000111000111000232222:
             def show_about(self):
                 self.message("About Project Manager", "Project Manager\nVersion 2.0\n\nProjects with status, dates and "
                              "progress; tasks on a calendar. Everything is saved as you type, in the Bitpack database.\n\n"
-                             "\u00a9 2026 Tudor Marmureanu")
+                             "2026 Tudor Marmureanu")
 
             def close(self):
                 """Saved and closed for good (quit() left the window behind in Bitpack before)."""
@@ -143850,7 +144880,7 @@ if xlcvarrrr == 5555555555555555555555555555555555555555555555555555555555555555
                     "- Cut, copy and paste (also to and from Excel), fill down / right",
                     "- Undo and redo, find and replace, sort, AutoSum, column widths and AutoFit",
                     "- Insert and delete rows and columns: the formulas follow", "",
-                    "\u00a9 2026 Tudor Marmureanu"]), width=72, height=16)
+                    "2026 Tudor Marmureanu"]), width=72, height=16)
 
             # ----- files -----------------------------------------------------------------------------------
             def confirm_discard(self):
@@ -146908,7 +147938,7 @@ if dbmainvarrrr == 77777777777777777777777777777777777777777777777888812:
             def show_about(self):
                 mbox.showinfo("About", "Advanced Database Manager\nVersion 3.0\n\nA comprehensive SQLite database "
                               "management tool:\nbrowse and edit tables, run SQL, build queries,\nimport / export CSV, JSON, SQL,"
-                              "\nback up, restore, compare and check databases.\n\n\u00a9 2026 Tudor Marmureanu",
+                              "\nback up, restore, compare and check databases.\n\n2026 Tudor Marmureanu",
                               parent=self.rootdbman3)
 
             def close(self):
@@ -160730,7 +161760,7 @@ if decisiontreeVAR == 5555500090888888666666666666666666666666666667890:
             def show_about(self):
                 self.message("About", "Decision Tree Designer\nVersion 2.0\n\nQuestions, outcomes and labelled branches; test "
                              "the tree step by step; export a picture or the rules.\n\nF1 shows the keyboard shortcuts.\n\n"
-                             "\u00a9 2026 Tudor Marmureanu")
+                             "2026 Tudor Marmureanu")
 
             def close(self):
                 self.commit_editor()
@@ -165889,7 +166919,7 @@ if verscontrVAR == 3333333333333333333333333333333333333300000000000000000000000
                 self.message("About Version Control", "Version Control\nVersion 2.0\n\nSnapshots of a folder with a message; "
                              "only the files that changed take room. Restoring saves what you have first, so nothing is "
                              "lost.\n\nThe snapshots are kept in the '.version_control' folder inside the working folder.\n\n"
-                             "\u00a9 2026 Tudor Marmureanu")
+                             "2026 Tudor Marmureanu")
 
             def close(self):
                 if self.job:
@@ -173559,7 +174589,7 @@ if pxvar == 9023:
 
             def show_about(self):
                 self.message("About Pixel Editor", "Pixel Editor\nVersion 2.0\n\nPixel art with tools, colours, "
-                             "undo, zoom and mirror drawing. Saves .px95 files and exports PNG.\n\n\u00a9 2026 Tudor Marmureanu")
+                             "undo, zoom and mirror drawing. Saves .px95 files and exports PNG.\n\n2026 Tudor Marmureanu")
 
             def close(self):
                 """Closed for good (quit() left the window behind in Bitpack before)."""
@@ -230420,7 +231450,7 @@ if stprcdvar == 67768:
                 y += THUMB_H + 28
             canvas.config(scrollregion=(0, 0, 230, y))
             if not self.project["steps"]:
-                canvas.create_text(115, 40, text="No steps yet.\n\nPress \u25cf Start Recording,\nthen F9 for each step.",
+                canvas.create_text(115, 40, text="No steps yet.\n\nPress Start Recording,\nthen F9 for each step.",
                                    font=FONT, fill=SHADOW, justify="center")
 
         def _thumbnail(self, step):
