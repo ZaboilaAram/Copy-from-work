@@ -4067,6 +4067,172 @@ def _w95tb_later(root, func):
         pass
 
 
+def w95_title_icon(window):
+    """The small icon a window shows at the left of its own Windows 95 title bar (an image of 12-20 px in the top
+    strip of the window), as a Tk image name; None when it has none or is not on the screen yet."""
+    try:
+        if not window.winfo_viewable():
+            return None
+        top, left = window.winfo_rooty(), window.winfo_rootx()
+    except Exception:
+        return None
+    todo, looked = [window], 0
+    while todo and looked < 500:
+        widget = todo.pop(0)
+        looked += 1
+        try:
+            children = widget.winfo_children()
+        except Exception:
+            continue
+        for child in children:
+            try:
+                kind = child.winfo_class()
+                if kind in ("Toplevel", "Menu") or child.winfo_rooty() - top > 34:
+                    continue
+                if kind in ("Label", "Button"):
+                    image = str(child.cget("image") or "")
+                    if image and child.winfo_rootx() - left <= 60:
+                        width = int(child.tk.call("image", "width", image))
+                        height = int(child.tk.call("image", "height", image))
+                        if 12 <= width <= 20 and 12 <= height <= 20:
+                            return image
+                todo.append(child)
+            except Exception:
+                continue
+    return None
+
+
+# ----- the icon of a tool that has none in its title bar: w95_tool_icon(<rectangles of a 16 x 16 icon>) ------------
+# Called at the start of the tool. When its window is on the screen, the icon goes into the window's Windows 95
+# title bar (left of the title), becomes the window icon and the icon of its Windows taskbar button. In Bitpack
+# Desktop the desktop does the same with it.
+_W95_TOOL_ICON = None
+
+
+def w95_tool_icon(rects):
+    global _W95_TOOL_ICON
+    import tkinter
+    _W95_TOOL_ICON = tuple(rects)
+    if issubclass(tkinter.Tk, tkinter.Toplevel) or getattr(tkinter.Tk, "_w95_icon_hook", False):
+        return                                                      # (in Bitpack Desktop / already there)
+    real_init = tkinter.Tk.__init__
+
+    def init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        # once the window and its title bar are there; through a command of the interpreter itself, so a window
+        # closed before then leaves no 'invalid command name' behind
+        name = "w95_tool_icon_apply_%d" % id(self)
+
+        def apply(root=self):
+            try:
+                if root.winfo_exists():
+                    w95_apply_tool_icon(root)
+            except Exception:
+                pass
+        try:
+            self.tk.createcommand(name, apply)
+            for delay in (400, 1500, 4000):
+                self.tk.call("after", delay, name)
+        except Exception:
+            pass
+    tkinter.Tk.__init__ = init
+    tkinter.Tk._w95_icon_hook = True
+
+
+def _w95_icon_image(widget, rects):
+    """A Tk photo image of the rectangles (made once per interpreter), by its name."""
+    root = widget._root()
+    name = getattr(root, "_w95_tool_icon_image", None)
+    if name is None:
+        name = widget.tk.call("image", "create", "photo", "-width", 16, "-height", 16)
+        for x0, y0, x1, y1, colour in rects:
+            widget.tk.call(name, "put", colour, "-to", x0, y0, x1, y1)
+        root._w95_tool_icon_image = name
+    return name
+
+
+def w95_bar_add_icon(window, image, replace=False):
+    """Puts the image at the left of the window's own Windows 95 title bar (a navy bar at the top). An icon already
+    there stays, unless replace=True: then it gives its place to this one. -> True when the image is there."""
+    import tkinter
+    try:
+        top = window.winfo_rooty()
+        todo = [window]
+        while todo:
+            widget = todo.pop(0)
+            for child in widget.winfo_children():
+                kind = child.winfo_class()
+                if kind in ("Toplevel", "Menu") or child.winfo_rooty() - top > 8:
+                    continue
+                if kind == "Frame" and str(child.cget("bg")).lower() in ("#000080", "navy"):
+                    slaves = child.pack_slaves()
+                    old = next((p for p in slaves if p.winfo_class() == "Canvas" or
+                                (p.winfo_class() == "Label" and str(p.cget("image")))), None)
+                    if old is not None and old.winfo_x() > 40:
+                        old = None                                  # (a picture further right: not the icon)
+                    if old is not None:
+                        if getattr(old, "_w95_tool_icon", False) or (replace and old.winfo_class() == "Label"):
+                            if str(old.cget("image")) != str(image):
+                                old.configure(image=image)
+                            return True
+                        if not replace:
+                            return True                             # (it has its own icon)
+                        label = tkinter.Label(child, image=image, bg=child.cget("bg"), bd=0)
+                        label._w95_tool_icon = True
+                        label.pack(side="left", padx=(3, 0), before=old)
+                        old.pack_forget()                           # (the old drawing stays out of sight)
+                        return True
+                    if not slaves:
+                        return False
+                    label = tkinter.Label(child, image=image, bg=child.cget("bg"), bd=0)
+                    label._w95_tool_icon = True
+                    label.pack(side="left", padx=(3, 0), before=slaves[0])
+                    return True
+                todo.append(child)
+    except Exception:
+        pass
+    return False
+
+
+def w95_apply_tool_icon(root):
+    """The icon of w95_tool_icon on the tool's window(s): title bar, window icon, Windows taskbar button."""
+    try:
+        if _W95_TOOL_ICON is None or not root.winfo_exists():
+            return
+        image = _w95_icon_image(root, _W95_TOOL_ICON)
+        windows = [root] + [w for w in root.winfo_children() if w.winfo_class() == "Toplevel"]
+        for window in windows:
+            if window is root or window.winfo_viewable():
+                window.tk.call("wm", "iconphoto", window._w, image)
+                if window.winfo_viewable():
+                    w95_bar_add_icon(window, image, replace=True)    # (the icon of this tool, in place of the old)
+        proxy = getattr(root, "_w95_taskbar", None)
+        if proxy is not None and proxy.winfo_exists():
+            proxy.tk.call("wm", "iconphoto", proxy._w, image)
+    except Exception:
+        pass
+
+
+def _w95tb_icon(root, proxy):
+    """The Windows taskbar button shows the icon of the tool's own title bar (not the Tk feather)."""
+    try:
+        if getattr(root, "_w95_taskbar", None) is not proxy or not proxy.winfo_exists():
+            return
+        icon = w95_title_icon(root)
+        if not icon and _W95_TOOL_ICON is not None:                 # (a tool with w95_tool_icon)
+            w95_apply_tool_icon(root)
+            return
+        if icon:
+            # a copy of the desktop's own: the icon stays when the tool drops its image
+            copy = proxy.tk.call("image", "create", "photo")
+            proxy.tk.call(copy, "copy", icon)
+            proxy._w95_icon = copy
+            for window in (proxy, root):
+                window.tk.call("wm", "iconphoto", window._w, copy)
+    except Exception:
+        pass
+
+
 def _w95tb_attach(root):
     import tkinter
     if _w95tb_alive(root) is not None:
@@ -4153,6 +4319,22 @@ def _w95tb_attach(root):
     root.bind_class(tag, "<Map>", follow)
     root.bind_class(tag, "<Unmap>", follow)
     root.bindtags((tag,) + tuple(t for t in root.bindtags() if t != tag))
+    # the icon of its title bar, once it is drawn; through a command of the interpreter itself, so a window closed
+    # before then (a master password box, say) leaves no 'invalid command name' behind
+    name = "w95tb_icon_%d" % id(proxy)
+
+    def icon_later():
+        try:
+            if root.winfo_exists() and proxy.winfo_exists():
+                _w95tb_icon(root, proxy)
+        except Exception:
+            pass
+    try:
+        root.tk.createcommand(name, icon_later)
+        for delay in (400, 1500):
+            root.tk.call("after", delay, name)
+    except Exception:
+        pass
 
 
 def _w95tb_detach(root):
@@ -4239,7 +4421,61 @@ def w95_install_no_dlls():
     tkinter.Misc.winfo_children = children
 
 
+
+# ----- after() of a window that is closed in the meantime: cancelled with the window ----------------------------
+# A window closed while an after() of it is still waiting (a master password box closed by its OK, a dialog ...)
+# printed:  invalid command name "...<lambda>"  while executing ... ("after" script). Its command is gone with the
+# window anyway; now the waiting after() goes with it, so nothing is printed.
+def w95_install_after_guard():
+    import tkinter
+    if getattr(tkinter.Misc, "_w95_after_guard", False):
+        return
+    real_after, real_cancel, real_destroy = tkinter.Misc.after, tkinter.Misc.after_cancel, tkinter.Misc.destroy
+
+    def after(self, ms, func=None, *args):
+        if func is None:
+            return real_after(self, ms)
+        try:
+            jobs = self.__dict__.setdefault("_w95_after_jobs", set())
+        except Exception:
+            return real_after(self, ms, func, *args)
+        holder = {}
+
+        def run(*values):
+            jobs.discard(holder.get("job"))
+            return func(*values)
+        try:
+            run.__name__ = getattr(func, "__name__", "run")
+        except Exception:
+            pass
+        job = real_after(self, ms, run, *args)
+        holder["job"] = job
+        jobs.add(job)
+        return job
+
+    def after_cancel(self, id):
+        try:
+            self.__dict__.get("_w95_after_jobs", set()).discard(id)
+        except Exception:
+            pass
+        return real_cancel(self, id)
+
+    def destroy(self):
+        jobs = self.__dict__.get("_w95_after_jobs")
+        if jobs:
+            for job in list(jobs):
+                try:
+                    self.tk.call("after", "cancel", job)
+                except Exception:
+                    pass
+            jobs.clear()
+        return real_destroy(self)
+    tkinter.Misc.after, tkinter.Misc.after_cancel, tkinter.Misc.destroy = after, after_cancel, destroy
+    tkinter.Misc._w95_after_guard = True
+
+
 w95_install_no_dlls()
+w95_install_after_guard()
 
 # ═════ TK INTERPRETERS ONLY DELETED BY THE MAIN THREAD
 # (against "Tcl_AsyncDelete: async handler deleted by the wrong thread", which stops all of Bitpack)
@@ -6715,6 +6951,14 @@ def setup_database_ALL():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
+        
+    # Bitpack Desktop: the programs pinned to the taskbar (title as in Start > Programs, their order)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS w95dist_taskbar_pins (
+            title TEXT PRIMARY KEY,
+            position INTEGER NOT NULL
+        )
+    ''')
 
     cursor.execute('''CREATE TABLE IF NOT EXISTS net_monitor_targets (id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'ping',
@@ -6901,6 +7145,17 @@ def setup_database_ALL():
                 memory_mb REAL
             )
         ''')
+    
+    # Python packages of the Bitpack build (pip freeze / pip list, saved by python_packages())
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS python_package_files (
+            name TEXT PRIMARY KEY,
+            content TEXT NOT NULL,
+            python_version TEXT NOT NULL,
+            version_ok INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    ''')
     
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='activity_files'")
     if cursor.fetchone() is None:
@@ -8139,6 +8394,14 @@ def setup_database_INSTANCE():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
+        
+    # Bitpack Desktop: the programs pinned to the taskbar (title as in Start > Programs, their order)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS w95dist_taskbar_pins (
+            title TEXT PRIMARY KEY,
+            position INTEGER NOT NULL
+        )
+    ''')
 
     cursor.execute('''CREATE TABLE IF NOT EXISTS net_monitor_targets (id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'ping',
@@ -8326,7 +8589,18 @@ def setup_database_INSTANCE():
                 memory_mb REAL
             )
         ''')
-    
+
+    # Python packages of the Bitpack build (pip freeze / pip list, saved by python_packages())
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS python_package_files (
+            name TEXT PRIMARY KEY,
+            content TEXT NOT NULL,
+            python_version TEXT NOT NULL,
+            version_ok INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    ''')
+
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='activity_files'")
     if cursor.fetchone() is None:
         cursor.execute('''
@@ -16497,6 +16771,681 @@ def create_bitpack_assets():
         recreate_Bitpack_Assets_folder(output_name)
 
 
+# def lm():
+    # import os
+    # import sys
+    # import hashlib
+    # import sqlite3
+    # import tkinter as tk
+    # import tkinter.messagebox as _native_messagebox
+    # from datetime import datetime
+
+    # DB_PATH = os.path.join("Config", "dbo_bitpack.db")
+    # FACE, LIGHT, NAVY, BLACK = "#c0c0c0", "#ffffff", "#000080", "#000000"
+    # FONT = ("MS Sans Serif", 8)
+    # FONT_B = ("MS Sans Serif", 8, "bold")
+    # lm_windows = []                               # ferestrele lm() deschise: mesajele apar peste ultima
+
+    # # ------------------------------------------------------------------------------------------------
+    # # Bara de titlu Windows 95 in locul barei native Windows: Minimize (cu buton in taskbar) si Close,
+    # # fara Maximize; fereastra se muta tragand de bara.
+    # #   on_close=None    -> Close face ce facea X-ul nativ (WM_DELETE_WINDOW al ferestrei, altfel destroy)
+    # #   dialog=True      -> fereastra copil: fara Minimize si fara buton in taskbar, deasupra parintelui
+    # #   move_placed=True -> elementele puse cu place() la y fix coboara sub bara
+    # # O fereastra cu dimensiune fixata (geometry "450x300") creste cu inaltimea barei.
+    # # ------------------------------------------------------------------------------------------------
+    # class W95RootCaption:
+        # NAVY, GREY, FACE = "#000080", "#808080", "#c0c0c0"
+
+        # def __init__(self, root, title=None, on_close=None, icon=None, dialog=False, move_placed=False):
+            # import tkinter.font as tkfont
+            # self.root, self.on_close, self.dialog = root, on_close, dialog
+            # self.minimizing = False
+            # self._drag = (0, 0)
+            # root.update_idletasks()
+            # size = self._fixed_size()
+            # root.configure(bd=2, relief="raised")
+            # self.bar = tk.Frame(root, bg=self.NAVY, height=20)
+            # self.bar.pack_propagate(False)
+            # if icon is None:                          # iconita mica implicita (o fereastra)
+                # icon = tk.PhotoImage(master=root, width=16, height=16)
+                # for x0, y0, x1, y1, color in ((1, 2, 15, 14, "#000000"), (2, 3, 14, 13, "#ffffff"),
+                                              # (2, 3, 14, 5, self.NAVY)):
+                    # icon.put(color, to=(x0, y0, x1, y1))
+            # self.icon_image = icon
+            # self.icon = tk.Label(self.bar, image=icon, bg=self.NAVY, bd=0)
+            # self.icon.pack(side="left", padx=(3, 3))
+            # self.label = tk.Label(self.bar, text=title if title is not None else root.title(), bg=self.NAVY,
+                                  # fg="white", font=("MS Sans Serif", 8, "bold"), anchor="w")
+            # self.label.pack(side="left", fill="x", expand=True)
+            # if "Marlett" in tkfont.families(root):
+                # glyphs, glyph_font = {"min": "0", "close": "r"}, ("Marlett", 7)
+            # else:
+                # glyphs, glyph_font = {"min": "_", "close": "X"}, ("MS Sans Serif", 7, "bold")
+            # self._pixel = tk.PhotoImage(master=root, width=1, height=1)
+
+            # def caption_button(key, command):
+                # return tk.Button(self.bar, text=glyphs[key], command=command, font=glyph_font, image=self._pixel,
+                                 # compound="center", width=12, height=10, padx=0, pady=0, bg=self.FACE, fg="black",
+                                 # activebackground=self.FACE, relief="raised", bd=2, highlightthickness=0,
+                                 # takefocus=0)
+
+            # caption_button("close", self._close).pack(side="right", padx=(2, 2))
+            # if not dialog:
+                # caption_button("min", self.minimize).pack(side="right")
+            # for widget in (self.bar, self.label, self.icon):
+                # widget.bind("<ButtonPress-1>", self._press)
+                # widget.bind("<B1-Motion>", self._move)
+            # self.show()
+            # if move_placed:                           # ce era pus cu place() sus coboara sub bara
+                # for widget in root.place_slaves():
+                    # info = widget.place_info()
+                    # try:
+                        # if float(info.get("rely") or 0) == 0:
+                            # widget.place_configure(y=int(float(info.get("y") or 0)) + 21)
+                    # except (ValueError, tk.TclError):
+                        # pass
+            # if size:                                  # fereastra cu dimensiune fixata: loc si pentru bara
+                # root.geometry("%dx%d" % (size[0] + 4, size[1] + 25))
+            # root.bind("<Map>", self._on_map, add="+")
+            # root.bind("<Activate>", lambda e: self._active(True) if e.widget is root else None, add="+")
+            # root.bind("<Deactivate>", lambda e: self._active(False) if e.widget is root else None, add="+")
+            # root.bind("<ButtonPress-1>", self._focus_click, add="+")
+            # root.after(10, self._enable)
+
+        # def _fixed_size(self):
+            # """(latime, inaltime) daca fereastra are o dimensiune fixata; altfel None (Tk o potriveste singur)."""
+            # try:
+                # w, h = (int(v) for v in self.root.geometry().split("+")[0].split("x"))
+                # if w <= 1 or (w, h) == (self.root.winfo_reqwidth(), self.root.winfo_reqheight()):
+                    # return None
+                # return w, h
+            # except (ValueError, tk.TclError):
+                # return None
+
+        # # bara se pune prima in fereastra (deasupra a tot ce era deja impachetat)
+        # def show(self):
+            # slaves = [w for w in self.root.pack_slaves() if w is not self.bar]
+            # self.bar.pack(side="top", fill="x", padx=1, pady=(1, 0), before=slaves[0] if slaves else None)
+            # self.root.configure(bd=2)
+
+        # def hide(self):                               # pentru Full Screen
+            # self.bar.pack_forget()
+            # self.root.configure(bd=0)
+
+        # def _close(self):
+            # if self.on_close is not None:
+                # self.on_close()
+                # return
+            # try:
+                # handler = self.root.protocol("WM_DELETE_WINDOW")
+                # if handler:
+                    # # din bucla de evenimente, ca X-ul nativ (apelat direct din buton, un handler care
+                    # # distruge fereastra dadea TclError)
+                    # self.root.tk.call("after", "idle", handler)
+                # else:
+                    # self.root.destroy()
+            # except tk.TclError:
+                # pass
+
+        # def _active(self, on):
+            # try:
+                # for widget in (self.bar, self.label, self.icon):
+                    # widget.config(bg=self.NAVY if on else self.GREY)
+                # self.label.config(fg="white" if on else self.FACE)
+            # except tk.TclError:
+                # pass
+
+        # def _focus_click(self, event):
+            # """O fereastra fara bara nativa nu ia singura tastatura inapoi: un click intr-un camp de text o da."""
+            # try:
+                # if event.widget.winfo_class() in ("Entry", "TEntry", "TCombobox", "Spinbox", "TSpinbox", "Text",
+                                                  # "Listbox"):
+                    # event.widget.focus_force()
+            # except (tk.TclError, AttributeError):
+                # pass
+
+        # def _enable(self):
+            # root = self.root
+            # try:
+                # root.overrideredirect(True)           # scoate bara nativa Windows
+                # root.update_idletasks()
+                # if self.dialog:
+                    # master = root.master.winfo_toplevel() if root.master is not None else None
+                    # if master is not None and master.winfo_viewable():
+                        # root.transient(master)
+                    # root.lift()
+                    # root.focus_force()
+                # else:
+                    # root.after(30, self._taskbar)
+            # except tk.TclError:
+                # pass
+
+        # def _taskbar(self, attempt=0):
+            # """Fereastra fara bara nativa primeste totusi buton in taskbar (doar pe Windows)."""
+            # import os
+            # if os.name != "nt":
+                # return
+            # try:
+                # import ctypes
+                # user32 = ctypes.windll.user32
+            # except (ImportError, AttributeError):
+                # return
+            # root = self.root
+            # try:
+                # if not root.winfo_exists():
+                    # return
+                # hwnd = user32.GetParent(root.winfo_id())
+                # if not hwnd:
+                    # raise OSError("fereastra nu exista inca")
+                # style = user32.GetWindowLongW(hwnd, -20)
+                # user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, nu tool window
+            # except Exception:
+                # if attempt < 6:
+                    # try:
+                        # root.after(100, lambda: self._taskbar(attempt + 1))
+                    # except tk.TclError:
+                        # pass
+                # return
+            # root.withdraw()
+            # root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+            # if attempt < 3:
+                # root.after(400, lambda: self._check_taskbar(attempt + 1))
+
+        # def _check_taskbar(self, attempt):
+            # try:
+                # import ctypes
+                # user32 = ctypes.windll.user32
+                # hwnd = user32.GetParent(self.root.winfo_id())
+                # if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
+                    # self._taskbar(attempt)
+            # except Exception:
+                # pass
+
+        # def _on_map(self, event):
+            # """La revenirea din taskbar dupa Minimize, fereastra redevine fara bara nativa."""
+            # if event.widget is self.root and self.minimizing and self.root.state() == "normal":
+                # self.minimizing = False
+                # self.root.overrideredirect(True)
+                # self.root.after(10, self._taskbar)
+
+        # def minimize(self):
+            # self.minimizing = True
+            # self.root.overrideredirect(False)         # Tk nu poate minimiza o fereastra fara bara nativa
+            # self.root.iconify()
+            # self.root.after(400, self._minimize_check)
+
+        # def _minimize_check(self):
+            # """Daca fereastra nu s-a minimizat, revine imediat bara Windows 95."""
+            # try:
+                # if self.minimizing and self.root.state() != "iconic":
+                    # self.minimizing = False
+                    # self.root.overrideredirect(True)
+                    # self.root.after(10, self._taskbar)
+            # except tk.TclError:
+                # pass
+
+        # def _press(self, event):
+            # self._drag = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
+
+        # def _move(self, event):
+            # try:
+                # if self.root.attributes("-fullscreen"):
+                    # return
+            # except tk.TclError:
+                # pass
+            # self.root.geometry("+%d+%d" % (event.x_root - self._drag[0], event.y_root - self._drag[1]))
+
+    # # ------------------------------------------------------------------------------------------------
+    # # Mesaje Windows 95 (Error / Success ...): aceleasi functii, argumente si valori ca tkinter.messagebox
+    # # ------------------------------------------------------------------------------------------------
+    # class _W95Messages:
+        # def _parent(self, parent):
+            # if parent is not None:
+                # return parent.winfo_toplevel()
+            # for win in reversed(lm_windows):
+                # try:
+                    # if win.winfo_exists() and win.winfo_viewable():
+                        # return win
+                # except tk.TclError:
+                    # pass
+            # return None
+
+        # @staticmethod
+        # def _icon(master, kind):
+            # c = tk.Canvas(master, width=34, height=34, bg=FACE, highlightthickness=0)
+            # if kind == "error":
+                # c.create_oval(2, 2, 32, 32, fill="#ff0000", outline="#800000")
+                # c.create_line(11, 11, 23, 23, fill="white", width=3)
+                # c.create_line(23, 11, 11, 23, fill="white", width=3)
+            # elif kind == "warning":
+                # c.create_polygon(17, 2, 32, 30, 2, 30, fill="#ffff00", outline=BLACK)
+                # c.create_text(17, 20, text="!", fill=BLACK, font=("Times New Roman", 15, "bold"))
+            # else:
+                # c.create_oval(2, 2, 32, 32, fill=LIGHT, outline=BLACK)
+                # c.create_text(17, 17, text="?" if kind == "question" else "i", fill="#0000ff",
+                              # font=("Times New Roman", 17, "bold"))
+            # return c
+
+        # def _box(self, title, text, kind, buttons, default, parent):
+            # """Fereastra Win95 modala, in fata; -> butonul apasat (None: nicio fereastra lm deschisa)."""
+            # parent = self._parent(parent)
+            # if parent is None:
+                # return None
+            # import tkinter.font as tkfont
+            # result = {"value": buttons[-1]}
+            # win = tk.Toplevel(parent)
+            # win.withdraw()
+            # win.overrideredirect(True)
+            # win.configure(bg=FACE, bd=2, relief="raised")
+            # win.attributes("-topmost", True)
+            # try:
+                # win.transient(parent)
+            # except tk.TclError:
+                # pass
+
+            # def answer(value):
+                # result["value"] = value
+                # win.destroy()
+            # bar = tk.Frame(win, bg=NAVY, height=20)
+            # bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
+            # bar.pack_propagate(False)
+            # label = tk.Label(bar, text=title or "", bg=NAVY, fg=LIGHT, font=FONT_B, anchor="w")
+            # label.pack(side="left", padx=4, fill="x", expand=True)
+            # win._pixel = tk.PhotoImage(master=win, width=1, height=1)
+            # marlett = "Marlett" in tkfont.families(win)
+            # tk.Button(bar, text="r" if marlett else "X", font=("Marlett", 7) if marlett else FONT_B,
+                      # image=win._pixel, compound="center", width=12, height=10, padx=0, pady=0, bg=FACE, fg=BLACK,
+                      # bd=2, relief="raised", highlightthickness=0, takefocus=0, activebackground=FACE,
+                      # command=lambda: answer(buttons[-1])).pack(side="right", padx=2)
+
+            # def press(event):
+                # win._drag = (event.x_root - win.winfo_x(), event.y_root - win.winfo_y())
+
+            # def drag(event):
+                # win.geometry("+%d+%d" % (event.x_root - win._drag[0], event.y_root - win._drag[1]))
+            # for widget in (bar, label):
+                # widget.bind("<ButtonPress-1>", press)
+                # widget.bind("<B1-Motion>", drag)
+            # body = tk.Frame(win, bg=FACE)
+            # body.pack(fill="both", expand=True, padx=14, pady=(12, 6))
+            # self._icon(body, kind).pack(side="left", anchor="n", padx=(0, 12))
+            # tk.Label(body, text=text or "", font=FONT, bg=FACE, justify="left", wraplength=360).pack(
+                # side="left", anchor="w")
+            # row = tk.Frame(win, bg=FACE)
+            # row.pack(pady=(6, 12))
+            # for index, name in enumerate(buttons):
+                # tk.Button(row, text=name, width=9, font=FONT_B if index == default else FONT, bg=FACE, fg=BLACK,
+                          # activebackground=FACE, relief="raised", bd=2,
+                          # highlightthickness=1 if index == default else 0, highlightbackground=BLACK,
+                          # takefocus=0, command=lambda v=name: answer(v)).pack(side="left", padx=4)
+            # win.bind("<Return>", lambda e: answer(buttons[default]))
+            # win.bind("<Escape>", lambda e: answer(buttons[-1]))
+            # win.update_idletasks()
+            # w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            # x = parent.winfo_rootx() + max(0, (parent.winfo_width() - w) // 2)
+            # y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 3)
+            # win.geometry("+%d+%d" % (max(0, min(x, win.winfo_screenwidth() - w)),
+                                     # max(0, min(y, win.winfo_screenheight() - h - 30))))
+            # try:
+                # previous = win.grab_current()
+            # except (tk.TclError, KeyError):
+                # previous = None
+            # win.deiconify()
+            # win.lift()
+            # win.focus_force()
+            # try:
+                # win.bell()
+            # except tk.TclError:
+                # pass
+
+            # def take_clicks():
+                # try:
+                    # if win.winfo_exists() and win.winfo_viewable():
+                        # win.grab_set()
+                # except tk.TclError:
+                    # pass
+            # job = win.after(100, take_clicks)
+            # win.bind("<Destroy>", lambda e, j=job: win.after_cancel(j) if e.widget is win else None, add="+")
+            # win.wait_window()
+            # for target in (previous, parent):
+                # try:
+                    # if target is not None and target.winfo_exists():
+                        # if target is previous:
+                            # target.grab_set()
+                        # target.focus_force()
+                        # break
+                # except tk.TclError:
+                    # pass
+            # return result["value"]
+
+        # def _ask(self, native, kind, buttons, args, kwargs):
+            # title = kwargs.pop("title", args[0] if len(args) > 0 else "")
+            # message = kwargs.pop("message", args[1] if len(args) > 1 else "")
+            # value = self._box(title, message, kind, buttons, 0, kwargs.get("parent"))
+            # if value is None:                     # nicio fereastra lm deschisa: mesajul Windows
+                # return getattr(_native_messagebox, native)(title, message, **kwargs)
+            # return value
+
+        # def showinfo(self, *args, **kwargs):
+            # self._ask("showinfo", "info", ("OK",), args, kwargs)
+            # return "ok"
+
+        # def showwarning(self, *args, **kwargs):
+            # self._ask("showwarning", "warning", ("OK",), args, kwargs)
+            # return "ok"
+
+        # def showerror(self, *args, **kwargs):
+            # self._ask("showerror", "error", ("OK",), args, kwargs)
+            # return "ok"
+
+        # def askyesno(self, *args, **kwargs):
+            # value = self._ask("askyesno", "question", ("Yes", "No"), args, kwargs)
+            # return value if isinstance(value, bool) else value == "Yes"
+
+        # def askokcancel(self, *args, **kwargs):
+            # value = self._ask("askokcancel", "question", ("OK", "Cancel"), args, kwargs)
+            # return value if isinstance(value, bool) else value == "OK"
+
+        # def __getattr__(self, name):              # orice altceva: cel din tkinter
+            # return getattr(_native_messagebox, name)
+
+    # messagebox = _W95Messages()
+
+    # # ------------------------------------------------------------------------------------------------
+    # def validate_password_strength(password):
+        # """Verifica daca parola respecta regulile de securitate.
+        # Returneaza (True, '') daca e ok, altfel (False, mesaj_eroare)."""
+        # if len(password) < 8:
+            # return False, "Password must be at least 8 characters long!"
+        # if not any(c.isupper() for c in password):
+            # return False, "Password must contain at least one uppercase letter!"
+        # if not any(c.islower() for c in password):
+            # return False, "Password must contain at least one lowercase letter!"
+        # if not any(c.isdigit() for c in password):
+            # return False, "Password must contain at least one number!"
+        # special_chars = set('!@#$%^&*()_+-=[]{}|;:,.<>?/~`')
+        # if not any(c in special_chars for c in password):
+            # return False, "Password must contain at least one special character!"
+        # if ' ' in password:
+            # return False, "Password must not contain spaces!"
+        # return True, ""
+
+    # def hash_password(password):
+        # """Hash password using SHA-256"""
+        # return hashlib.sha256(password.encode()).hexdigest()
+
+    # def stored_hash(db_path):
+        # """Hash-ul parolei master din baza de date sau None (nu exista parola / tabela / baza)."""
+        # if not os.path.exists(db_path):
+            # return None
+        # try:
+            # conn = sqlite3.connect(db_path)
+            # try:
+                # row = conn.execute("SELECT password_hash FROM master_password WHERE id=1").fetchone()
+            # finally:
+                # conn.close()
+        # except sqlite3.Error:
+            # return None
+        # return (row[0] or "") if row else None
+
+    # def entry(parent, label):
+        # tk.Label(parent, text=label, font=FONT, bg=FACE, anchor='w').pack(fill=tk.X, pady=(0, 2))
+        # field = tk.Entry(parent, show="*", font=FONT, relief=tk.SUNKEN, bd=2)
+        # field.pack(fill=tk.X, pady=(0, 15))
+        # return field
+
+    # def button(parent, text, width, command, column):
+        # tk.Button(parent, text=text, width=width, font=FONT, bg=FACE, relief=tk.RAISED, bd=2,
+                  # command=command).grid(row=0, column=column, padx=5)
+
+    # # ------------------------------------------------------------------------------------------------
+    # class Win95PasswordGUI:
+        # def __init__(self, rootMSTPSW):
+            # self.rootMSTPSW = rootMSTPSW
+            # self.rootMSTPSW.title("Master Password Manager")
+            # self.rootMSTPSW.geometry("450x300")
+            # self.rootMSTPSW.resizable(False, False)
+            # self.bg_color = FACE
+            # self.rootMSTPSW.configure(bg=self.bg_color)
+            # self.config_dir = "Config"
+            # self.db_path = DB_PATH
+            # self.password_exists = self.check_master_password()
+            # self.create_widgets()
+            # self.caption = W95RootCaption(self.rootMSTPSW)          # bara Windows 95 (fara cea nativa)
+            # lm_windows.append(self.rootMSTPSW)
+
+        # def check_master_password(self):
+            # """Check if master password exists in database"""
+            # return bool(stored_hash(self.db_path))
+
+        # def create_widgets(self):
+            # main_frame = tk.Frame(self.rootMSTPSW, bg=self.bg_color, relief=tk.RAISED, bd=2)
+            # main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+            # title_text = "Update Master Password" if self.password_exists else "Create Master Password"
+            # tk.Label(main_frame, text=title_text, font=("MS Sans Serif", 12, "bold"),
+                     # bg=self.bg_color, fg=NAVY).pack(pady=15)
+            # content_frame = tk.Frame(main_frame, bg=self.bg_color)
+            # content_frame.pack(pady=10, padx=20, fill=tk.BOTH, expand=True)
+            # if self.password_exists:
+                # self.current_password_entry = entry(content_frame, "Current Password:")
+            # self.new_password_entry = entry(content_frame, "New Password:")
+            # self.confirm_password_entry = entry(content_frame, "Confirm Password:")
+            # button_frame = tk.Frame(main_frame, bg=self.bg_color)
+            # button_frame.pack(pady=10)
+            # button(button_frame, "OK", 10, self.save_password, 0)
+            # button(button_frame, "Cancel", 10, self.rootMSTPSW.destroy, 1)
+            # self.rootMSTPSW.bind('<Return>', lambda e: self.save_password())
+            # self.new_password_entry.focus_set()
+
+        # def hash_password(self, password):
+            # return hash_password(password)
+
+        # def save_password(self):
+            # """Save or update master password"""
+            # new_password = self.new_password_entry.get()
+            # confirm_password = self.confirm_password_entry.get()
+            # if not new_password:
+                # messagebox.showerror("Error", "Password cannot be empty!")
+                # return
+            # if new_password != confirm_password:
+                # messagebox.showerror("Error", "Passwords do not match!")
+                # return
+            # is_valid, error_msg = validate_password_strength(new_password)
+            # if not is_valid:
+                # messagebox.showerror("Error", error_msg)
+                # return
+            # if self.password_exists:
+                # current_password = self.current_password_entry.get()
+                # if not current_password:
+                    # messagebox.showerror("Error", "Please enter current password!")
+                    # return
+                # try:
+                    # conn = sqlite3.connect(self.db_path)
+                    # result = conn.execute("SELECT password_hash FROM master_password WHERE id=1").fetchone()
+                    # conn.close()
+                    # if not result or self.hash_password(current_password) != result[0]:
+                        # messagebox.showerror("Error", "Current password is incorrect!")
+                        # return
+                # except Exception:
+                    # messagebox.showerror("Error", "Error reading password database!")
+                    # return
+            # try:
+                # conn = sqlite3.connect(self.db_path)
+                # cursor = conn.cursor()
+                # timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                # hashed = self.hash_password(new_password)
+                # if self.password_exists:
+                    # cursor.execute("UPDATE master_password SET password_hash=?, updated_at=? WHERE id=1",
+                                   # (hashed, timestamp))
+                # else:
+                    # cursor.execute("INSERT INTO master_password (id, password_hash, created_at, updated_at) "
+                                   # "VALUES (1, ?, ?, ?)", (hashed, timestamp, timestamp))
+                # conn.commit()
+                # conn.close()
+                # action = "updated" if self.password_exists else "created"
+                # messagebox.showinfo("Success", f"Master password {action} successfully!")
+                # self.rootMSTPSW.destroy()
+            # except Exception as e:
+                # messagebox.showerror("Error", f"Failed to save password: {str(e)}")
+
+    # def show_master_password_gui():
+        # """Fereastra de creare apare doar daca parola master nu exista inca."""
+        # if stored_hash(DB_PATH) is None:
+            # rootMSTPSW = tk.Tk()
+            # Win95PasswordGUI(rootMSTPSW)
+            # rootMSTPSW.protocol("WM_DELETE_WINDOW", lambda: sys.exit())
+            # rootMSTPSW.mainloop()
+
+    # show_master_password_gui()
+
+    # # ------------------------------------------------------------------------------------------------
+    # class Win95LoginGUI:
+        # def __init__(self, rootMSTPSW1):
+            # self.rootMSTPSW1 = rootMSTPSW1
+            # self.rootMSTPSW1.title("Master Password Login")
+            # self.rootMSTPSW1.geometry("400x250")
+            # self.rootMSTPSW1.resizable(False, False)
+            # self.bg_color = FACE
+            # self.rootMSTPSW1.configure(bg=self.bg_color)
+            # self.config_dir = "Config"
+            # self.db_path = DB_PATH
+            # self.create_widgets()
+            # self.caption = W95RootCaption(self.rootMSTPSW1)         # bara Windows 95 (fara cea nativa)
+            # lm_windows.append(self.rootMSTPSW1)
+
+        # def create_widgets(self):
+            # main_frame = tk.Frame(self.rootMSTPSW1, bg=self.bg_color, relief=tk.RAISED, bd=2)
+            # main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+            # tk.Label(main_frame, text="Master Password Login", font=("MS Sans Serif", 12, "bold"),
+                     # bg=self.bg_color, fg=NAVY).pack(pady=15)
+            # content_frame = tk.Frame(main_frame, bg=self.bg_color)
+            # content_frame.pack(pady=10, padx=20, fill=tk.BOTH, expand=True)
+            # self.password_entry = entry(content_frame, "Password:")
+            # self.password_entry.pack_configure(pady=(0, 20))
+            # self.password_entry.focus()
+            # button_frame = tk.Frame(main_frame, bg=self.bg_color)
+            # button_frame.pack(pady=10)
+            # button(button_frame, "Login", 10, self.login, 0)
+            # button(button_frame, "Change Password", 15, self.open_change_password, 1)
+            # self.rootMSTPSW1.bind('<Return>', lambda e: self.login())
+
+        # def hash_password(self, password):
+            # return hash_password(password)
+
+        # def login(self):
+            # """Verify password and login"""
+            # password = self.password_entry.get()
+            # if not password:
+                # messagebox.showerror("Error", "Please enter password!")
+                # return
+            # try:
+                # conn = sqlite3.connect(self.db_path)
+                # result = conn.execute("SELECT password_hash FROM master_password WHERE id=1").fetchone()
+                # conn.close()
+                # if result and self.hash_password(password) == result[0]:
+                    # self.rootMSTPSW1.destroy()
+                # else:
+                    # messagebox.showerror("Error", "Incorrect password!")
+                    # self.password_entry.delete(0, tk.END)
+            # except Exception as e:
+                # messagebox.showerror("Error", f"Login failed: {str(e)}")
+
+        # def open_change_password(self):
+            # """Open change password window"""
+            # change_window = tk.Toplevel(self.rootMSTPSW1)
+            # Win95ChangePasswordGUI(change_window, self.config_dir, self.db_path)
+
+    # # ------------------------------------------------------------------------------------------------
+    # class Win95ChangePasswordGUI:
+        # def __init__(self, rootMSTPSW1, config_dir, db_path):
+            # self.rootMSTPSW1 = rootMSTPSW1
+            # self.rootMSTPSW1.title("Change Master Password")
+            # self.rootMSTPSW1.geometry("450x370")
+            # self.rootMSTPSW1.resizable(False, False)
+            # self.bg_color = FACE
+            # self.rootMSTPSW1.configure(bg=self.bg_color)
+            # self.config_dir = config_dir
+            # self.db_path = db_path
+            # self.create_widgets()
+            # self.caption = W95RootCaption(self.rootMSTPSW1, dialog=True)   # fereastra copil: doar Close
+            # lm_windows.append(self.rootMSTPSW1)
+
+        # def create_widgets(self):
+            # main_frame = tk.Frame(self.rootMSTPSW1, bg=self.bg_color, relief=tk.RAISED, bd=2)
+            # main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+            # tk.Label(main_frame, text="Change Master Password", font=("MS Sans Serif", 12, "bold"),
+                     # bg=self.bg_color, fg=NAVY).pack(pady=15)
+            # content_frame = tk.Frame(main_frame, bg=self.bg_color)
+            # content_frame.pack(pady=10, padx=20, fill=tk.BOTH, expand=True)
+            # self.current_password_entry = entry(content_frame, "Current Password:")
+            # self.current_password_entry.focus()
+            # self.new_password_entry = entry(content_frame, "New Password:")
+            # self.confirm_password_entry = entry(content_frame, "Confirm New Password:")
+            # self.confirm_password_entry.pack_configure(pady=(0, 20))
+            # button_frame = tk.Frame(main_frame, bg=self.bg_color)
+            # button_frame.pack(pady=10)
+            # button(button_frame, "OK", 10, self.change_password, 0)
+            # button(button_frame, "Cancel", 10, self.rootMSTPSW1.destroy, 1)
+            # self.rootMSTPSW1.bind('<Return>', lambda e: self.change_password())
+
+        # def hash_password(self, password):
+            # return hash_password(password)
+
+        # def change_password(self):
+            # """Change master password"""
+            # current_password = self.current_password_entry.get()
+            # new_password = self.new_password_entry.get()
+            # confirm_password = self.confirm_password_entry.get()
+            # if not current_password:
+                # messagebox.showerror("Error", "Please enter current password!")
+                # return
+            # try:
+                # conn = sqlite3.connect(self.db_path)
+                # result = conn.execute("SELECT password_hash FROM master_password WHERE id=1").fetchone()
+                # conn.close()
+                # if not result or self.hash_password(current_password) != result[0]:
+                    # messagebox.showerror("Error", "Current password is incorrect!")
+                    # return
+            # except Exception:
+                # messagebox.showerror("Error", "Error reading password database!")
+                # return
+            # if not new_password:
+                # messagebox.showerror("Error", "New password cannot be empty!")
+                # return
+            # if new_password != confirm_password:
+                # messagebox.showerror("Error", "New passwords do not match!")
+                # return
+            # is_valid, error_msg = validate_password_strength(new_password)
+            # if not is_valid:
+                # messagebox.showerror("Error", error_msg)
+                # return
+            # if new_password == current_password:
+                # messagebox.showerror("Error", "New password must be different from current password!")
+                # return
+            # try:
+                # conn = sqlite3.connect(self.db_path)
+                # timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                # conn.execute("UPDATE master_password SET password_hash=?, updated_at=? WHERE id=1",
+                             # (self.hash_password(new_password), timestamp))
+                # conn.commit()
+                # conn.close()
+                # messagebox.showinfo("Success", "Password changed successfully!")
+                # self.rootMSTPSW1.destroy()
+            # except Exception as e:
+                # messagebox.showerror("Error", f"Failed to change password: {str(e)}")
+
+    # def show_master_password_gui1():
+        # """Fereastra de login apare doar daca exista parola master."""
+        # if stored_hash(DB_PATH) is not None:
+            # rootMSTPSW1 = tk.Tk()
+            # Win95LoginGUI(rootMSTPSW1)
+            # rootMSTPSW1.protocol("WM_DELETE_WINDOW", lambda: sys.exit())
+            # rootMSTPSW1.mainloop()
+
+    # show_master_password_gui1()
+
+# lm()
 def lm():
     import os
     import sys
@@ -16508,9 +17457,104 @@ def lm():
 
     DB_PATH = os.path.join("Config", "dbo_bitpack.db")
     FACE, LIGHT, NAVY, BLACK = "#c0c0c0", "#ffffff", "#000080", "#000000"
+    SHADOW, TEAL = "#808080", "#008080"
     FONT = ("MS Sans Serif", 8)
     FONT_B = ("MS Sans Serif", 8, "bold")
     lm_windows = []                               # ferestrele lm() deschise: mesajele apar peste ultima
+    lm_children = []                              # ferestrele din interior (Change Password, mesaje)
+
+    # ------------------------------------------------------------------------------------------------
+    # Ca in w95dist: ferestrele din interior (Change Password, mesajele) nu ies din fereastra de logon -
+    # nici cand apar, nici cand sunt trase de bara - si se muta odata cu ea.
+    # ------------------------------------------------------------------------------------------------
+    def logon_window():
+        for win in reversed(lm_windows):
+            try:
+                if isinstance(win, tk.Tk) and win.winfo_exists() and win.winfo_viewable():
+                    return win
+            except tk.TclError:
+                pass
+        return None
+
+    def inner_area():
+        """(stanga, sus, dreapta, jos) a ferestrei de logon, sub bara ei de titlu."""
+        main = logon_window()
+        if main is None:
+            return None
+        caption = getattr(main, "_lm_caption_bar", None)
+        top = main.winfo_rooty()
+        try:
+            if caption is not None and caption.winfo_ismapped():
+                top = caption.winfo_rooty() + caption.winfo_height()
+        except tk.TclError:
+            pass
+        return main.winfo_rootx(), top, main.winfo_rootx() + main.winfo_width(), main.winfo_rooty() + main.winfo_height()
+
+    def keep_inside(win):
+        """Aduce fereastra (si o micsoreaza, daca e nevoie) inauntrul ferestrei de logon."""
+        try:
+            area = inner_area()
+            if area is None or not win.winfo_exists() or win is logon_window():
+                return
+            left, top, right, bottom = area
+            # (the place asked last: a window not yet on the screen reports 0,0 - it would go to the corner)
+            import re as _re
+            match = _re.match(r"(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)", win.geometry())
+            if match:
+                w, h, x0, y0 = (int(v) for v in match.groups())
+            else:
+                w, h, x0, y0 = win.winfo_width(), win.winfo_height(), win.winfo_rootx(), win.winfo_rooty()
+            if w <= 1:
+                w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            new_w, new_h = min(w, right - left), min(h, bottom - top)
+            x = max(left, min(x0, right - new_w))
+            y = max(top, min(y0, bottom - new_h))
+            if (new_w, new_h) != (w, h):
+                win.geometry("%dx%d+%d+%d" % (new_w, new_h, x, y))
+            elif (x, y) != (x0, y0):
+                win.geometry("+%d+%d" % (x, y))
+        except tk.TclError:
+            pass
+
+    def watch_inside(win):
+        """O fereastra din interior: tinuta in fereastra de logon dupa fiecare mutare."""
+        lm_children.append(win)
+        pending = {"on": False}
+
+        def later(event=None):
+            if event is not None and event.widget is not win or pending["on"]:
+                return
+            main = logon_window()
+            if main is None:
+                return
+            pending["on"] = True
+
+            def run():
+                pending["on"] = False
+                keep_inside(win)
+            main.after_idle(run)                  # (pe fereastra de logon: ea ramane deschisa)
+        win.bind("<Configure>", later, add="+")
+        win.bind("<Destroy>", lambda e: lm_children.remove(win) if e.widget is win and win in lm_children
+                 else None, add="+")
+
+    def follow_logon(main):
+        """Cand fereastra de logon e mutata, ferestrele din interior se muta cu ea."""
+        where = {"x": None, "y": None}
+
+        def moved(event):
+            if event.widget is not main:
+                return
+            x, y = main.winfo_rootx(), main.winfo_rooty()
+            if where["x"] is not None and (x, y) != (where["x"], where["y"]):
+                dx, dy = x - where["x"], y - where["y"]
+                for child in list(lm_children):
+                    try:
+                        if child.winfo_exists():
+                            child.geometry("+%d+%d" % (child.winfo_x() + dx, child.winfo_y() + dy))
+                    except tk.TclError:
+                        pass
+            where["x"], where["y"] = x, y
+        main.bind("<Configure>", moved, add="+")
 
     # ------------------------------------------------------------------------------------------------
     # Bara de titlu Windows 95 in locul barei native Windows: Minimize (cu buton in taskbar) si Close,
@@ -16813,6 +17857,8 @@ def lm():
             y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 3)
             win.geometry("+%d+%d" % (max(0, min(x, win.winfo_screenwidth() - w)),
                                      max(0, min(y, win.winfo_screenheight() - h - 30))))
+            keep_inside(win)                          # (in fereastra de logon, ca in w95dist)
+            watch_inside(win)
             try:
                 previous = win.grab_current()
             except (tk.TclError, KeyError):
@@ -16917,20 +17963,89 @@ def lm():
 
     def entry(parent, label):
         tk.Label(parent, text=label, font=FONT, bg=FACE, anchor='w').pack(fill=tk.X, pady=(0, 2))
-        field = tk.Entry(parent, show="*", font=FONT, relief=tk.SUNKEN, bd=2)
-        field.pack(fill=tk.X, pady=(0, 15))
+        field = tk.Entry(parent, show="*", font=FONT, relief=tk.SUNKEN, bd=2, width=30)
+        field.pack(fill=tk.X, pady=(0, 10))
         return field
 
-    def button(parent, text, width, command, column):
-        tk.Button(parent, text=text, width=width, font=FONT, bg=FACE, relief=tk.RAISED, bd=2,
-                  command=command).grid(row=0, column=column, padx=5)
+    def button(parent, text, command, default=False):
+        """Un buton din coloana din dreapta a casetei de logon (ca la Windows 95)."""
+        tk.Button(parent, text=text, width=15, font=FONT_B if default else FONT, bg=FACE, activebackground=FACE,
+                  relief=tk.RAISED, bd=2, highlightthickness=1 if default else 0, highlightbackground=BLACK,
+                  command=command).pack(fill=tk.X, pady=(0, 6))
+
+    # ------------------------------------------------------------------------------------------------
+    # Ecranul de logon Windows 95: fereastra are marimea Bitpack Desktop (w95dist) fara Full Screen, iar
+    # pe fundalul teal, in mijloc, caseta cu pictograma de utilizator, campurile si butoanele.
+    # ------------------------------------------------------------------------------------------------
+    def desktop_geometry(root):
+        """Fereastra mica, 640 x 480 (cat un ecran VGA de Windows 95; mai mica pe ecrane mici), centrata ca w95dist
+        (fara bara de titlu Windows 95, adaugata dupa)."""
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = min(640, sw - 160), min(480, sh - 160)
+        return "%dx%d+%d+%d" % (w - 4, h - 25, (sw - w) // 2, (sh - h) // 3)
+
+    LOGON_PIXELS = (                              # calculator cu lacat, 16 x 16 pixeli ("." = fundal)
+        "................",
+        "KKKKKKKKKKKK....",
+        "KWWWWWWWWWSK....",
+        "KWTTTTTTTTSK....",
+        "KWTNNNNTTTSK....",
+        "KWTWWWWTTTSKKK..",
+        "KWTWWWWTTTKGGGK.",
+        "KWTTTTTTTTKG.GK.",
+        "KWTTTTTTTTKG.GK.",
+        "KWSSSSSSSKKKKKKK",
+        "KKKKKKKKKKLYYYYK",
+        "....KFFK.KLYKYYK",
+        "..KFFFFFFKLYKYDK",
+        "..KKKKKKKKLYKYDK",
+        ".........KDDDDDK",
+        ".........KKKKKKK")
+    LOGON_COLOURS = {"K": BLACK, "W": LIGHT, "T": TEAL, "N": NAVY, "S": SHADOW, "F": FACE, "G": "#a0a0a0",
+                     "Y": "#ffd000", "L": "#fff080", "D": "#c09000"}
+
+    def user_icon(parent, scale=3):
+        """Pictograma de logon: un calculator cu un lacat, desenata pixel cu pixel (16 x 16, marita de 3 ori)."""
+        image = tk.PhotoImage(master=parent, width=16 * scale, height=16 * scale)
+        for y, row in enumerate(LOGON_PIXELS):
+            for x, key in enumerate(row):
+                if key in LOGON_COLOURS:
+                    image.put(LOGON_COLOURS[key], to=(x * scale, y * scale, (x + 1) * scale, (y + 1) * scale))
+        label = tk.Label(parent, image=image, bg=FACE, bd=0)
+        label.image = image                       # (Tk arata imaginea doar cat exista)
+        return label
+
+    def logon_screen(root, heading, text):
+        """Fundalul teal si caseta din mijloc. -> (zona campurilor, zona butoanelor)."""
+        root.configure(bg=TEAL)
+        desk = tk.Frame(root, bg=TEAL)
+        desk.pack(fill=tk.BOTH, expand=True)
+        tk.Label(desk, text="Bitpack", font=("MS Sans Serif", 14, "bold"), bg=TEAL, fg=LIGHT).place(
+            x=16, rely=1.0, y=-12, anchor="sw")
+        panel = tk.Frame(desk, bg=FACE, bd=2, relief=tk.RAISED)
+        panel.place(relx=0.5, rely=0.45, anchor="center")
+        bar = tk.Frame(panel, bg=NAVY, height=20)
+        bar.pack(fill=tk.X, padx=1, pady=(1, 0))
+        bar.pack_propagate(False)
+        tk.Label(bar, text=heading, bg=NAVY, fg=LIGHT, font=FONT_B, anchor="w").pack(side=tk.LEFT, padx=4,
+                                                                                     fill=tk.X, expand=True)
+        body = tk.Frame(panel, bg=FACE)
+        body.pack(fill=tk.BOTH, expand=True, padx=12, pady=12)
+        user_icon(body).pack(side=tk.LEFT, anchor="n", padx=(0, 12))
+        form = tk.Frame(body, bg=FACE)
+        form.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        tk.Label(form, text=text, font=FONT, bg=FACE, justify="left", anchor="w", wraplength=230).pack(
+            fill=tk.X, pady=(0, 10))
+        buttons = tk.Frame(body, bg=FACE)
+        buttons.pack(side=tk.LEFT, anchor="n", padx=(12, 0))
+        return form, buttons
 
     # ------------------------------------------------------------------------------------------------
     class Win95PasswordGUI:
         def __init__(self, rootMSTPSW):
             self.rootMSTPSW = rootMSTPSW
             self.rootMSTPSW.title("Master Password Manager")
-            self.rootMSTPSW.geometry("450x300")
+            self.rootMSTPSW.geometry(desktop_geometry(self.rootMSTPSW))
             self.rootMSTPSW.resizable(False, False)
             self.bg_color = FACE
             self.rootMSTPSW.configure(bg=self.bg_color)
@@ -16939,28 +18054,26 @@ def lm():
             self.password_exists = self.check_master_password()
             self.create_widgets()
             self.caption = W95RootCaption(self.rootMSTPSW)          # bara Windows 95 (fara cea nativa)
+            self.rootMSTPSW._lm_caption_bar = self.caption.bar
             lm_windows.append(self.rootMSTPSW)
+            follow_logon(self.rootMSTPSW)
 
         def check_master_password(self):
             """Check if master password exists in database"""
             return bool(stored_hash(self.db_path))
 
         def create_widgets(self):
-            main_frame = tk.Frame(self.rootMSTPSW, bg=self.bg_color, relief=tk.RAISED, bd=2)
-            main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
             title_text = "Update Master Password" if self.password_exists else "Create Master Password"
-            tk.Label(main_frame, text=title_text, font=("MS Sans Serif", 12, "bold"),
-                     bg=self.bg_color, fg=NAVY).pack(pady=15)
-            content_frame = tk.Frame(main_frame, bg=self.bg_color)
-            content_frame.pack(pady=10, padx=20, fill=tk.BOTH, expand=True)
+            form, buttons = logon_screen(
+                self.rootMSTPSW, title_text,
+                "Type a master password for Bitpack. It must have at least 8 characters, with an uppercase and a "
+                "lowercase letter, a number and a special character, and no spaces.")
             if self.password_exists:
-                self.current_password_entry = entry(content_frame, "Current Password:")
-            self.new_password_entry = entry(content_frame, "New Password:")
-            self.confirm_password_entry = entry(content_frame, "Confirm Password:")
-            button_frame = tk.Frame(main_frame, bg=self.bg_color)
-            button_frame.pack(pady=10)
-            button(button_frame, "OK", 10, self.save_password, 0)
-            button(button_frame, "Cancel", 10, self.rootMSTPSW.destroy, 1)
+                self.current_password_entry = entry(form, "Current Password:")
+            self.new_password_entry = entry(form, "New Password:")
+            self.confirm_password_entry = entry(form, "Confirm Password:")
+            button(buttons, "OK", self.save_password, default=True)
+            button(buttons, "Cancel", self.rootMSTPSW.destroy)
             self.rootMSTPSW.bind('<Return>', lambda e: self.save_password())
             self.new_password_entry.focus_set()
 
@@ -17030,7 +18143,7 @@ def lm():
         def __init__(self, rootMSTPSW1):
             self.rootMSTPSW1 = rootMSTPSW1
             self.rootMSTPSW1.title("Master Password Login")
-            self.rootMSTPSW1.geometry("400x250")
+            self.rootMSTPSW1.geometry(desktop_geometry(self.rootMSTPSW1))
             self.rootMSTPSW1.resizable(False, False)
             self.bg_color = FACE
             self.rootMSTPSW1.configure(bg=self.bg_color)
@@ -17038,22 +18151,17 @@ def lm():
             self.db_path = DB_PATH
             self.create_widgets()
             self.caption = W95RootCaption(self.rootMSTPSW1)         # bara Windows 95 (fara cea nativa)
+            self.rootMSTPSW1._lm_caption_bar = self.caption.bar
             lm_windows.append(self.rootMSTPSW1)
+            follow_logon(self.rootMSTPSW1)
 
         def create_widgets(self):
-            main_frame = tk.Frame(self.rootMSTPSW1, bg=self.bg_color, relief=tk.RAISED, bd=2)
-            main_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
-            tk.Label(main_frame, text="Master Password Login", font=("MS Sans Serif", 12, "bold"),
-                     bg=self.bg_color, fg=NAVY).pack(pady=15)
-            content_frame = tk.Frame(main_frame, bg=self.bg_color)
-            content_frame.pack(pady=10, padx=20, fill=tk.BOTH, expand=True)
-            self.password_entry = entry(content_frame, "Password:")
-            self.password_entry.pack_configure(pady=(0, 20))
+            form, buttons = logon_screen(self.rootMSTPSW1, "Welcome to Bitpack",
+                                         "Type your master password to open Bitpack.")
+            self.password_entry = entry(form, "Password:")
             self.password_entry.focus()
-            button_frame = tk.Frame(main_frame, bg=self.bg_color)
-            button_frame.pack(pady=10)
-            button(button_frame, "Login", 10, self.login, 0)
-            button(button_frame, "Change Password", 15, self.open_change_password, 1)
+            button(buttons, "Login", self.login, default=True)
+            button(buttons, "Change Password", self.open_change_password)
             self.rootMSTPSW1.bind('<Return>', lambda e: self.login())
 
         def hash_password(self, password):
@@ -17096,6 +18204,30 @@ def lm():
             self.create_widgets()
             self.caption = W95RootCaption(self.rootMSTPSW1, dialog=True)   # fereastra copil: doar Close
             lm_windows.append(self.rootMSTPSW1)
+            self._center()
+            keep_inside(self.rootMSTPSW1)
+            watch_inside(self.rootMSTPSW1)
+
+        def _center(self):
+            """In mijlocul ecranului de logon (nu in coltul lui)."""
+            win = self.rootMSTPSW1
+            try:
+                parent = win.master.winfo_toplevel()
+                win.update_idletasks()
+                w, h = win.winfo_width(), win.winfo_height()
+                if w <= 1:
+                    w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+                area = inner_area()
+                if area is not None:                     # (in mijlocul zonei de sub bara de titlu)
+                    left, top, right, bottom = area
+                    x = left + max(0, (right - left - w) // 2)
+                    y = top + max(0, (bottom - top - h) // 2)
+                else:
+                    x = parent.winfo_rootx() + max(0, (parent.winfo_width() - w) // 2)
+                    y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 3)
+                win.geometry("+%d+%d" % (x, y))
+            except (tk.TclError, AttributeError):
+                pass
 
         def create_widgets(self):
             main_frame = tk.Frame(self.rootMSTPSW1, bg=self.bg_color, relief=tk.RAISED, bd=2)
@@ -17111,8 +18243,10 @@ def lm():
             self.confirm_password_entry.pack_configure(pady=(0, 20))
             button_frame = tk.Frame(main_frame, bg=self.bg_color)
             button_frame.pack(pady=10)
-            button(button_frame, "OK", 10, self.change_password, 0)
-            button(button_frame, "Cancel", 10, self.rootMSTPSW1.destroy, 1)
+            for column, (text, command) in enumerate((("OK", self.change_password),
+                                                      ("Cancel", self.rootMSTPSW1.destroy))):
+                tk.Button(button_frame, text=text, width=10, font=FONT, bg=FACE, relief=tk.RAISED, bd=2,
+                          command=command).grid(row=0, column=column, padx=5)
             self.rootMSTPSW1.bind('<Return>', lambda e: self.change_password())
 
         def hash_password(self, password):
@@ -19901,31 +21035,51 @@ def load_tudor_credentials():
 
 tudor_credentials = load_tudor_credentials()
 
-def python_packages():
+def python_packages(continue_anyway=False):
+    """Bitpack: the Python package list of the Bitpack build, saved in the Bitpack database.
+
+    The same logic as before, without the console:
+      - the Python version is checked (3.10.8 or newer is required);
+      - with an older version nothing is saved, unless continue_anyway=True (before: "Continue anyway? (y/N)",
+        where N was the answer by default);
+      - "pip_freeze.txt" and "pip_list.txt" are written with exactly the same content as before - now as two rows of
+        the table python_package_files in Config/dbo_bitpack.db (each run replaces them, as the files were replaced);
+      - at the end it checks that both rows are there.
+    Nothing is printed, nothing is asked, Bitpack is never closed (no sys.exit); no Windows program or service is
+    used, only sqlite3. In the Bitpack file the version checked is the one of the Python inside the Bitpack file, so on
+    a PC without Python it works the same and raises nothing.
+    -> a dict: version_ok, python_version, required_version, saved (the names saved), error (None or the reason)."""
+    import os
+    import sys
+    import sqlite3
     from datetime import datetime
 
+    required_version = (3, 10, 8)
+    result = {"version_ok": False, "python_version": "", "required_version": ".".join(map(str, required_version)),
+              "saved": [], "error": None}
+
+    def database_path():
+        """Config/dbo_bitpack.db next to the Bitpack file (or in the folder Bitpack was started from)."""
+        places = []
+        try:
+            places.append(os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False)
+                                                          else sys.argv[0])))
+        except Exception:
+            pass
+        places.append(os.getcwd())
+        for place in places:
+            if os.path.isdir(os.path.join(place, "Config")):
+                return os.path.join(place, "Config", "dbo_bitpack.db")
+        return os.path.join(places[-1], "Config", "dbo_bitpack.db")
+
     def check_python_version():
-        """
-        Check Python version requirements
-        """
-        required_version = (3, 10, 8)
-        current_version = sys.version_info[:3]
-        
-        print(f"Required Python version: {'.'.join(map(str, required_version))}")
-        print(f"Current Python version: {'.'.join(map(str, current_version))}")
-        
-        if current_version < required_version:
-            print(f"Warning: Python {'.'.join(map(str, required_version))} or higher is required!")
-            print(f"Current version: {'.'.join(map(str, current_version))}")
-            return False
-        else:
-            print("Python version requirement satisfied")
-            return True
+        """Check Python version requirements"""
+        current_version = tuple(sys.version_info[:3])
+        result["python_version"] = ".".join(map(str, current_version))
+        return current_version >= required_version
 
     def generate_pip_freeze():
-        """
-        Generate pip freeze.txt with exact content
-        """
+        """pip freeze.txt with exact content"""
         content = """altgraph==0.17.4
 annotated-types==0.6.0
 anyio==4.3.0
@@ -20044,16 +21198,10 @@ XlsxWriter==3.2.0
 zope.event==5.0
 zope.interface==6.2
     """
-        
-        with open("pip_freeze.txt", "w", encoding="utf-8") as f:
-            f.write(content.strip())
-        
-        print("Generated pip_freeze.txt")
+        return content.strip()
 
     def generate_pip_list():
-        """
-        Generate pip list.txt with exact content
-        """
+        """pip list.txt with exact content"""
         content = """Package                   Version
 ------------------------- -----------
 altgraph                  0.17.4
@@ -20176,65 +21324,108 @@ XlsxWriter                3.2.0
 zope.event                5.0
 zope.interface            6.2
     """
-        
-        with open("pip_list.txt", "w", encoding="utf-8") as f:
-            f.write(content.strip())
-        
-        print("Generated pip_list.txt")
+        return content.strip()
 
     def mainpy():
-        """
-        Main function
-        """
-        print("=" * 50)
-        print("Python Package Generator")
-        print("=" * 50)
-        print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-        print()
-        
-        # Check Python version
-        version_ok = check_python_version()
-        print()
-        
-        if not version_ok:
-            response = input("Continue anyway? (y/N): ").lower().strip()
-            if response != 'y':
-                print("Exiting...")
-                sys.exit(1)
-            print()
-        
-        print(f"Full Python version: {sys.version}")
-        print()
-        
-        # Generate files with exact content
-        generate_pip_freeze()
-        generate_pip_list()
-        
-        print()
-        print("=" * 50)
-        print("Process completed!")
-        
-        # Check if files were created
-        files_created = []
-        if os.path.exists("pip_freeze.txt"):
-            files_created.append("pip_freeze.txt")
-        if os.path.exists("pip_list.txt"):
-            files_created.append("pip_list.txt")
-        
-        if files_created:
-            print(f"Files created: {', '.join(files_created)}")
-            #print(f"Total packages: 91")
-        else:
-            print("No files were created!")
+        """Main function: the version check, the two lists saved, then checked."""
+        result["version_ok"] = check_python_version()
+        if not result["version_ok"] and not continue_anyway:
+            result["error"] = "Python %s or newer is required (this one: %s): nothing was saved." % (
+                result["required_version"], result["python_version"])
+            return
+        files = (("pip_freeze.txt", generate_pip_freeze()), ("pip_list.txt", generate_pip_list()))
+        created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        path = database_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        conn = sqlite3.connect(path, timeout=10)
+        try:
+            with conn:
+                conn.execute("""CREATE TABLE IF NOT EXISTS python_package_files (
+                                    name TEXT PRIMARY KEY,
+                                    content TEXT NOT NULL,
+                                    python_version TEXT NOT NULL,
+                                    version_ok INTEGER NOT NULL,
+                                    created_at TEXT NOT NULL)""")
+                for name, content in files:
+                    conn.execute("INSERT OR REPLACE INTO python_package_files "
+                                 "(name, content, python_version, version_ok, created_at) VALUES (?, ?, ?, ?, ?)",
+                                 (name, content, result["python_version"], 1 if result["version_ok"] else 0,
+                                  created_at))
+            # Check that both were saved
+            names = [name for name, _content in files]
+            rows = conn.execute("SELECT name FROM python_package_files WHERE name IN (?, ?)", names).fetchall()
+            result["saved"] = sorted(row[0] for row in rows)
+            if len(result["saved"]) != len(files):
+                result["error"] = "Not everything was saved: %s" % ", ".join(result["saved"] or ["nothing"])
+        finally:
+            conn.close()
 
     if __name__ == "__main__":
         try:
             mainpy()
         except KeyboardInterrupt:
-            print("\n\nProcess interrupted by user.")
-        except Exception as e:
-            print(f"\nUnexpected error: {e}")
-            sys.exit(1)
+            result["error"] = "Interrupted."
+        except Exception as e:                         # (never an error out of Bitpack: the reason is returned)
+            result["error"] = "Unexpected error: %s" % e
+    return result
+        # with open("pip_list.txt", "w", encoding="utf-8") as f:
+            # f.write(content.strip())
+        
+        # print("Generated pip_list.txt")
+
+    # def mainpy():
+        # """
+        # Main function
+        # """
+        # print("=" * 50)
+        # print("Python Package Generator")
+        # print("=" * 50)
+        # print(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        # print()
+        
+        # # Check Python version
+        # version_ok = check_python_version()
+        # print()
+        
+        # if not version_ok:
+            # response = input("Continue anyway? (y/N): ").lower().strip()
+            # if response != 'y':
+                # print("Exiting...")
+                # sys.exit(1)
+            # print()
+        
+        # print(f"Full Python version: {sys.version}")
+        # print()
+        
+        # # Generate files with exact content
+        # generate_pip_freeze()
+        # generate_pip_list()
+        
+        # print()
+        # print("=" * 50)
+        # print("Process completed!")
+        
+        # # Check if files were created
+        # files_created = []
+        # if os.path.exists("pip_freeze.txt"):
+            # files_created.append("pip_freeze.txt")
+        # if os.path.exists("pip_list.txt"):
+            # files_created.append("pip_list.txt")
+        
+        # if files_created:
+            # print(f"Files created: {', '.join(files_created)}")
+            # #print(f"Total packages: 91")
+        # else:
+            # print("No files were created!")
+
+    # if __name__ == "__main__":
+        # try:
+            # mainpy()
+        # except KeyboardInterrupt:
+            # print("\n\nProcess interrupted by user.")
+        # except Exception as e:
+            # print(f"\nUnexpected error: {e}")
+            # sys.exit(1)
 
 def login():
     global show_validation
@@ -23565,6 +24756,17 @@ windowlogin.mainloop()
 def main1(licensed=True):
     """The Menu of the IT account (Windows 95 look): Copy App (programs and profiles kept in the database, copied
     to a folder with progress), System Info and Network Console (licensed) and Read me first."""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (5, 3, 11, 4, '#000000'), (5, 4, 6, 5, '#000000'), (10, 4, 11, 5, '#000000'), (5, 5, 11, 6, '#000000'),
+        (1, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 14, 8, '#800000'), (14, 7, 15, 8, '#000000'),
+        (1, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 7, 10, '#e00000'), (7, 9, 9, 10, '#000000'),
+        (9, 9, 14, 10, '#e00000'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 7, 11, '#e00000'),
+        (7, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#e00000'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+        (2, 11, 14, 12, '#e00000'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 14, 13, '#e00000'),
+        (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 14, 14, '#e00000'), (14, 13, 15, 14, '#000000'),
+        (1, 14, 15, 15, '#000000'),
+    ))
     if key_is_valid == False:
         validation.destroy()  # Închide fereastra de validare
     FEATURES = {"edition": "Licensed version" if licensed else "Unlicensed version - System Info needs a licence",
@@ -25600,10 +26802,29 @@ validate_button.pack(pady=5)
 validation.mainloop()
 '''
 
-if show_validation == True:
-    bitpack95_validation(on_valid=main1, on_no_key=main2)
-
-elif trmn != 2 and passfig != 4 and hexedvar != 98122 and passfig1 != 5 and actvtmntvar != 9067 and pdfbulkvar != 654312 and rszbvar != 67855 and batchedvar !=231145 and arcbrvar != 132454 and fldrcpvar != 223198 and personaldriveVAR != 78876 and bpkdshgraphvar != 778832 and planogram95var != 456111111111111111 and codebvar != 99887345 and docmrgvar != 99823 and iconedvar != 999213 and videoVAR != 3342109 and fldpckVAR != 88932 and chartvar != 901298 and exccmpvar != 978132 and stickyvar != 9879 and repbldvar != 88923 and stprcdvar != 67768 and shiftplvar != 333432 and tichetvar != 8796 and netmonvar != 7302618 and hardvar != 6 and postmanvar != 8712 and screenvar != 7 and zipvar != 8 and compvar != 9 and sqldesignerVARIABLE != 445532 and sqlmanagerVARIABLE != 44331122 and pdfvar != 10 and replfindvar != 11 and testvarr != 12 and testvarr2 != 122 and pdfvwvar != 13 and netwvar != 14 and crpvar2 != 155 and aivar != 20 and notepadvar != 21 and paintvar != 22 and Adm1var != 30 and Adm3var != 4409 and  zippassvar != 60 and bkvar != 700 and rnvar != 710 and passmngrr != 2000 and sqlcrvar != 2332 and pausevar != 10000 and show_validation == False and junkvar != 77777 and wbpvar != 123456789 and cmvar != 3333 and readervar != 1993 and hardmvar != 1994 and fetchervar != 1995 and shellvar != 1996 and w95var1 != 1997 and w95var != 1998 and sqllvar != 22222 and diagramvar != 2345432 and termadm != 6745 and commandervar != 88888888 and calendarvar != 999000 and allmonitorvar != 999001 and assemblyvar != 333333333 and kbbbvar != 5189 and proc_varr != 67766776 and xmleditorvar != 111444555 and MDvar != 777666111 and archVar != 777666012 and expensevar != 777666013 and scrpVar != 777666014 and recoveryVarr != 777666090 and fishervar != 777666091 and muapdash != 777666092 and mindmapvar != 7776660999 and multifilevar != 77766609999 and trafficvar != 333344440099 and pwdchkVAR != 9965 and dosboxvar != 3333444400999 and vscodevar != 999955550000 and pdfviewervar != 3333444400997676 and clipboardVAR != 333344440099767667 and filefinderVARR != 5555544443330 and topologyVAR != 555554444333000 and disktoolutilityvar != 99999999995555555555 and calculatorvarrr != 11111111111111111111 and todovar != 8888888888888888888888888888888888888888 and pdftoexcelvar != 666666666666666666666 and csvconvvar != 666666666666666666666666666666666666666666 and docupdfvar != 666666666666666666666666666666666666666666666666666666666666666 and emailvariable != 11002200 and manageextensionsvar != 1100220022 and clpvar != 112200220033000111 and convcalcvar != 11100011100011100011100023 and programmercalcvar != 1110001110001110001110002322 and projmanvar != 111000111000111000111000232222 and regtestvar != 11100011100011100011100023222200 and graphcalcvar != 1110001110001110001110002322220099 and codemergervar != 98099999999999999999999999999999999999999999999999999 and xlcvarrrr != 55555555555555555555555555555555555555555555555555555555555555555555555 and dbmainvarrrr != 77777777777777777777777777777777777777777777777888812 and codeanaliservisvar != 43434343434344444444444433333333333434343 and pdfeditorVARvar != 434343434343444444444444333333333334343435 and wordtoPDFFFVAR != 449000000000000000000000000000000000000000000000000 and timelinevar != 555550009088888866666666666666666666666666666 and forensicvar != 5555500090888888666666666666666666666666666667 and timetrackerVARRR != 55555000908888886666666666666666666666666666678 and dbcompVARRR != 555550009088888866666666666666666666666666666789 and decisiontreeVAR != 5555500090888888666666666666666666666666666667890 and MO95VAR != 55555000908888886666666666666666666666666666678900 and verscontrVAR != 3333333333333333333333333333333333333300000000000000000000000011111111 and plotterVAR != 33333333333333333333333333333333333333000000000000000000000000111111112 and sqldiagramvaR != 777777777777777777777733333333333333333300000000000020202020 and sqlexecwdVAR != 7777777777777777777777333333333333333333000000000000202020209 and icoconvvar != 876523 and pxvar != 9023 and imgedvar != 7845: #arpatablevar != 9091 and  eventvval != 44445555 and safevar != 444555000888 and winregvar != 112200220033000111000 and taskmngrvar != 1000000 and pingalivevar != 5566
+def bitpack_tool_user_menu():
+    """The tool of: trmn != 2 and passfig != 4 and hexedvar != 98122 and passfig1 != 5 and actvtmntvar != 9067 and pdfbulkvar != 654312 and rszbvar != 67855 and batchedvar !=231145 and arcbrvar != 132454 and fldrcpvar != 223198 and personaldriveVAR != 78876 and bpkdshgraphvar != 778832 and planogram95var != 456111111111111111 and codebvar != 99887345 and docmrgvar != 99823 and iconedvar != 999213 and videoVAR != 3342109 and fldpckVAR != 88932 and chartvar != 901298 and exccmpvar != 978132 and stickyvar != 9879 and repbldvar != 88923 and stprcdvar != 67768 and shiftplvar != 333432 and tichetvar != 8796 and netmonvar != 7302618 and hardvar != 6 and postmanvar != 8712 and screenvar != 7 and zipvar != 8 and compvar != 9 and sqldesignerVARIABLE != 445532 and sqlmanagerVARIABLE != 44331122 and pdfvar != 10 and replfindvar != 11 and testvarr != 12 and testvarr2 != 122 and pdfvwvar != 13 and netwvar != 14 and crpvar2 != 155 and aivar != 20 and notepadvar != 21 and paintvar != 22 and Adm1var != 30 and Adm3var != 4409 and  zippassvar != 60 and bkvar != 700 and rnvar != 710 and passmngrr != 2000 and sqlcrvar != 2332 and pausevar != 10000 and show_validation == False and junkvar != 77777 and wbpvar != 123456789 and cmvar != 3333 and readervar != 1993 and hardmvar != 1994 and fetchervar != 1995 and shellvar != 1996 and w95var1 != 1997 and w95var != 1998 and sqllvar != 22222 and diagramvar != 2345432 and termadm != 6745 and commandervar != 88888888 and calendarvar != 999000 and allmonitorvar != 999001 and assemblyvar != 333333333 and kbbbvar != 5189 and proc_varr != 67766776 and xmleditorvar != 111444555 and MDvar != 777666111 and archVar != 777666012 and expensevar != 777666013 and scrpVar != 777666014 and recoveryVarr != 777666090 and fishervar != 777666091 and muapdash != 777666092 and mindmapvar != 7776660999 and multifilevar != 77766609999 and trafficvar != 333344440099 and pwdchkVAR != 9965 and dosboxvar != 3333444400999 and vscodevar != 999955550000 and pdfviewervar != 3333444400997676 and clipboardVAR != 333344440099767667 and filefinderVARR != 5555544443330 and topologyVAR != 555554444333000 and disktoolutilityvar != 99999999995555555555 and calculatorvarrr != 11111111111111111111 and todovar != 8888888888888888888888888888888888888888 and pdftoexcelvar != 666666666666666666666 and csvconvvar != 666666666666666666666666666666666666666666 and docupdfvar != 666666666666666666666666666666666666666666666666666666666666666 and emailvariable != 11002200 and manageextensionsvar != 1100220022 and clpvar != 112200220033000111 and convcalcvar != 11100011100011100011100023 and programmercalcvar != 1110001110001110001110002322 and projmanvar != 111000111000111000111000232222 and regtestvar != 11100011100011100011100023222200 and graphcalcvar != 1110001110001110001110002322220099 and codemergervar != 98099999999999999999999999999999999999999999999999999 and xlcvarrrr != 55555555555555555555555555555555555555555555555555555555555555555555555 and dbmainvarrrr != 77777777777777777777777777777777777777777777777888812 and codeanaliservisvar != 43434343434344444444444433333333333434343 and pdfeditorVARvar != 434343434343444444444444333333333334343435 and wordtoPDFFFVAR != 449000000000000000000000000000000000000000000000000 and timelinevar != 555550009088888866666666666666666666666666666 and forensicvar != 5555500090888888666666666666666666666666666667 and timetrackerVARRR != 55555000908888886666666666666666666666666666678 and dbcompVARRR != 555550009088888866666666666666666666666666666789 and decisiontreeVAR != 5555500090888888666666666666666666666666666667890 and MO95VAR != 55555000908888886666666666666666666666666666678900 and verscontrVAR != 3333333333333333333333333333333333333300000000000000000000000011111111 and plotterVAR != 33333333333333333333333333333333333333000000000000000000000000111111112 and sqldiagramvaR != 777777777777777777777733333333333333333300000000000020202020 and sqlexecwdVAR != 7777777777777777777777333333333333333333000000000000202020209 and icoconvvar != 876523 and pxvar != 9023 and imgedvar != 7845"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 9, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 8, 2, '#ffffff'), (8, 1, 9, 2, '#000000'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 2, 3, '#ffffff'), (2, 2, 7, 3, '#808080'), (7, 2, 8, 3, '#ffffff'),
+        (8, 2, 9, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 8, 4, '#ffffff'), (8, 3, 9, 4, '#000000'),
+        (0, 4, 1, 5, '#000000'), (1, 4, 2, 5, '#ffffff'), (2, 4, 7, 5, '#808080'), (7, 4, 8, 5, '#ffffff'),
+        (8, 4, 9, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 7, 6, '#ffffff'), (7, 5, 16, 6, '#000000'),
+        (0, 6, 1, 7, '#000000'), (1, 6, 2, 7, '#ffffff'), (2, 6, 7, 7, '#808080'), (7, 6, 8, 7, '#000000'),
+        (8, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#ffffff'),
+        (7, 7, 8, 8, '#000000'), (8, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+        (1, 8, 7, 9, '#ffffff'), (7, 8, 8, 9, '#000000'), (8, 8, 9, 9, '#ffffff'), (9, 8, 14, 9, '#808080'),
+        (14, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'), (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffffff'),
+        (7, 9, 8, 10, '#000000'), (8, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (0, 10, 8, 11, '#000000'),
+        (8, 10, 9, 11, '#ffffff'), (9, 10, 14, 11, '#808080'), (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'),
+        (5, 11, 6, 12, '#00c000'), (7, 11, 8, 12, '#000000'), (8, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'),
+        (2, 12, 7, 13, '#00c000'), (7, 12, 8, 13, '#000000'), (8, 12, 9, 13, '#ffffff'), (9, 12, 14, 13, '#808080'),
+        (14, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'), (2, 13, 7, 14, '#00c000'), (7, 13, 8, 14, '#000000'),
+        (8, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'), (5, 14, 6, 15, '#00c000'), (7, 14, 8, 15, '#000000'),
+        (8, 14, 9, 15, '#ffffff'), (9, 14, 14, 15, '#808080'), (14, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'),
+        (7, 15, 16, 16, '#000000'),
+    ))
     def main3():
         """Menu (Windows 95 look): Copy App and Read me first. The programs and the profiles are kept in the
         database (no paths.txt or profiles.json)."""
@@ -27598,12 +28819,19 @@ elif trmn != 2 and passfig != 4 and hexedvar != 98122 and passfig1 != 5 and actv
         return menu
     main3()
 
+if show_validation == True:
+    bitpack95_validation(on_valid=main1, on_no_key=main2)
+
+elif trmn != 2 and passfig != 4 and hexedvar != 98122 and passfig1 != 5 and actvtmntvar != 9067 and pdfbulkvar != 654312 and rszbvar != 67855 and batchedvar !=231145 and arcbrvar != 132454 and fldrcpvar != 223198 and personaldriveVAR != 78876 and bpkdshgraphvar != 778832 and planogram95var != 456111111111111111 and codebvar != 99887345 and docmrgvar != 99823 and iconedvar != 999213 and videoVAR != 3342109 and fldpckVAR != 88932 and chartvar != 901298 and exccmpvar != 978132 and stickyvar != 9879 and repbldvar != 88923 and stprcdvar != 67768 and shiftplvar != 333432 and tichetvar != 8796 and netmonvar != 7302618 and hardvar != 6 and postmanvar != 8712 and screenvar != 7 and zipvar != 8 and compvar != 9 and sqldesignerVARIABLE != 445532 and sqlmanagerVARIABLE != 44331122 and pdfvar != 10 and replfindvar != 11 and testvarr != 12 and testvarr2 != 122 and pdfvwvar != 13 and netwvar != 14 and crpvar2 != 155 and aivar != 20 and notepadvar != 21 and paintvar != 22 and Adm1var != 30 and Adm3var != 4409 and  zippassvar != 60 and bkvar != 700 and rnvar != 710 and passmngrr != 2000 and sqlcrvar != 2332 and pausevar != 10000 and show_validation == False and junkvar != 77777 and wbpvar != 123456789 and cmvar != 3333 and readervar != 1993 and hardmvar != 1994 and fetchervar != 1995 and shellvar != 1996 and w95var1 != 1997 and w95var != 1998 and sqllvar != 22222 and diagramvar != 2345432 and termadm != 6745 and commandervar != 88888888 and calendarvar != 999000 and allmonitorvar != 999001 and assemblyvar != 333333333 and kbbbvar != 5189 and proc_varr != 67766776 and xmleditorvar != 111444555 and MDvar != 777666111 and archVar != 777666012 and expensevar != 777666013 and scrpVar != 777666014 and recoveryVarr != 777666090 and fishervar != 777666091 and muapdash != 777666092 and mindmapvar != 7776660999 and multifilevar != 77766609999 and trafficvar != 333344440099 and pwdchkVAR != 9965 and dosboxvar != 3333444400999 and vscodevar != 999955550000 and pdfviewervar != 3333444400997676 and clipboardVAR != 333344440099767667 and filefinderVARR != 5555544443330 and topologyVAR != 555554444333000 and disktoolutilityvar != 99999999995555555555 and calculatorvarrr != 11111111111111111111 and todovar != 8888888888888888888888888888888888888888 and pdftoexcelvar != 666666666666666666666 and csvconvvar != 666666666666666666666666666666666666666666 and docupdfvar != 666666666666666666666666666666666666666666666666666666666666666 and emailvariable != 11002200 and manageextensionsvar != 1100220022 and clpvar != 112200220033000111 and convcalcvar != 11100011100011100011100023 and programmercalcvar != 1110001110001110001110002322 and projmanvar != 111000111000111000111000232222 and regtestvar != 11100011100011100011100023222200 and graphcalcvar != 1110001110001110001110002322220099 and codemergervar != 98099999999999999999999999999999999999999999999999999 and xlcvarrrr != 55555555555555555555555555555555555555555555555555555555555555555555555 and dbmainvarrrr != 77777777777777777777777777777777777777777777777888812 and codeanaliservisvar != 43434343434344444444444433333333333434343 and pdfeditorVARvar != 434343434343444444444444333333333334343435 and wordtoPDFFFVAR != 449000000000000000000000000000000000000000000000000 and timelinevar != 555550009088888866666666666666666666666666666 and forensicvar != 5555500090888888666666666666666666666666666667 and timetrackerVARRR != 55555000908888886666666666666666666666666666678 and dbcompVARRR != 555550009088888866666666666666666666666666666789 and decisiontreeVAR != 5555500090888888666666666666666666666666666667890 and MO95VAR != 55555000908888886666666666666666666666666666678900 and verscontrVAR != 3333333333333333333333333333333333333300000000000000000000000011111111 and plotterVAR != 33333333333333333333333333333333333333000000000000000000000000111111112 and sqldiagramvaR != 777777777777777777777733333333333333333300000000000020202020 and sqlexecwdVAR != 7777777777777777777777333333333333333333000000000000202020209 and icoconvvar != 876523 and pxvar != 9023 and imgedvar != 7845: #arpatablevar != 9091 and  eventvval != 44445555 and safevar != 444555000888 and winregvar != 112200220033000111000 and taskmngrvar != 1000000 and pingalivevar != 5566
+    bitpack_tool_user_menu()
+
 # TERMINAL - inlocuieste tot blocul  if trmn == 2:  (pana la ultima lui linie,  terminal_95() ).
 # Are nevoie de blocul w95_commands_all.py (versiunea noua) la inceputul lui Bitpack.py, nivelul 0.
 # Nicio comanda nu mai porneste in Windows: comenzile din lista sunt raspunse de Bitpack, restul primesc
 # mesajul 'is not recognized'. help = toate comenzile care merg.
 
-if trmn == 2:
+def bitpack_tool_trmn():
+    """The tool of: trmn == 2"""
     bitpack95_validation("2")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -29523,8 +30751,12 @@ if trmn == 2:
         return app
 
     terminal_95()
+if trmn == 2:
+    bitpack_tool_trmn()
+
     
-if passfig == 4:
+def bitpack_tool_passfig():
+    """The tool of: passfig == 4"""
     import random
     #from tkinter import *
     
@@ -29897,8 +31129,12 @@ if passfig == 4:
     passroot = tk.Tk()
     PasswordGenerator95(passroot)
     passroot.mainloop()
+if passfig == 4:
+    bitpack_tool_passfig()
+
     
-if passfig1 == 5:
+def bitpack_tool_passfig1():
+    """The tool of: passfig1 == 5"""
     bitpack95_validation("5")
 
     import os
@@ -30597,8 +31833,12 @@ if passfig1 == 5:
         rootpassgen = tk.Tk()
         app = PasswordGeneratorApp(rootpassgen)
         rootpassgen.mainloop()
+if passfig1 == 5:
+    bitpack_tool_passfig1()
 
-if hardvar == 6:
+
+def bitpack_tool_hardvar():
+    """The tool of: hardvar == 6"""
     bitpack95_validation("6")
 
     import os
@@ -31184,8 +32424,12 @@ if hardvar == 6:
     rootsysinfo = tk.Tk()
     app_sysinfo = SystemInfo95(rootsysinfo)
     rootsysinfo.mainloop()
+if hardvar == 6:
+    bitpack_tool_hardvar()
+
     
-if screenvar == 7:
+def bitpack_tool_screenvar():
+    """The tool of: screenvar == 7"""
     bitpack95_validation("7")
         
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -33085,8 +34329,12 @@ if screenvar == 7:
         return app
 
     screen_recorder_95()
+if screenvar == 7:
+    bitpack_tool_screenvar()
+
     
-if zipvar == 8:
+def bitpack_tool_zipvar():
+    """The tool of: zipvar == 8"""
     bitpack95_validation("8")
 
     #!/usr/bin/env python3
@@ -35196,8 +36444,12 @@ if zipvar == 8:
 
     if __name__ == "__main__":
         ZIPF()
+if zipvar == 8:
+    bitpack_tool_zipvar()
+
         
-if compvar == 9:
+def bitpack_tool_compvar():
+    """The tool of: compvar == 9"""
     bitpack95_validation("9")
 
     import os
@@ -36233,8 +37485,12 @@ if compvar == 9:
 
     comparator_app = Comparator95()
     comparator_app.run()
+if compvar == 9:
+    bitpack_tool_compvar()
+
     
-if pdfvar == 10:
+def bitpack_tool_pdfvar():
+    """The tool of: pdfvar == 10"""
     bitpack95_validation("10")
         
     def pdf_to_word_95():
@@ -36916,8 +38172,12 @@ if pdfvar == 10:
         return app
 
     pdf_to_word_95()
+if pdfvar == 10:
+    bitpack_tool_pdfvar()
 
-if replfindvar == 11:
+
+def bitpack_tool_replfindvar():
+    """The tool of: replfindvar == 11"""
     bitpack95_validation("11")
 
     #!/usr/bin/env python3
@@ -38274,8 +39534,33 @@ if replfindvar == 11:
 
     if __name__ == "__main__":
         ReplAndFind()
+if replfindvar == 11:
+    bitpack_tool_replfindvar()
 
-if testvarr == 12:
+
+def bitpack_tool_testvarr():
+    """The tool of: testvarr == 12"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 10, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 10, 2, '#ffffff'), (10, 1, 11, 2, '#000000'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 5, 3, '#ffffff'), (5, 2, 8, 3, '#0000ff'), (8, 2, 11, 3, '#ffffff'),
+        (11, 2, 12, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 4, 4, '#ffffff'), (4, 3, 5, 4, '#0000ff'),
+        (5, 3, 8, 4, '#ffffff'), (8, 3, 9, 4, '#0000ff'), (9, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'),
+        (0, 4, 1, 5, '#000000'), (1, 4, 8, 5, '#ffffff'), (8, 4, 9, 5, '#0000ff'), (9, 4, 12, 5, '#ffffff'),
+        (12, 4, 13, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 7, 6, '#ffffff'), (7, 5, 8, 6, '#0000ff'),
+        (8, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 6, 7, '#ffffff'),
+        (6, 6, 7, 7, '#0000ff'), (7, 6, 12, 7, '#ffffff'), (12, 6, 13, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 6, 8, '#ffffff'), (6, 7, 7, 8, '#0000ff'), (7, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'),
+        (0, 8, 1, 9, '#000000'), (1, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'), (14, 8, 15, 9, '#ffd000'),
+        (15, 8, 16, 9, '#e00000'), (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#ffffff'), (6, 9, 7, 10, '#0000ff'),
+        (7, 9, 12, 10, '#ffffff'), (12, 9, 13, 10, '#000000'), (13, 9, 16, 10, '#ffd000'), (0, 10, 1, 11, '#000000'),
+        (1, 10, 12, 11, '#ffffff'), (12, 10, 16, 11, '#ffd000'), (0, 11, 1, 12, '#000000'), (1, 11, 11, 12, '#ffffff'),
+        (11, 11, 15, 12, '#ffd000'), (0, 12, 1, 13, '#000000'), (1, 12, 10, 13, '#ffffff'), (10, 12, 14, 13, '#ffd000'),
+        (0, 13, 1, 14, '#000000'), (1, 13, 9, 14, '#ffffff'), (9, 13, 13, 14, '#ffd000'), (0, 14, 1, 15, '#000000'),
+        (1, 14, 8, 15, '#ffffff'), (8, 14, 12, 15, '#ffd000'), (12, 14, 13, 15, '#000000'), (0, 15, 1, 16, '#000000'),
+        (1, 15, 8, 16, '#ffffff'), (8, 15, 9, 16, '#000000'), (9, 15, 11, 16, '#ffd000'), (11, 15, 12, 16, '#ffffff'),
+        (12, 15, 13, 16, '#000000'),
+    ))
     bitpack95_validation("12")
     bitpack95_extension("0x00041")
 
@@ -40383,8 +41668,35 @@ if testvarr == 12:
         return app
 
     quiz_95("maker")
+if testvarr == 12:
+    bitpack_tool_testvarr()
+
     
-if testvarr2 == 122:
+def bitpack_tool_testvarr2():
+    """The tool of: testvarr2 == 122"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (1, 0, 13, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 13, 2, '#ffffff'), (13, 1, 14, 2, '#000000'),
+        (1, 2, 2, 3, '#000000'), (2, 2, 6, 3, '#ffffff'), (6, 2, 8, 3, '#00c000'), (8, 2, 14, 3, '#ffffff'),
+        (14, 2, 15, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 5, 4, '#ffffff'), (5, 3, 7, 4, '#00c000'),
+        (7, 3, 9, 4, '#ffffff'), (9, 3, 13, 4, '#808080'), (13, 3, 15, 4, '#ffffff'), (15, 3, 16, 4, '#000000'),
+        (1, 4, 2, 5, '#000000'), (2, 4, 3, 5, '#ffffff'), (3, 4, 6, 5, '#00c000'), (6, 4, 15, 5, '#ffffff'),
+        (15, 4, 16, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 4, 6, '#ffffff'), (4, 5, 5, 6, '#00c000'),
+        (5, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 15, 7, '#ffffff'),
+        (15, 6, 16, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'),
+        (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'), (3, 8, 4, 9, '#e00000'), (4, 8, 5, 9, '#ffffff'),
+        (5, 8, 7, 9, '#e00000'), (7, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+        (2, 9, 4, 10, '#ffffff'), (4, 9, 6, 10, '#e00000'), (6, 9, 9, 10, '#ffffff'), (9, 9, 13, 10, '#808080'),
+        (13, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#ffffff'),
+        (3, 10, 6, 11, '#e00000'), (6, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+        (2, 11, 3, 12, '#ffffff'), (3, 11, 4, 12, '#e00000'), (4, 11, 6, 12, '#ffffff'), (6, 11, 8, 12, '#00c000'),
+        (8, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 5, 13, '#ffffff'),
+        (5, 12, 7, 13, '#00c000'), (7, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'), (1, 13, 2, 14, '#000000'),
+        (2, 13, 3, 14, '#ffffff'), (3, 13, 6, 14, '#00c000'), (6, 13, 9, 14, '#ffffff'), (9, 13, 13, 14, '#808080'),
+        (13, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'), (1, 14, 2, 15, '#000000'), (2, 14, 4, 15, '#ffffff'),
+        (4, 14, 5, 15, '#00c000'), (5, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'), (1, 15, 2, 16, '#000000'),
+        (2, 15, 15, 16, '#ffffff'), (15, 15, 16, 16, '#000000'),
+    ))
     bitpack95_validation("122")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -42491,8 +43803,12 @@ if testvarr2 == 122:
         return app
 
     quiz_95("solver")
+if testvarr2 == 122:
+    bitpack_tool_testvarr2()
+
     
-if pdfvwvar == 13:
+def bitpack_tool_pdfvwvar():
+    """The tool of: pdfvwvar == 13"""
     bitpack95_validation("13")
     
     def pdf_tools_95():
@@ -43266,8 +44582,12 @@ if pdfvwvar == 13:
         return app
 
     pdf_tools_95()
+if pdfvwvar == 13:
+    bitpack_tool_pdfvwvar()
+
     
-if netwvar == 14:
+def bitpack_tool_netwvar():
+    """The tool of: netwvar == 14"""
     bitpack95_validation("14")
     
     import os
@@ -43810,8 +45130,12 @@ if netwvar == 14:
     rootspeed = tk.Tk()
     app_speed = SpeedMonitor95(rootspeed)
     rootspeed.mainloop()
+if netwvar == 14:
+    bitpack_tool_netwvar()
+
     
-if crpvar2 == 155:
+def bitpack_tool_crpvar2():
+    """The tool of: crpvar2 == 155"""
     bitpack95_validation("155")
     
     def fast_encrypt_95():
@@ -44526,11 +45850,28 @@ if crpvar2 == 155:
         return app
 
     fast_encrypt_95()
+if crpvar2 == 155:
+    bitpack_tool_crpvar2()
+
     
 # AI ASSISTANT - inlocuieste tot blocul  if aivar == 20:  (pana la ai_assistant_95() de la sfarsit).
 # Doar Python si psutil: comenzile (systeminfo, ipconfig, ping, netstat) le raspunde blocul global
 # w95_commands_all.py; nu se citeste registry-ul si nu se cheama niciun DLL Windows.
-if aivar == 20:
+def bitpack_tool_aivar():
+    """The tool of: aivar == 20"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 2, 16, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 15, 4, '#ffffff'), (15, 3, 16, 4, '#000000'),
+        (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'),
+        (1, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 4, 7, '#ffffff'),
+        (4, 6, 6, 7, '#000080'), (6, 6, 7, 7, '#ffffff'), (7, 6, 9, 7, '#000080'), (9, 6, 10, 7, '#ffffff'),
+        (10, 6, 12, 7, '#000080'), (12, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 4, 8, '#ffffff'), (4, 7, 6, 8, '#000080'), (6, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#000080'),
+        (9, 7, 10, 8, '#ffffff'), (10, 7, 12, 8, '#000080'), (12, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'),
+        (0, 8, 1, 9, '#000000'), (1, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+        (1, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (0, 10, 4, 11, '#000000'), (4, 10, 5, 11, '#ffffff'),
+        (5, 10, 16, 11, '#000000'), (3, 11, 5, 12, '#000000'), (3, 12, 4, 13, '#000000'),
+    ))
     bitpack95_validation("20")
     
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -46054,8 +47395,33 @@ if aivar == 20:
 
     if __name__ == "__main__":
         ai_assistant_95()
+if aivar == 20:
+    bitpack_tool_aivar()
+
         
-if notepadvar == 21:
+def bitpack_tool_notepadvar():
+    """The tool of: notepadvar == 21"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (3, 0, 4, 1, '#808080'), (6, 0, 7, 1, '#808080'), (9, 0, 10, 1, '#808080'), (12, 0, 13, 1, '#808080'),
+        (1, 1, 3, 2, '#000000'), (3, 1, 4, 2, '#808080'), (4, 1, 6, 2, '#000000'), (6, 1, 7, 2, '#808080'),
+        (7, 1, 9, 2, '#000000'), (9, 1, 10, 2, '#808080'), (10, 1, 12, 2, '#000000'), (12, 1, 13, 2, '#808080'),
+        (13, 1, 15, 2, '#000000'), (1, 2, 2, 3, '#000000'), (2, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#808080'),
+        (4, 2, 6, 3, '#ffffff'), (6, 2, 7, 3, '#808080'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#808080'),
+        (10, 2, 12, 3, '#ffffff'), (12, 2, 13, 3, '#808080'), (13, 2, 14, 3, '#ffffff'), (14, 2, 15, 3, '#000000'),
+        (1, 3, 2, 4, '#000000'), (2, 3, 14, 4, '#ffffff'), (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'),
+        (2, 4, 14, 5, '#ffffff'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 3, 6, '#ffffff'),
+        (3, 5, 10, 6, '#0000ff'), (10, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+        (2, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 3, 8, '#ffffff'),
+        (3, 7, 13, 8, '#008000'), (13, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'),
+        (2, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 3, 10, '#ffffff'),
+        (3, 9, 8, 10, '#e00000'), (8, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'),
+        (2, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'), (2, 11, 3, 12, '#ffffff'),
+        (3, 11, 12, 12, '#0000ff'), (12, 11, 14, 12, '#ffffff'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'),
+        (2, 12, 14, 13, '#ffffff'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 3, 14, '#ffffff'),
+        (3, 13, 9, 14, '#008000'), (9, 13, 14, 14, '#ffffff'), (14, 13, 15, 14, '#000000'), (1, 14, 2, 15, '#000000'),
+        (2, 14, 14, 15, '#ffffff'), (14, 14, 15, 15, '#000000'), (1, 15, 15, 16, '#000000'),
+    ))
     bitpack95_validation("21")
     #!/usr/bin/env python3
     # -*- coding: utf-8 -*-
@@ -46819,7 +48185,7 @@ if notepadvar == 21:
     # Constants
     # ---------------------------------------------------------------------------
 
-    APP_NAME = "Advanced Notepad 95"
+    APP_NAME = "Advanced Notepad"
     APP_VERSION = "1.0"
 
     IS_WINDOWS = os.name == "nt"
@@ -46863,7 +48229,7 @@ if notepadvar == 21:
     TOKEN_TAGS = ("keyword", "builtin", "decorator", "function", "class", "string", "number", "operator", "comment")
 
     THEMES = {
-        "Windows 95": {
+        "Retro": {
             "bg": "#ffffff", "fg": "#000000", "cursor": "#000000", "select_bg": "#000080", "select_fg": "#ffffff",
             "gutter_bg": "#c0c0c0", "gutter_fg": "#000000", "current": "#ffffe0", "match": "#ffff00",
             "keyword": "#000080", "builtin": "#0000ff", "decorator": "#800080", "function": "#804000",
@@ -47236,7 +48602,7 @@ if notepadvar == 21:
             self.gutter_job = None
             self.find_dialog = None
             self.recent = self.recent_store.load()
-            self.theme_name = "Windows 95"
+            self.theme_name = "Retro"
             self.font_family = "Courier New"        # one font for the text, no font choice (zoom changes the size)
             self.font_size = 10
             self.font_bold = False
@@ -47521,7 +48887,7 @@ if notepadvar == 21:
 
             menu = menubutton("Help")
             menu.add_command(label="Keyboard Shortcuts", accelerator="F1", command=self.show_shortcuts)
-            menu.add_command(label="About Advanced Notepad 95", command=self.show_about)
+            menu.add_command(label="About Advanced Notepad", command=self.show_about)
 
         def _build_toolbar(self):
             bar = tk.Frame(self, bg=FACE, bd=1, relief="raised")
@@ -47661,7 +49027,7 @@ if notepadvar == 21:
         # ----- theme, font, view -----------------------------------------------------
 
         def apply_theme(self, name):
-            theme = THEMES.get(name, THEMES["Windows 95"])
+            theme = THEMES.get(name, THEMES["Retro"])
             self.theme_name = name
             self.var_theme.set(name)
             self.text.config(bg=theme["bg"], fg=theme["fg"], insertbackground=theme["cursor"],
@@ -48449,7 +49815,7 @@ if notepadvar == 21:
 
         def show_about(self):
             messagebox.showinfo(
-                "About Advanced Notepad 95",
+                "About Advanced Notepad",
                 f"{APP_NAME} {APP_VERSION}\n\n"
                 "Code and text editor with syntax highlighting for\n"
                 "hundreds of languages, line numbers, themes, find and\n"
@@ -48479,8 +49845,12 @@ if notepadvar == 21:
 
     if __name__ == "__main__":
         main()
+if notepadvar == 21:
+    bitpack_tool_notepadvar()
+
         
-if paintvar == 22:
+def bitpack_tool_paintvar():
+    """The tool of: paintvar == 22"""
     bitpack95_validation("22")
 
     import io
@@ -49219,7 +50589,7 @@ if paintvar == 22:
     # Constants
     # ---------------------------------------------------------------------------
 
-    APP_NAME = "Paint 95"
+    APP_NAME = "Paint"
     APP_VERSION = "1.0"
 
     IS_WINDOWS = os.name == "nt"
@@ -49764,7 +51134,7 @@ if paintvar == 22:
 
             menu = menubutton("Help")
             menu.add_command(label="Tools and Shortcuts", accelerator="F1", command=self.show_help)
-            menu.add_command(label="About Paint 95", command=self.show_about)
+            menu.add_command(label="About Paint", command=self.show_about)
 
         def _build_toolbar(self):
             bar = tk.Frame(self, bg=FACE, bd=1, relief="raised")
@@ -50743,7 +52113,7 @@ if paintvar == 22:
 
         def show_about(self):
             messagebox.showinfo(
-                "About Paint 95",
+                "About Paint",
                 f"{APP_NAME} {APP_VERSION}\n\n"
                 "Picture editor in the style of Windows 95 Paint.",
                 parent=self)
@@ -50768,8 +52138,12 @@ if paintvar == 22:
 
     if __name__ == "__main__":
         main()
+if paintvar == 22:
+    bitpack_tool_paintvar()
+
         
-if Adm3var == 4409:
+def bitpack_tool_Adm3var():
+    """The tool of: Adm3var == 4409"""
     #!/usr/bin/env python3
     # -*- coding: utf-8 -*-
     """
@@ -53650,8 +55024,12 @@ if Adm3var == 4409:
 
     if __name__ == "__main__":
         main()
+if Adm3var == 4409:
+    bitpack_tool_Adm3var()
+
             
-if zippassvar == 60:
+def bitpack_tool_zippassvar():
+    """The tool of: zippassvar == 60"""
     bitpack95_validation("60")
 
     #!/usr/bin/env python3
@@ -55008,8 +56386,12 @@ if zippassvar == 60:
 
     if __name__ == "__main__":
         run_wordsmith()
+if zippassvar == 60:
+    bitpack_tool_zippassvar()
 
-if bkvar == 700:
+
+def bitpack_tool_bkvar():
+    """The tool of: bkvar == 700"""
     bitpack95_validation("700")
         
     def backup_manager_95():
@@ -55956,8 +57338,12 @@ if bkvar == 700:
         return app
 
     backup_manager_95()
+if bkvar == 700:
+    bitpack_tool_bkvar()
 
-if rnvar == 710:
+
+def bitpack_tool_rnvar():
+    """The tool of: rnvar == 710"""
     bitpack95_validation("710")
         
     def batch_renamer_95():
@@ -56670,8 +58056,12 @@ if rnvar == 710:
         return app
 
     batch_renamer_95()
+if rnvar == 710:
+    bitpack_tool_rnvar()
 
-if passmngrr == 2000:
+
+def bitpack_tool_passmngrr():
+    """The tool of: passmngrr == 2000"""
     bitpack95_validation("2000")
         
     def password_manager_95():
@@ -57498,8 +58888,12 @@ if passmngrr == 2000:
         return app
 
     password_manager_95()
+if passmngrr == 2000:
+    bitpack_tool_passmngrr()
 
-if junkvar == 77777:
+
+def bitpack_tool_junkvar():
+    """The tool of: junkvar == 77777"""
     bitpack95_validation("77777")
 
     def FileOrganizer95():
@@ -58795,9 +60189,13 @@ if junkvar == 77777:
 
     if __name__ == "__main__":
         FileOrganizer95()
+if junkvar == 77777:
+    bitpack_tool_junkvar()
 
 
-if wbpvar == 123456789:
+
+def bitpack_tool_wbpvar():
+    """The tool of: wbpvar == 123456789"""
     bitpack95_validation("123456789")
 
     #!/usr/bin/env python3
@@ -60780,8 +62178,12 @@ if wbpvar == 123456789:
 
     if __name__ == "__main__":
         Whiteboard95()
+if wbpvar == 123456789:
+    bitpack_tool_wbpvar()
 
-if cmvar == 3333:
+
+def bitpack_tool_cmvar():
+    """The tool of: cmvar == 3333"""
     bitpack95_validation("3333")
     
     def contact_list_95():
@@ -61520,8 +62922,12 @@ if cmvar == 3333:
         return app
 
     contact_list_95()
+if cmvar == 3333:
+    bitpack_tool_cmvar()
+
     
-if readervar == 1993:
+def bitpack_tool_readervar():
+    """The tool of: readervar == 1993"""
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext #, ttk
     import os
@@ -63956,9 +65362,13 @@ if readervar == 1993:
     if __name__ == "__main__":
         import sys as _sys
         OfficeReader95(_sys.argv[1] if len(_sys.argv) > 1 else None)
+if readervar == 1993:
+    bitpack_tool_readervar()
+
 
         
-if hardmvar == 1994:
+def bitpack_tool_hardmvar():
+    """The tool of: hardmvar == 1994"""
     bitpack95_validation("1994")
 
     import os
@@ -64389,8 +65799,12 @@ if hardmvar == 1994:
 
     if __name__ == "__main__":
         main()
+if hardmvar == 1994:
+    bitpack_tool_hardmvar()
+
         
-if fetchervar == 1995:
+def bitpack_tool_fetchervar():
+    """The tool of: fetchervar == 1995"""
     import tkinter as _w95_tk
     import tkinter.font as _w95_tkfont
     import tkinter.messagebox as _w95_native_messagebox
@@ -65589,6 +67003,9 @@ if fetchervar == 1995:
         Wizard().mainloop()
 
     FetcherRepair95()
+if fetchervar == 1995:
+    bitpack_tool_fetchervar()
+
     
 # SHELL INTEGRATOR / BPK-DOS PROMPT - inlocuieste tot blocul  if shellvar == 1996:  (pana la apelul
 # ShellIntegrator95({...}) de la sfarsitul lui).
@@ -65596,7 +67013,8 @@ if fetchervar == 1995:
 # Nicio comanda nu mai porneste in Windows: comenzile din lista sunt raspunse de Bitpack, restul primesc
 # mesajul 'is not recognized'. help = toate comenzile care merg.
 
-if shellvar == 1996:
+def bitpack_tool_shellvar():
+    """The tool of: shellvar == 1996"""
     import os
     import sys
     import socket
@@ -66604,9 +68022,13 @@ if shellvar == 1996:
         ShellIntegrator95({"init": "The precondition has been initialized.", "powercli Bitpack -t": "On",
                            "1/0,12": "OK.", "0/0,8": "OK.", "restart_prec": "All values have been restored.",
                            "launch_bitpack": "Launching Bitpack..."}, "test", admin=True if "--admin" in _sys.argv else None)
+if shellvar == 1996:
+    bitpack_tool_shellvar()
+
                            
         
-if w95var == 1998 or w95var1 == 1997:
+def bitpack_tool_w95var():
+    """The tool of: w95var == 1998 or w95var1 == 1997"""
     bitpack95_validation("1998" if w95var == 1998 else "1997")
     bitpack95_extension("0x00058")
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -67655,7 +69077,7 @@ if w95var == 1998 or w95var1 == 1997:
         ICONS["editor"] = ICONS["notepad"]
         # the icon of each window on the taskbar (by the start of its title)
         TASK_ICONS = (("Text Editor", "editor"), ("Scientific Calculator", "calculator"), ("Calculator", "calculator"),
-                      ("Network Monitor", "network"), ("Hardware Info", "hardware"), ("Paint", "paint"),
+                      ("Network Monitor", "network"), ("Hardware Info", "hardware"), ("Paint Lite", "paint"),
                       ("My Computer", "computer"), ("Excel Lite", "excel"), ("Word Lite", "word"),
                       ("Command Prompt", "terminal"), ("SQL Explorer", "database"), ("File Fisher", "recovery"),
                       ("Recover Tunnel", "recover"), ("Internet Explorer", "internet"), ("Calendar", "calendar"),
@@ -70069,6 +71491,7 @@ if w95var == 1998 or w95var1 == 1997:
             def __init__(self):
                 self.rootW95dist = tk.Tk()
                 self.rootW95dist.title("Bitpack Desktop")
+                self.bitpack_home = os.getcwd()    # the Bitpack folder (the Command Prompt's cd changes it)
                 
                 # Setează fereastra să fie fullscreen fără bara de titlu
                 self.rootW95dist.overrideredirect(True)
@@ -70211,7 +71634,7 @@ if w95var == 1998 or w95var1 == 1997:
                 self.create_desktop_icon("Calculator", 0, 0, "calculator")
                 self.create_desktop_icon("Network Monitor", 0, 0, "network")
                 self.create_desktop_icon("Hardware Info", 0, 0, "hardware")
-                self.create_desktop_icon("Paint", 0, 0, "paint")
+                self.create_desktop_icon("Paint Lite", 0, 0, "paint")
                 self.create_desktop_icon("Excel Lite", 0, 0, "excel")
                 self.create_desktop_icon("Word Lite", 0, 0, "word")
                 self.create_desktop_icon("Command Prompt", 0, 0, "terminal")
@@ -70332,6 +71755,7 @@ if w95var == 1998 or w95var1 == 1997:
                 band.bind("<Configure>", lambda e: self._draw_band(band))
                 items = tk.Frame(self.start_menu, bg=FACE)
                 items.pack(side="left", fill="both", expand=True)
+                self.programs_start_row(items)                # Programs > at the top, as in Windows 95
                 entries = [("System Requirements", "sysinfo", self.create_about_window),
                            ("Activation Wizard", "key", self.create_activation_window),
                            None,
@@ -70967,7 +72391,7 @@ if w95var == 1998 or w95var1 == 1997:
                     if not any(title == "Hardware Info" for title, _, _ in self.open_windows):
                         self.create_hardware_info()
                 elif icon_type == "paint":
-                    if not any(title == "Paint" for title, _, _ in self.open_windows):
+                    if not any(title == "Paint Lite" for title, _, _ in self.open_windows):
                         self.create_paint_app()
                 elif icon_type == "computer":
                     if not any(title == "My Computer" for title, _, _ in self.open_windows):
@@ -71007,99 +72431,112 @@ if w95var == 1998 or w95var1 == 1997:
                     self.open_window(name)
             
             def create_internet_explorer(self):
-                """Internet Explorer of Bitpack Desktop: shows the Bitpack welcome page, offline. Every button and
-                menu item does what it says (the old ones that did nothing are gone)."""
+                """Internet Explorer of Bitpack Desktop: opens local HTML files (File > Open, the Address box, links
+                between pages, a folder shows its pages) and shows them with Tk only - text, headings, lists,
+                tables, pictures, links and simple forms, as the browsers of Windows 95 did. No JavaScript, only the
+                simple parts of CSS (colour, bold, italic, alignment); internet addresses are not opened. Home is the
+                Bitpack welcome page."""
+                import html.parser
+                import urllib.parse
+                import urllib.request
+
+                HOME = "bitpack://welcome"
+                FACE, NAVY = "#c0c0c0", "#000080"
+                UI = ("MS Sans Serif", 8)
+                SERIF, MONO, SANS = "Times New Roman", "Courier New", "Arial"
+                LINK, VISITED = "#0000ee", "#551a8b"
+                try:
+                    from PIL import Image as PilImage, ImageTk as PilImageTk      # (JPEG, BMP ..., and resizing)
+                except ImportError:
+                    PilImage = PilImageTk = None
+
                 ie_window = tk.Toplevel(self.rootW95dist)
                 ie_window.title("Internet Explorer")
                 ie_window.overrideredirect(True)
                 ie_window.geometry("900x650+200+100")
-                ie_window.configure(bg="#c0c0c0")
+                ie_window.configure(bg=FACE)
 
-                # Add Windows 95 style title bar
-                title_bar = tk.Frame(ie_window, bg="#000080", height=25)
+                # Windows 95 title bar
+                title_bar = tk.Frame(ie_window, bg=NAVY, height=25)
                 title_bar.pack(fill="x", side="top")
-
-                # Icon în title bar
-                title_icon_canvas = tk.Canvas(title_bar, width=16, height=16, bg="#000080",
-                                              highlightthickness=0)
+                title_icon_canvas = tk.Canvas(title_bar, width=16, height=16, bg=NAVY, highlightthickness=0)
                 title_icon_canvas.pack(side="left", padx=2)
-                title_icon_canvas.create_oval(2, 2, 14, 14, fill='#0000ff', outline='white', width=1)
-                title_icon_canvas.create_text(8, 8, text="e", font=('Times', 10, 'bold italic'),
-                                              fill='white')
-
-                title_label = tk.Label(title_bar, text="Internet Explorer", fg="white", bg="#000080",
-                                      font=("MS Sans Serif", 8, "bold"))
-                title_label.pack(side="left", padx=5, pady=2)
-
-                # Close button for title bar
-                close_button = tk.Button(title_bar, text="×", bg="#c0c0c0", fg="black",
-                                        font=("Arial", 8, "bold"), width=2, height=1,
-                                        relief="raised", bd=1,
-                                        command=lambda: self.close_window("Internet Explorer", ie_window))
+                title_icon_canvas.create_oval(2, 2, 14, 14, fill="#0000ff", outline="white", width=1)
+                title_icon_canvas.create_text(8, 8, text="e", font=("Times", 10, "bold italic"), fill="white")
+                title_label = tk.Label(title_bar, text="Internet Explorer", fg="white", bg=NAVY,
+                                       font=("MS Sans Serif", 8, "bold"), anchor="w")
+                title_label.pack(side="left", padx=5, pady=2, fill="x", expand=True)
+                close_button = tk.Button(title_bar, text="×", bg=FACE, fg="black", font=("Arial", 8, "bold"), width=2,
+                                         height=1, relief="raised", bd=1,
+                                         command=lambda: self.close_window("Internet Explorer", ie_window))
                 close_button.pack(side="right", padx=2, pady=1)
-
                 self.make_window_draggable(ie_window, title_bar)
 
                 # Menu bar (Windows 95 style, inside the window)
-                menubar = tk.Frame(ie_window, bg="#c0c0c0")
+                menubar = tk.Frame(ie_window, bg=FACE)
                 menubar.pack(fill="x")
 
                 def add_menu(text):
-                    button = tk.Menubutton(menubar, text=text, font=("MS Sans Serif", 8), bg="#c0c0c0", fg="black",
-                                           activebackground="#000080", activeforeground="white", relief="flat", bd=0,
-                                           padx=6, pady=2, underline=0, takefocus=0, highlightthickness=0)
+                    button = tk.Menubutton(menubar, text=text, font=UI, bg=FACE, fg="black", activebackground=NAVY,
+                                           activeforeground="white", relief="flat", bd=0, padx=6, pady=2, underline=0,
+                                           takefocus=0, highlightthickness=0)
                     button.pack(side="left")
-                    menu = tk.Menu(button, tearoff=0, font=("MS Sans Serif", 8), bg="#c0c0c0", fg="black",
-                                   activebackground="#000080", activeforeground="white")
+                    menu = tk.Menu(button, tearoff=0, font=UI, bg=FACE, fg="black", activebackground=NAVY,
+                                   activeforeground="white")
                     button.config(menu=menu)
                     return menu
 
-                # Toolbar: the address of the page, and Find
-                toolbar_frame = tk.Frame(ie_window, bg="#c0c0c0", relief="raised", bd=2)
+                # Toolbar: Back, Forward, Refresh, Home, Open
+                buttons_frame = tk.Frame(ie_window, bg=FACE, relief="raised", bd=2)
+                buttons_frame.pack(fill="x")
+
+                def tool_button(text, command):
+                    button = tk.Button(buttons_frame, text=text, command=command, font=UI, bg=FACE,
+                                       activebackground=FACE, relief="raised", bd=2, width=8, takefocus=0,
+                                       highlightthickness=0)
+                    button.pack(side="left", padx=(4, 0), pady=3)
+                    return button
+
+                # Address and Find
+                toolbar_frame = tk.Frame(ie_window, bg=FACE, relief="raised", bd=2)
                 toolbar_frame.pack(fill="x")
-                tk.Label(toolbar_frame, text="Address:", bg="#c0c0c0",
-                         font=("MS Sans Serif", 8)).pack(side="left", padx=(6, 4), pady=4)
-                address_var = tk.StringVar(value="bitpack://welcome")
-                tk.Entry(toolbar_frame, textvariable=address_var, font=("MS Sans Serif", 9), relief="sunken", bd=2,
-                         state="readonly", readonlybackground="white", width=30).pack(side="left", padx=(0, 12))
-                tk.Label(toolbar_frame, text="Find:", bg="#c0c0c0",
-                         font=("MS Sans Serif", 8)).pack(side="left", padx=(0, 4))
+                tk.Label(toolbar_frame, text="Address:", bg=FACE, font=UI).pack(side="left", padx=(6, 4), pady=4)
+                address_var = tk.StringVar(value=HOME)
+                address_entry = tk.Entry(toolbar_frame, textvariable=address_var, font=("MS Sans Serif", 9),
+                                         relief="sunken", bd=2, bg="white")
+                address_entry.pack(side="left", fill="x", expand=True, padx=(0, 4))
+                go_button = tk.Button(toolbar_frame, text="Go", bg=FACE, relief="raised", bd=2, font=UI, width=4)
+                go_button.pack(side="left", padx=(0, 12))
+                tk.Label(toolbar_frame, text="Find:", bg=FACE, font=UI).pack(side="left", padx=(0, 4))
                 find_var = tk.StringVar()
-                find_entry = tk.Entry(toolbar_frame, textvariable=find_var, font=("MS Sans Serif", 9),
-                                      relief="sunken", bd=2, width=24)
+                find_entry = tk.Entry(toolbar_frame, textvariable=find_var, font=("MS Sans Serif", 9), relief="sunken",
+                                      bd=2, width=20)
                 find_entry.pack(side="left")
-                find_button = tk.Button(toolbar_frame, text="Find Next", bg="#c0c0c0", relief="raised", bd=2,
-                                        font=("MS Sans Serif", 8))
+                find_button = tk.Button(toolbar_frame, text="Find Next", bg=FACE, relief="raised", bd=2, font=UI)
                 find_button.pack(side="left", padx=4)
 
                 # Status bar
-                status_frame = tk.Frame(ie_window, bg="#c0c0c0", relief="sunken", bd=1, height=25)
+                status_frame = tk.Frame(ie_window, bg=FACE, relief="sunken", bd=1, height=25)
                 status_frame.pack(fill="x", side="bottom")
                 status_frame.pack_propagate(False)
-
-                status_label = tk.Label(status_frame, text="Done", bg="#c0c0c0",
-                                       font=("MS Sans Serif", 8))
-                status_label.pack(side="left", padx=5)
+                status_label = tk.Label(status_frame, text="Done", bg=FACE, font=UI, anchor="w")
+                status_label.pack(side="left", padx=5, fill="x", expand=True)
 
                 # Content area
                 content_frame = tk.Frame(ie_window, bg="white", relief="sunken", bd=2)
                 content_frame.pack(fill="both", expand=True, padx=5, pady=5)
-
-                # Scrollbar
                 scrollbar = tk.Scrollbar(content_frame)
                 scrollbar.pack(side="right", fill="y")
-
-                # Text widget pentru conținut
                 content_text = tk.Text(content_frame, wrap="word", yscrollcommand=scrollbar.set,
-                                      font=("MS Sans Serif", 8, "bold"), bg="white", fg="black",
-                                      selectbackground="#000080", selectforeground="white")
+                                       font=("MS Sans Serif", 8, "bold"), bg="white", fg="black", bd=0, padx=8,
+                                       pady=6, selectbackground=NAVY, selectforeground="white", cursor="arrow")
                 content_text.pack(side="left", fill="both", expand=True)
                 scrollbar.config(command=content_text.yview)
-                content_text.tag_config("found", background="#ffff00")
-                content_text.tag_config("found_now", background="#000080", foreground="white")
-                content_text.tag_raise("sel")
 
-                # Display welcome page
+                page = {"location": HOME, "base": None, "source": None, "images": [], "fonts": {}, "links": 0}
+                history = {"items": [], "at": -1}
+                visited = set()
+
                 welcome_html = r"""
                                                                     Welcome to Bitpack web page!
 
@@ -71235,7 +72672,7 @@ if w95var == 1998 or w95var1 == 1997:
 
     TECHNICAL POINTS IN SHORT
 
-    - One precompiled x64 file, built with Python
+    - One precompiled x64 Windows file, built with Python; the libraries are inside: psutil (system data), Pillow (pictures), PyMuPDF and reportlab (PDF), python-docx, openpyxl and python-pptx (Office files), OpenCV (video)
     - One SQLite database (Config/dbo_bitpack.db): each tool keeps its own tables there; backup by copying the Config folder
     - Runs as a standard user: no administrator rights, no installation, no services or drivers
     - Starts no Windows program and does not read the registry: system information comes from Python and psutil, the terminal commands are answered by Bitpack
@@ -71273,6 +72710,9 @@ if w95var == 1998 or w95var1 == 1997:
 
     - Junk File Manager (junk/manager)
       Finds temporary and leftover files and cleans them up
+
+    - Device Manager (device/manager)
+      The devices of the PC, grouped by type
 
     - Terminal (terminal/terminal)
       A command line with all the Bitpack commands (the cmd and the PowerShell ones): HELP lists them, help <command> explains one
@@ -71631,6 +73071,7 @@ if w95var == 1998 or w95var1 == 1997:
     - dataplotter/dataplotter - Simple data plotter
     - dbobitpackdash/dbobitpackdash - dbo_bitpack.db database viewer dashboard
     - decisiontree/decisiontree - Decision tree designer
+    - device/manager - Device manager
     - diagram/beta - Diagram creation and editing (beta version)
     - disktool/utility - Disk utility visualizer
     - docmrg/docmrg - Documente merge tool
@@ -72091,8 +73532,819 @@ if w95var == 1998 or w95var1 == 1997:
     Thank you for choosing Bitpack - the all-in-one productivity and IT management suite!
                 """
 
-                content_text.insert("1.0", welcome_html)
-                content_text.config(state="disabled")
+                # ----- the HTML renderer (html.parser of Python + the Text widget of Tk) ---------------------------
+                FONT_SIZES = {1: 8, 2: 10, 3: 12, 4: 14, 5: 18, 6: 24, 7: 32}
+                HEADINGS = {"h1": 24, "h2": 18, "h3": 14, "h4": 12, "h5": 10, "h6": 8}
+                BLOCK_2 = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "ul", "ol", "dl", "hr",
+                           "table", "form", "address", "fieldset", "center", "figure"}
+                BLOCK_1 = {"div", "li", "dt", "dd", "tr", "br", "section", "article", "header", "footer", "nav",
+                           "main", "aside", "figcaption", "caption", "legend"}
+                SKIP = {"script", "style", "head", "noscript", "template", "iframe", "object", "svg"}
+                EMPTY = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "wbr", "source", "embed"}
+                NAMED_COLOURS = {"aqua": "#00ffff", "black": "#000000", "blue": "#0000ff", "fuchsia": "#ff00ff",
+                                 "gray": "#808080", "grey": "#808080", "green": "#008000", "lime": "#00ff00",
+                                 "maroon": "#800000", "navy": "#000080", "olive": "#808000", "purple": "#800080",
+                                 "red": "#ff0000", "silver": "#c0c0c0", "teal": "#008080", "white": "#ffffff",
+                                 "yellow": "#ffff00", "orange": "#ffa500"}
+
+                def colour_of(value):
+                    """An HTML colour as Tk understands it (#rgb, #rrggbb, rgb(...), a name), or None."""
+                    if not value:
+                        return None
+                    value = value.strip().lower()
+                    if value in NAMED_COLOURS:
+                        return NAMED_COLOURS[value]
+                    match = re.match(r"rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)", value)
+                    if match:
+                        return "#%02x%02x%02x" % tuple(min(255, int(v)) for v in match.groups())
+                    if re.fullmatch(r"#?[0-9a-f]{6}", value):
+                        return "#" + value.lstrip("#")
+                    if re.fullmatch(r"#?[0-9a-f]{3}", value):
+                        return "#" + "".join(c * 2 for c in value.lstrip("#"))
+                    try:
+                        content_text.winfo_rgb(value)
+                        return value
+                    except tk.TclError:
+                        return None
+
+                def css_of(style):
+                    """The simple parts of an inline style="...": colour, background, bold, italic, size, alignment."""
+                    out = {}
+                    for part in (style or "").split(";"):
+                        if ":" not in part:
+                            continue
+                        key, value = (p.strip().lower() for p in part.split(":", 1))
+                        if key == "color":
+                            out["fg"] = colour_of(value)
+                        elif key in ("background", "background-color"):
+                            out["bg"] = colour_of(value.split()[0] if value else "")
+                        elif key == "font-weight":
+                            out["bold"] = value in ("bold", "bolder") or (value.isdigit() and int(value) >= 600)
+                        elif key == "font-style":
+                            out["italic"] = value in ("italic", "oblique")
+                        elif key == "text-decoration":
+                            out["underline"] = "underline" in value
+                            out["overstrike"] = "line-through" in value
+                        elif key == "text-align" and value in ("left", "center", "right"):
+                            out["align"] = value
+                        elif key == "font-size":
+                            match = re.match(r"([\d.]+)\s*(px|pt|em|%)?", value)
+                            if match:
+                                number, unit = float(match.group(1)), match.group(2) or "px"
+                                size = {"px": number * 0.75, "pt": number, "em": number * 12,
+                                        "%": number * 0.12}[unit]
+                                out["size"] = max(6, min(48, int(round(size))))
+                        elif key == "font-family":
+                            family = value.split(",")[0].strip().strip("'\"")
+                            if family in ("monospace", "courier", "courier new", "consolas"):
+                                out["family"] = MONO
+                            elif family in ("sans-serif", "arial", "helvetica", "verdana", "tahoma", "segoe ui"):
+                                out["family"] = SANS
+                            elif family in ("serif", "times", "times new roman", "georgia"):
+                                out["family"] = SERIF
+                    return {k: v for k, v in out.items() if v is not None}
+
+                class PageRenderer(html.parser.HTMLParser):
+                    def __init__(self, base_dir):
+                        super().__init__(convert_charrefs=True)
+                        self.base_dir = base_dir
+                        self.styles = [{"family": SERIF, "size": 12, "bold": False, "italic": False,
+                                        "underline": False, "overstrike": False, "fg": None, "bg": None,
+                                        "offset": 0, "link": None}]
+                        self.open_tags = []                  # (tag, pushed a style?)
+                        self.blocks = []                     # (tag, align, indent)
+                        self.lists = []                      # ["ul"/"ol", counter]
+                        self.skip = 0
+                        self.pre = 0
+                        self.title = ""
+                        self.in_title = False
+                        self.space = True                    # the last thing written was a space / a new line
+                        self.newlines = 2                    # new lines at the end (the top counts as a new paragraph)
+                        self.table = None                    # the table being read (shown at its end)
+                        self.tables = []
+                        self.select = None
+                        self.textarea = None
+
+                    # -- styles
+                    def push(self, **changes):
+                        style = dict(self.styles[-1])
+                        style.update({k: v for k, v in changes.items() if v is not None})
+                        self.styles.append(style)
+
+                    def tags(self):
+                        style = self.styles[-1]
+                        font = (style["family"], int(style["size"]), style["bold"], style["italic"],
+                                style["underline"], style["overstrike"])
+                        name = page["fonts"].get(font)
+                        if name is None:
+                            name = "font%d" % len(page["fonts"])
+                            spec = [style["family"], -abs(int(round(style["size"] * 4 / 3)))]
+                            spec.append(" ".join(w for w, on in (("bold", style["bold"]), ("italic", style["italic"]),
+                                                                 ("underline", style["underline"]),
+                                                                 ("overstrike", style["overstrike"])) if on) or "normal")
+                            content_text.tag_config(name, font=tuple(spec))
+                            page["fonts"][font] = name
+                        tags = [name]
+                        if style["fg"]:
+                            tag = "fg" + style["fg"]
+                            content_text.tag_config(tag, foreground=style["fg"])
+                            tags.append(tag)
+                        if style["bg"]:
+                            tag = "bg" + style["bg"]
+                            content_text.tag_config(tag, background=style["bg"])
+                            tags.append(tag)
+                        if style["offset"]:
+                            tag = "offset%d" % style["offset"]
+                            content_text.tag_config(tag, offset=style["offset"])
+                            tags.append(tag)
+                        indent = sum(b[2] for b in self.blocks)
+                        if indent:
+                            tag = "indent%d" % indent
+                            content_text.tag_config(tag, lmargin1=indent, lmargin2=indent)
+                            tags.append(tag)
+                        align = next((b[1] for b in reversed(self.blocks) if b[1]), None)
+                        if align in ("center", "right"):
+                            content_text.tag_config("align_" + align, justify=align)
+                            tags.append("align_" + align)
+                        if style["link"]:
+                            tags += ["link", style["link"]]
+                        return tuple(tags)
+
+                    # -- writing
+                    def write(self, text):
+                        if self.table is not None:
+                            cell = self.table["cell"]
+                            if cell is not None:
+                                cell["text"].append(text)
+                            return
+                        if not self.pre:
+                            text = re.sub(r"\s+", " ", text)
+                            if self.space:
+                                text = text.lstrip(" ")
+                            if not text:
+                                return
+                        elif getattr(self, "pre_start", False):
+                            self.pre_start = False
+                            if text.startswith("\r\n"):
+                                text = text[2:]
+                            elif text.startswith("\n"):
+                                text = text[1:]
+                            if not text:
+                                return
+                        content_text.insert("end", text, self.tags())
+                        self.space = text.endswith((" ", "\n"))
+                        stripped = text.rstrip("\n")
+                        trailing = len(text) - len(stripped)
+                        self.newlines = trailing if stripped else self.newlines + trailing
+
+                    def new_lines(self, count):
+                        if self.table is not None:
+                            cell = self.table["cell"]
+                            if cell is not None and cell["text"] and not cell["text"][-1].endswith("\n"):
+                                cell["text"].append("\n")
+                            return
+                        while self.newlines < count:
+                            content_text.insert("end", "\n", self.tags())
+                            self.newlines += 1
+                        self.space = True
+
+                    def place(self, widget_or_image, image=False):
+                        if self.table is not None:
+                            return False
+                        if image:
+                            content_text.image_create("end", image=widget_or_image, padx=2, pady=2)
+                        else:
+                            content_text.window_create("end", window=widget_or_image, padx=2, pady=2)
+                        self.space = False
+                        self.newlines = 0
+                        return True
+
+                    # -- tags
+                    def handle_starttag(self, tag, attrs):
+                        attrs = {k.lower(): (v if v is not None else "") for k, v in attrs}
+                        if tag == "title":
+                            self.in_title = True
+                            return
+                        if tag in SKIP:
+                            if tag != "head":
+                                self.skip += 1
+                            return
+                        if self.skip:
+                            return
+                        if tag == "body":
+                            bg, fg = colour_of(attrs.get("bgcolor")), colour_of(attrs.get("text"))
+                            css = css_of(attrs.get("style"))
+                            content_text.config(bg=css.get("bg") or bg or "white", fg=css.get("fg") or fg or "black")
+                            return
+                        if tag == "br":                         # (each <br> is one more line)
+                            if self.table is None:
+                                content_text.insert("end", "\n", self.tags())
+                                self.newlines += 1
+                                self.space = True
+                            else:
+                                self.new_lines(1)
+                            return
+                        nested = tag in ("ul", "ol") and bool(self.lists)     # (a list inside a list: no blank line)
+                        if tag in BLOCK_2 and not nested:
+                            self.new_lines(2)
+                        elif tag in BLOCK_1 or nested:
+                            self.new_lines(1)
+                        anchor = attrs.get("id") or (attrs.get("name") if tag == "a" else "")
+                        if anchor and self.table is None:          # (a place a link #name goes to)
+                            content_text.mark_set("anchor:" + anchor, "end-1c")
+                            content_text.mark_gravity("anchor:" + anchor, "left")
+                        if self._tables():
+                            return
+                        if tag == "img":
+                            self.image(attrs)
+                            return
+                        if tag in ("input", "button", "select", "textarea", "option"):
+                            self.form_part(tag, attrs)
+                            return
+                        if tag == "hr":
+                            if self.table is None:
+                                width = max(100, content_text.winfo_width() - 40)
+                                rule = tk.Frame(content_text, height=2, bd=1, relief="sunken", width=width,
+                                                bg=content_text.cget("bg"))
+                                self.place(rule)
+                                self.new_lines(2)
+                            return
+                        if tag in EMPTY:
+                            return
+                        css = css_of(attrs.get("style"))
+                        align = css.get("align") or (attrs.get("align") or "").lower() or None
+                        changes = {k: css.get(k) for k in ("fg", "bg", "bold", "italic", "underline", "overstrike",
+                                                          "size", "family")}
+                        if tag in HEADINGS:
+                            changes.update(size=css.get("size", HEADINGS[tag]), bold=True, family=css.get("family", SERIF))
+                        elif tag in ("b", "strong"):
+                            changes["bold"] = True
+                        elif tag in ("i", "em", "cite", "var", "dfn"):
+                            changes["italic"] = True
+                        elif tag in ("u", "ins"):
+                            changes["underline"] = True
+                        elif tag in ("s", "strike", "del"):
+                            changes["overstrike"] = True
+                        elif tag in ("code", "tt", "kbd", "samp", "pre"):
+                            changes["family"] = MONO
+                            changes["size"] = css.get("size", 10)
+                        elif tag == "big":
+                            changes["size"] = self.styles[-1]["size"] + 2
+                        elif tag == "small":
+                            changes["size"] = max(6, self.styles[-1]["size"] - 2)
+                        elif tag == "sup":
+                            changes.update(size=max(6, self.styles[-1]["size"] - 3), offset=4)
+                        elif tag == "sub":
+                            changes.update(size=max(6, self.styles[-1]["size"] - 3), offset=-3)
+                        elif tag == "font":
+                            changes["fg"] = css.get("fg") or colour_of(attrs.get("color"))
+                            size = attrs.get("size", "").strip()
+                            if size:
+                                try:
+                                    level = int(size) if size[0] not in "+-" else 3 + int(size)
+                                    changes["size"] = FONT_SIZES.get(max(1, min(7, level)), 12)
+                                except ValueError:
+                                    pass
+                            face = (attrs.get("face") or "").split(",")[0].strip().lower()
+                            if face:
+                                changes["family"] = MONO if "courier" in face else (SANS if face in (
+                                    "arial", "helvetica", "verdana", "tahoma") else SERIF)
+                        elif tag == "a" and attrs.get("href"):
+                            page["links"] += 1
+                            link_tag = "href%d" % page["links"]
+                            href = attrs["href"]
+                            content_text.tag_bind(link_tag, "<Button-1>", lambda e, h=href: follow(h))
+                            content_text.tag_bind(link_tag, "<Enter>", lambda e, h=href: (
+                                content_text.config(cursor="hand2"), status_label.config(text=h)))
+                            content_text.tag_bind(link_tag, "<Leave>", lambda e: (
+                                content_text.config(cursor="arrow"), status_label.config(text="Done")))
+                            target = resolve(href)
+                            colour = VISITED if target and target in visited else LINK
+                            changes.update(link=link_tag, underline=True, fg=css.get("fg") or colour)
+                        elif tag == "mark":
+                            changes["bg"] = css.get("bg") or "#ffff00"
+                        elif tag == "th":
+                            changes["bold"] = True
+                        if tag == "center":
+                            align = "center"
+                        indent = 0
+                        if tag in ("ul", "ol"):
+                            self.lists.append([tag, int(attrs.get("start", "1") or 1) - 1 if tag == "ol" else 0])
+                            indent = 28
+                        elif tag in ("blockquote", "dd"):
+                            indent = 32
+                        if tag == "pre":
+                            self.pre += 1
+                            self.pre_start = True                 # (the new line right after <pre> is not shown)
+                        self.blocks.append((tag, align, indent))
+                        self.push(**changes)
+                        self.open_tags.append(tag)
+                        if tag == "li":
+                            self.bullet()
+
+                    def handle_endtag(self, tag):
+                        if tag == "title":
+                            self.in_title = False
+                            return
+                        if tag in SKIP:
+                            if tag != "head":
+                                self.skip = max(0, self.skip - 1)
+                            return
+                        if self.skip:
+                            return
+                        if self._tables(end=tag):
+                            return
+                        if tag in ("select", "textarea"):
+                            self.form_part("/" + tag, {})
+                            return
+                        if tag not in self.open_tags:
+                            return
+                        while self.open_tags:                 # (closes the tags left open inside it, too)
+                            open_tag = self.open_tags.pop()
+                            self.styles.pop()
+                            self.blocks.pop()
+                            if open_tag in ("ul", "ol") and self.lists:
+                                self.lists.pop()
+                            if open_tag == "pre":
+                                self.pre = max(0, self.pre - 1)
+                            if open_tag == tag:
+                                break
+                        if tag in BLOCK_2 and not (tag in ("ul", "ol") and self.lists):
+                            self.new_lines(2)
+                        elif tag in BLOCK_1 or tag in ("ul", "ol"):
+                            self.new_lines(1)
+
+                    def handle_startendtag(self, tag, attrs):
+                        self.handle_starttag(tag, attrs)
+                        if tag not in EMPTY:
+                            self.handle_endtag(tag)
+
+                    def handle_data(self, data):
+                        if self.in_title:
+                            self.title += data
+                            return
+                        if self.skip:
+                            return
+                        if self.select is not None:
+                            if self.select["options"] is not None and data.strip():
+                                self.select["options"].append(data.strip())
+                            return
+                        if self.textarea is not None:
+                            self.textarea.insert("end", data)
+                            return
+                        self.write(data)
+
+                    # -- lists
+                    def bullet(self):
+                        if not self.lists:
+                            self.write("\u2022 ")
+                            return
+                        kind = self.lists[-1]
+                        if kind[0] == "ol":
+                            kind[1] += 1
+                            mark = "%d. " % kind[1]
+                        else:
+                            mark = ("\u2022 ", "\u25e6 ", "\u25aa ")[min(len(self.lists) - 1, 2)]
+                        keep, self.space = self.space, False
+                        self.write(mark)
+                        self.space = True if keep else self.space
+
+                    # -- pictures
+                    def image(self, attrs):
+                        alt = attrs.get("alt", "")
+                        path = resolve(attrs.get("src", ""))
+                        picture = load_picture(path, attrs.get("width"), attrs.get("height")) if path else None
+                        if picture is None:
+                            if alt:
+                                self.push(italic=True, fg="#808080")
+                                self.write("[%s]" % alt)
+                                self.styles.pop()
+                            return
+                        page["images"].append(picture)
+                        if not self.place(picture, image=True) and alt:
+                            self.write("[%s]" % alt)
+
+                    # -- forms (they are shown; local pages do not send them)
+                    def form_part(self, tag, attrs):
+                        if tag == "/select" and self.select is not None:
+                            options = self.select["options"] or [""]
+                            variable = tk.StringVar(master=content_text, value=options[0])
+                            menu = tk.OptionMenu(content_text, variable, *options)
+                            menu.config(font=UI, bg=FACE, activebackground=FACE, highlightthickness=0, bd=2,
+                                        relief="raised")
+                            page["images"].append(variable)
+                            self.select = None
+                            self.place(menu)
+                            return
+                        if tag == "/textarea":
+                            self.textarea = None
+                            return
+                        if self.table is not None:
+                            return
+                        if tag == "option":
+                            return
+                        if tag == "select":
+                            self.select = {"options": []}
+                            return
+                        if tag == "textarea":
+                            box = tk.Text(content_text, width=int(attrs.get("cols", "40") or 40),
+                                          height=int(attrs.get("rows", "4") or 4), font=(MONO, 9), relief="sunken",
+                                          bd=2, wrap="word")
+                            self.textarea = box
+                            self.place(box)
+                            return
+                        kind = (attrs.get("type") or ("submit" if tag == "button" else "text")).lower()
+                        if kind == "hidden":
+                            return
+                        if kind in ("submit", "button", "reset") or tag == "button":
+                            label = attrs.get("value") or {"submit": "Submit", "reset": "Reset"}.get(kind, "Button")
+                            widget = tk.Button(content_text, text=label, font=UI, bg=FACE, activebackground=FACE,
+                                               relief="raised", bd=2, command=lambda: status_label.config(
+                                                   text="This page is a local file: its form is not sent anywhere."))
+                        elif kind in ("checkbox", "radio"):
+                            variable = tk.IntVar(master=content_text, value=1 if "checked" in attrs else 0)
+                            page["images"].append(variable)
+                            widget = tk.Checkbutton(content_text, variable=variable, bg=content_text.cget("bg"),
+                                                    activebackground=content_text.cget("bg"), bd=0,
+                                                    highlightthickness=0)
+                        else:
+                            widget = tk.Entry(content_text, width=int(attrs.get("size", "20") or 20), font=UI,
+                                              relief="sunken", bd=2, show="*" if kind == "password" else "")
+                            widget.insert(0, attrs.get("value", ""))
+                        self.place(widget)
+
+                    # -- tables: read whole, then shown as a grid
+                    def _tables(self, end=None):
+                        tag = end
+                        if end is None:
+                            tag = self.lasttag
+                        if end is None and tag == "table":
+                            table = {"rows": [], "cell": None, "border": self.getpos(), "attrs": None}
+                            self.tables.append(self.table)
+                            self.table = table
+                            table["attrs"] = dict(self._last_attrs)
+                            return True
+                        if self.table is None:
+                            return False
+                        table = self.table
+                        if end is None and tag == "tr":
+                            table["rows"].append([])
+                            return True
+                        if end is None and tag in ("td", "th"):
+                            if not table["rows"]:
+                                table["rows"].append([])
+                            attrs = self._last_attrs
+                            css = css_of(attrs.get("style"))
+                            table["cell"] = {"text": [], "bold": tag == "th", "colspan": attrs.get("colspan"),
+                                             "bg": css.get("bg") or colour_of(attrs.get("bgcolor")),
+                                             "align": css.get("align") or (attrs.get("align") or "").lower()}
+                            table["rows"][-1].append(table["cell"])
+                            return True
+                        if end in ("td", "th"):
+                            table["cell"] = None
+                            return True
+                        if end == "tr":
+                            table["cell"] = None
+                            return True
+                        if end == "table":
+                            self.table = self.tables.pop() if self.tables else None
+                            if self.table is None:
+                                self.show_table(table)
+                            else:                             # (a table inside a cell: its text goes in the cell)
+                                cell = self.table["cell"]
+                                if cell is not None:
+                                    for row in table["rows"]:
+                                        cell["text"].append(" | ".join(
+                                            " ".join("".join(c["text"]).split()) for c in row) + "\n")
+                            return True
+                        return False
+
+                    def show_table(self, table):
+                        rows = [r for r in table["rows"] if r]
+                        if not rows:
+                            return
+                        attrs = table["attrs"] or {}
+                        border = attrs.get("border", "0") or "1"
+                        try:
+                            border = int(border)
+                        except ValueError:
+                            border = 1
+                        try:
+                            pad = int(attrs.get("cellpadding", "3") or 3)
+                        except ValueError:
+                            pad = 3
+                        table_bg = colour_of(attrs.get("bgcolor")) or css_of(attrs.get("style")).get("bg") or \
+                            content_text.cget("bg")
+                        grid = tk.Frame(content_text, bg="#808080" if border else table_bg,
+                                        bd=1 if border else 0, relief="ridge" if border else "flat")
+                        columns = max(sum(int(c["colspan"] or 1) if str(c["colspan"] or "1").isdigit() else 1
+                                          for c in r) for r in rows)
+                        wrap = max(80, (content_text.winfo_width() - 60) // max(1, columns))
+                        for y, row in enumerate(rows):
+                            x = 0
+                            for cell in row:
+                                text = "".join(cell["text"])
+                                text = "\n".join(" ".join(line.split()) for line in text.split("\n")).strip()
+                                span = int(cell["colspan"]) if str(cell["colspan"] or "").isdigit() else 1
+                                anchor = {"center": "n", "right": "ne"}.get(cell["align"], "nw")
+                                if cell["bold"] and not cell["align"]:
+                                    anchor = "n"
+                                label = tk.Label(grid, text=text, font=(SERIF, -16, "bold" if cell["bold"] else "normal"),
+                                                 bg=cell["bg"] or table_bg, fg=content_text.cget("fg"),
+                                                 justify={"n": "center", "ne": "right"}.get(anchor, "left"),
+                                                 anchor=anchor, wraplength=wrap * span, padx=pad, pady=pad)
+                                label.grid(row=y, column=x, columnspan=span, sticky="nsew",
+                                           padx=(0, 1) if border else 0, pady=(0, 1) if border else 0)
+                                x += span
+                        self.new_lines(1)
+                        self.place(grid)
+                        self.new_lines(2)
+
+                # the attributes of the last start tag, for the table parts read in _tables
+                original_start = PageRenderer.handle_starttag
+
+                def handle_starttag(renderer, tag, attrs):
+                    renderer._last_attrs = {k.lower(): (v if v is not None else "") for k, v in attrs}
+                    renderer.lasttag = tag
+                    original_start(renderer, tag, attrs)
+                PageRenderer.handle_starttag = handle_starttag
+
+                # ----- pages, links, pictures ---------------------------------------------------------------------
+                def path_of(location):
+                    """A file path from an address: C:\\...\\page.html, file:///C:/.../page.html, relative ones too."""
+                    location = location.strip().strip('"')
+                    if location.lower().startswith("file:"):
+                        parts = urllib.parse.urlsplit(location)
+                        return urllib.request.url2pathname(parts.path if not parts.netloc else
+                                                           "//" + parts.netloc + parts.path)
+                    return os.path.expanduser(location)
+
+                def resolve(href):
+                    """The local file a link or a picture points to (None: an internet address, or nothing)."""
+                    if not href:
+                        return None
+                    href = href.strip()
+                    scheme = urllib.parse.urlsplit(href).scheme.lower()
+                    if scheme in ("http", "https", "ftp", "mailto", "javascript", "data", "tel") or href.startswith("//"):
+                        return None
+                    if scheme == "file":
+                        return os.path.normpath(path_of(href.split("#")[0]))
+                    if len(scheme) == 1:                       # C:\... read as a scheme
+                        return os.path.normpath(href.split("#")[0])
+                    href = urllib.parse.unquote(href.split("#")[0].split("?")[0])
+                    if not href:
+                        return page["location"] if page["base"] else None
+                    base = page["base"] or os.getcwd()
+                    return os.path.normpath(os.path.join(base, href))
+
+                def load_picture(path, width=None, height=None):
+                    """A picture for the page: GIF and PNG with Tk, the others (and resizing) with Pillow."""
+                    if not path or not os.path.isfile(path):
+                        return None
+
+                    def number(value):
+                        try:
+                            return int(str(value).strip().rstrip("px"))
+                        except (TypeError, ValueError):
+                            return None
+                    width, height = number(width), number(height)
+                    if PilImage is not None:
+                        try:
+                            with PilImage.open(path) as picture:
+                                picture = picture.convert("RGBA") if picture.mode not in ("RGB", "RGBA") else picture.copy()
+                            if width or height:
+                                w0, h0 = picture.size
+                                width = width or max(1, w0 * height // max(1, h0))
+                                height = height or max(1, h0 * width // max(1, w0))
+                                picture = picture.resize((width, height))
+                            limit = max(200, content_text.winfo_width() - 40)
+                            if picture.size[0] > limit:
+                                picture = picture.resize((limit, max(1, picture.size[1] * limit // picture.size[0])))
+                            return PilImageTk.PhotoImage(picture, master=content_text)
+                        except Exception:
+                            pass
+                    try:
+                        picture = tk.PhotoImage(master=content_text, file=path)
+                    except tk.TclError:
+                        return None
+                    if width and picture.width() > width * 2:
+                        picture = picture.subsample(max(1, picture.width() // width))
+                    return picture
+
+                def read_html(path):
+                    """The text of an HTML file: its own charset (BOM, <meta charset>), else UTF-8, else Windows-1252."""
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                    if data.startswith(b"\xef\xbb\xbf"):
+                        return data[3:].decode("utf-8", "replace")
+                    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+                        return data.decode("utf-16", "replace")
+                    match = re.search(rb"""<meta[^>]+charset\s*=\s*["']?([\w-]+)""", data[:4096], re.I)
+                    for encoding in ([match.group(1).decode("ascii", "ignore")] if match else []) + ["utf-8", "cp1252"]:
+                        try:
+                            return data.decode(encoding)
+                        except (LookupError, UnicodeDecodeError):
+                            continue
+                    return data.decode("utf-8", "replace")
+
+                def folder_page(folder):
+                    """A folder: the list of its folders and HTML pages, as a page."""
+                    try:
+                        names = sorted(os.listdir(folder), key=str.lower)
+                    except OSError as exc:
+                        return "<html><body><h2>The folder cannot be read</h2><p>%s</p></body></html>" % html.escape(str(exc))
+                    rows = []
+                    parent = os.path.dirname(folder.rstrip("\\/"))
+                    if parent and parent != folder:
+                        rows.append('<li><a href="%s">[..] Up one level</a></li>' %
+                                    html.escape("file:" + urllib.request.pathname2url(parent)))
+                    for name in names:
+                        full = os.path.join(folder, name)
+                        if os.path.isdir(full):
+                            rows.append('<li><a href="%s">[%s]</a></li>' % (html.escape(urllib.parse.quote(name)),
+                                                                            html.escape(name)))
+                    for name in names:
+                        if name.lower().endswith((".html", ".htm")) and os.path.isfile(os.path.join(folder, name)):
+                            rows.append('<li><a href="%s">%s</a></li>' % (html.escape(urllib.parse.quote(name)),
+                                                                          html.escape(name)))
+                    return ("<html><head><title>%s</title></head><body><h2>Index of %s</h2><ul>%s</ul>%s</body></html>"
+                            % (html.escape(folder), html.escape(folder), "".join(rows),
+                               "" if len(rows) > (1 if parent else 0) else "<p><i>No HTML pages here.</i></p>"))
+
+                def clear_page():
+                    content_text.config(state="normal")
+                    for child in content_text.winfo_children():
+                        child.destroy()
+                    content_text.delete("1.0", "end")
+                    for name in content_text.tag_names():
+                        if name not in ("sel", "found", "found_now"):
+                            content_text.tag_delete(name)
+                    for mark in content_text.mark_names():
+                        if mark.startswith("anchor:"):
+                            content_text.mark_unset(mark)
+                    content_text.config(bg="white", fg="black", font=(SERIF, -16))
+                    page.update(images=[], fonts={}, links=0, source=None)
+                    content_text._ie_last = "1.0"
+
+                def set_title(title):
+                    title_label.config(text=(title + " - Internet Explorer") if title else "Internet Explorer")
+
+                def show_home():
+                    clear_page()
+                    content_text.config(font=("MS Sans Serif", 8, "bold"))
+                    content_text.insert("1.0", welcome_html)
+                    content_text.config(state="disabled")
+                    page.update(location=HOME, base=None)
+                    set_title("Welcome to Bitpack")
+                    address_var.set(HOME)
+                    status_label.config(text="Done")
+
+                def show_html(source, path, fragment=""):
+                    clear_page()
+                    page.update(location=path, base=os.path.dirname(path) if os.path.isfile(path) else path)
+                    renderer = PageRenderer(page["base"])
+                    try:
+                        renderer.feed(source)
+                        renderer.close()
+                    except Exception as exc:                 # (a page it cannot read to the end: what it read stays)
+                        content_text.insert("end", "\n\n[The rest of the page could not be shown: %s]" % exc)
+                    page["source"] = source
+                    content_text.config(state="disabled")
+                    set_title(" ".join(renderer.title.split()) or os.path.basename(path.rstrip("\\/")) or path)
+                    address_var.set(path)
+                    content_text.yview_moveto(0)
+                    if fragment and "anchor:" + fragment in content_text.mark_names():
+                        content_text.update_idletasks()             # (the page laid out first: pictures, tables)
+                        content_text.yview("anchor:" + fragment)
+                    status_label.config(text="Done")
+
+                def show_error(location, reason):
+                    show_html("<html><head><title>Cannot find the page</title></head><body>"
+                              "<h2>Internet Explorer cannot open this page</h2><p><b>%s</b></p><p>%s</p><hr>"
+                              "<p>This Internet Explorer opens HTML files from this computer (or a network share): "
+                              "File &gt; Open, or type their path in the Address box.</p></body></html>"
+                              % (html.escape(location), html.escape(reason)), location)
+                    page["base"] = None
+
+                def go(location, remember=True):
+                    """Opens an address: Home, an HTML file, a folder; #name goes to a place of the page."""
+                    location = (location or "").strip()
+                    if not location or location.lower() == HOME:
+                        show_home()
+                    else:
+                        fragment = ""
+                        if "#" in location and not os.path.exists(path_of(location)):
+                            location, fragment = location.rsplit("#", 1)
+                        if location.lower().startswith(("http:", "https:", "ftp:", "www.")):
+                            status_label.config(text="Only HTML files from this computer open here: %s" % location)
+                            address_var.set(page["location"])
+                            return
+                        path = os.path.normpath(path_of(location))
+                        status_label.config(text="Opening %s ..." % path)
+                        ie_window.update_idletasks()
+                        if os.path.isdir(path):
+                            show_html(folder_page(path), path)
+                        elif not os.path.isfile(path):
+                            show_error(path, "The file is not there.")
+                        else:
+                            try:
+                                source = read_html(path)
+                            except OSError as exc:
+                                show_error(path, str(exc))
+                            else:
+                                if path.lower().endswith((".html", ".htm", ".xhtml", ".shtml")) or "<" in source[:2000]:
+                                    show_html(source, path, fragment)
+                                else:                           # (a text file: as it is)
+                                    show_html("<pre>%s</pre>" % html.escape(source), path)
+                                visited.add(path)
+                    if remember:
+                        del history["items"][history["at"] + 1:]
+                        history["items"].append(page["location"])
+                        history["at"] = len(history["items"]) - 1
+                    update_buttons()
+
+                def follow(href):
+                    """A click on a link."""
+                    href = (href or "").strip()
+                    if href.startswith("#"):
+                        mark = "anchor:" + urllib.parse.unquote(href[1:])
+                        if mark in content_text.mark_names():
+                            content_text.yview(mark)
+                        return
+                    target = resolve(href)
+                    if target is None:
+                        status_label.config(text="Only HTML files from this computer open here: %s" % href)
+                        return
+                    fragment = href.split("#", 1)[1] if "#" in href else ""
+                    visited.add(target)
+                    if os.path.normpath(target) == os.path.normpath(page["location"] or "") and fragment:
+                        follow("#" + fragment)
+                        return
+                    go(target + ("#" + fragment if fragment else ""))
+
+                def back():
+                    if history["at"] > 0:
+                        history["at"] -= 1
+                        go(history["items"][history["at"]], remember=False)
+
+                def forward():
+                    if history["at"] < len(history["items"]) - 1:
+                        history["at"] += 1
+                        go(history["items"][history["at"]], remember=False)
+
+                def refresh():
+                    view = content_text.yview()[0]
+                    go(page["location"], remember=False)
+                    content_text.yview_moveto(view)
+
+                def update_buttons():
+                    back_button.config(state="normal" if history["at"] > 0 else "disabled")
+                    forward_button.config(state="normal" if history["at"] < len(history["items"]) - 1 else "disabled")
+
+                def open_file():
+                    start = page["base"] if page["base"] and os.path.isdir(page["base"]) else os.getcwd()
+                    path = filedialog.askopenfilename(parent=ie_window, title="Open", initialdir=start,
+                                                      filetypes=[("HTML files", "*.html *.htm"), ("All files", "*.*")])
+                    if path:
+                        go(path)
+
+                def view_source():
+                    if page["source"] is None:
+                        status_label.config(text="The source is shown for HTML files.")
+                        return
+                    source, location = page["source"], page["location"]
+                    show_html("<pre>%s</pre>" % html.escape(source), location)
+                    set_title("Source of " + os.path.basename(location))
+                    page["source"] = source
+
+                def save_page():
+                    if page["location"] == HOME:
+                        path = filedialog.asksaveasfilename(parent=ie_window, title="Save Page As",
+                                                            defaultextension=".txt",
+                                                            initialfile="Bitpack welcome page.txt",
+                                                            filetypes=[("Text files", "*.txt")])
+                        data = content_text.get("1.0", "end-1c")
+                    else:
+                        name = os.path.splitext(os.path.basename(page["location"]))[0] or "page"
+                        path = filedialog.asksaveasfilename(parent=ie_window, title="Save Page As",
+                                                            defaultextension=".html", initialfile=name + ".html",
+                                                            filetypes=[("HTML files", "*.html *.htm"),
+                                                                       ("Text files", "*.txt")])
+                        data = content_text.get("1.0", "end-1c") if path and path.lower().endswith(".txt") \
+                            else (page["source"] or "")
+                    if not path:
+                        return
+                    try:
+                        with open(path, "w", encoding="utf-8-sig" if path.lower().endswith(".txt") else "utf-8") as fh:
+                            fh.write(data)
+                    except OSError as exc:
+                        messagebox.showerror("Save Page As", "The page could not be saved:\n%s" % exc, parent=ie_window)
+                        return
+                    status_label.config(text="Saved: %s" % path)
+
+                # ----- Find, copy ----------------------------------------------------------------------------------
+                content_text.tag_config("found", background="#ffff00")
+                content_text.tag_config("found_now", background=NAVY, foreground="white")
 
                 def find_next(event=None):
                     """Finds the text of the Find box, after the place of the last match (from the top again at the
@@ -72111,6 +74363,9 @@ if w95var == 1998 or w95var1 == 1997:
                         end = "%s+%dc" % (start, len(word))
                         content_text.tag_add("found", start, end)
                         start = end
+                    content_text.tag_raise("found")
+                    content_text.tag_raise("found_now")
+                    content_text.tag_raise("sel")
                     from_here = getattr(content_text, "_ie_last", "1.0")
                     hit = content_text.search(word, from_here, stopindex="end", nocase=True) or \
                         content_text.search(word, "1.0", stopindex="end", nocase=True)
@@ -72136,23 +74391,15 @@ if w95var == 1998 or w95var1 == 1997:
                     content_text.event_generate("<<Copy>>")
                     return "break"
 
-                def save_page():
-                    path = filedialog.asksaveasfilename(parent=ie_window, title="Save Page As",
-                                                        defaultextension=".txt",
-                                                        initialfile="Bitpack welcome page.txt",
-                                                        filetypes=[("Text files", "*.txt")])
-                    if not path:
-                        return
-                    try:
-                        with open(path, "w", encoding="utf-8-sig") as fh:
-                            fh.write(content_text.get("1.0", "end-1c"))
-                    except OSError as exc:
-                        messagebox.showerror("Save Page As", "The page could not be saved:\n%s" % exc,
-                                             parent=ie_window)
-                        return
-                    status_label.config(text="Saved: %s" % path)
+                # ----- buttons, menus, keys ------------------------------------------------------------------------
+                back_button = tool_button("Back", back)
+                forward_button = tool_button("Forward", forward)
+                tool_button("Refresh", refresh)
+                tool_button("Home", lambda: go(HOME))
+                tool_button("Open...", open_file)
 
                 file_menu = add_menu("File")
+                file_menu.add_command(label="Open...", accelerator="Ctrl+O", command=open_file)
                 file_menu.add_command(label="Save Page As...", command=save_page)
                 file_menu.add_separator()
                 file_menu.add_command(label="Exit", command=lambda: self.close_window("Internet Explorer", ie_window))
@@ -72163,24 +74410,40 @@ if w95var == 1998 or w95var1 == 1997:
                 edit_menu.add_command(label="Find...", accelerator="Ctrl+F",
                                       command=lambda: (find_entry.focus_set(), find_entry.select_range(0, "end")))
                 edit_menu.add_command(label="Find Next", accelerator="F3", command=find_next)
+                view_menu = add_menu("View")
+                view_menu.add_command(label="Refresh", accelerator="F5", command=refresh)
+                view_menu.add_command(label="Source", accelerator="Ctrl+U", command=view_source)
+                go_menu = add_menu("Go")
+                go_menu.add_command(label="Back", accelerator="Alt+Left", command=back)
+                go_menu.add_command(label="Forward", accelerator="Alt+Right", command=forward)
+                go_menu.add_command(label="Home Page", command=lambda: go(HOME))
                 help_menu = add_menu("Help")
                 help_menu.add_command(label="About Internet Explorer", command=lambda: messagebox.showinfo(
-                    "About Internet Explorer", "Internet Explorer\n\nShows the Bitpack welcome page. It works "
-                    "offline: it does not open internet pages.", parent=ie_window))
+                    "About Internet Explorer", "Internet Explorer\n\nOpens HTML pages from this computer: File > Open, "
+                    "the Address box, or the links of a page. Pictures (GIF, PNG, JPEG), tables, lists and simple "
+                    "forms are shown; JavaScript is not run, and internet addresses are not opened.", parent=ie_window))
 
+                go_button.config(command=lambda: go(address_var.get()))
+                address_entry.bind("<Return>", lambda e: (go(address_var.get()), "break")[1])
                 find_button.config(command=find_next)
                 find_entry.bind("<Return>", find_next)
                 find_var.trace_add("write", new_search)
                 for key, action in (("<Control-f>", lambda e: (find_entry.focus_set(), "break")[1]),
-                                    ("<F3>", find_next), ("<Control-a>", select_all), ("<Control-c>", copy)):
+                                    ("<F3>", find_next), ("<Control-a>", select_all), ("<Control-c>", copy),
+                                    ("<Control-o>", lambda e: (open_file(), "break")[1]),
+                                    ("<Control-u>", lambda e: (view_source(), "break")[1]),
+                                    ("<F5>", lambda e: (refresh(), "break")[1]),
+                                    ("<Alt-Left>", lambda e: (back(), "break")[1]),
+                                    ("<Alt-Right>", lambda e: (forward(), "break")[1])):
                     ie_window.bind(key, action)
                 content_text.bind("<Button-1>", lambda e: content_text.focus_set(), add="+")
 
+                go(HOME)
+
                 # Add to taskbar
                 self.add_window_to_taskbar("Internet Explorer", ie_window)
-                ie_window.protocol("WM_DELETE_WINDOW",
-                                  lambda: self.close_window("Internet Explorer", ie_window))
-                                  
+                ie_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Internet Explorer", ie_window))
+                
             def create_retro_recover(self):
                 """Recover Tunnel: the same code as the recover/tunnel account, kept here in w95dist."""
                 def recover_tunnel_95(master=None, desk=None):
@@ -74757,6 +77020,3273 @@ if w95var == 1998 or w95var1 == 1997:
                         row.pack_forget()
                 if hasattr(self, "desktop_items"):
                     self.games_desktop_icons(on)
+
+            # ----- Start > Programs: every Bitpack tool, grouped as in the User Guide --------------------------------
+            # (group, title, account user, account password, variable of login(), extension, method of this desktop)
+            # A tool with a method of this desktop opens it; any other tool runs its function bitpack_tool_<variable>
+            # (the tool block of Bitpack.py, made a function) inside Bitpack Desktop, as a window of the desktop.
+            PROGRAM_GROUPS = (("System & Diagnostics", "hardware"), ("File Management", "recovery"),
+                              ("Security Suite", "key"), ("Office Suite", "word"), ("Development Tools", "terminal"),
+                              ("AI & Productivity", "calendar"), ("Network Features", "network"),
+                              ("Administrator", "bitpack"))
+            PROGRAMS = (
+                ('System & Diagnostics', 'Hardware Monitor', 'hardware', 'lite', 'hardmvar', '', ''),
+                ('System & Diagnostics', 'Real-time System Information', 'system', 'realtime', 'hardvar', '', ''),
+                ('System & Diagnostics', 'Process Viewer', 'process', 'viewer', 'proc_varr', '', ''),
+                ('System & Diagnostics', 'Alert Monitor', 'alert', 'monitor', 'allmonitorvar', '', ''),
+                ('System & Diagnostics', 'Disk Utility Visualizer', 'disktool', 'utility', 'disktoolutilityvar', '', ''),
+                ('System & Diagnostics', 'Junk File Manager', 'junk', 'manager', 'junkvar', '', ''),
+                ('System & Diagnostics', 'Terminal', 'terminal', 'terminal', 'trmn', '', ''),
+                ('System & Diagnostics', 'dbo_bitpack.db Database Viewer Dashboard', 'dbobitpackdash', 'dbobitpackdash', 'bpkdshgraphvar', '0x00778', ''),
+                ('System & Diagnostics', 'Automatic Repair - Fetcher', 'fetcher', 'repair', 'fetchervar', '', ''),
+                ('System & Diagnostics', 'Manual Repair - Shell Integrator', 'shell', 'integrator', 'shellvar', '', ''),
+                ('System & Diagnostics', 'Extension Manager', 'extension', 'manager', 'manageextensionsvar', '', ''),
+                ('File Management', 'Commander', 'commander', 'total', 'commandervar', '', ''),
+                ('File Management', 'Smart Backup Tool', 'backupmanager', 'backupmngr', 'bkvar', '', ''),
+                ('File Management', 'Folder Packer', 'fldpck', 'fldpck', 'fldpckVAR', '', ''),
+                ('File Management', 'Folder Structure Tool', 'fldrcp', 'fldrcp', 'fldrcpvar', '', ''),
+                ('File Management', 'Document Merge', 'docmrg', 'docmrg', 'docmrgvar', '', ''),
+                ('File Management', 'Personal Storage', 'personalstorage', 'personalstorage', 'personaldriveVAR', '', ''),
+                ('File Management', 'Quick File Finder', 'quickfinder', 'file', 'filefinderVARR', '', ''),
+                ('File Management', 'File Fisher', 'fisher', 'file', 'fishervar', '', ''),
+                ('File Management', 'Config Editor', 'config', 'editor', 'xmleditorvar', '0x00014', ''),
+                ('File Management', 'Files & Folders Comparator', 'comparator', 'comparator', 'compvar', '', ''),
+                ('File Management', 'ZIP Manager', 'zipmanager', 'zipmngr', 'zipvar', '', ''),
+                ('File Management', 'Archive Browser', 'arcbr', 'arcbr', 'arcbrvar', '', ''),
+                ('File Management', 'ZIP Password Recovery', 'zippass', 'wordsmith', 'zippassvar', '', ''),
+                ('File Management', 'Rename Utility', 'renamemanager', 'renamer', 'rnvar', '', ''),
+                ('File Management', 'File History Tools', 'history', 'files', 'archVar', '', ''),
+                ('File Management', 'File Timeline Viewer', 'timeline', 'file', 'timelinevar', '', ''),
+                ('File Management', 'Forensic Timeline Builder', 'forensic', 'timeline', 'forensicvar', '', ''),
+                ('File Management', 'Batch File Editor', 'batchfileeditor', 'batchfileeditor', 'batchedvar', '', ''),
+                ('File Management', 'Report Designer', 'repbld', 'repbld', 'repbldvar', '', ''),
+                ('File Management', 'Recovery Tunnel', 'recovery', 'tunnel', 'recoveryVarr', '', 'create_file_recovery'),
+                ('Security Suite', 'File Encryption', 'cryptoV2', 'security', 'crpvar2', '', ''),
+                ('Security Suite', 'Password Manager', 'password', 'manager', 'passmngrr', '', ''),
+                ('Security Suite', 'Password Generator', 'passgen', 'passgen', 'passfig', '', ''),
+                ('Security Suite', 'Advanced Password Generator', 'passgenV2', 'passgenV2', 'passfig1', '', ''),
+                ('Security Suite', 'Password Security Checker', 'password', 'checker', 'pwdchkVAR', '', ''),
+                ('Office Suite', 'Bitpack Office', 'bo95', 'bo95', 'MO95VAR', '0x00018', ''),
+                ('Office Suite', 'Office Document Reader', 'reader', 'office', 'readervar', '', ''),
+                ('Office Suite', 'CSV Reader', 'csv', 'reader', 'csvconvvar', '', ''),
+                ('Office Suite', 'Spreadsheet Editor', 'excel', 'litev2', 'xlcvarrrr', '', 'create_excel_lite'),
+                ('Office Suite', 'Excel Compare', 'exccmp', 'exccmp', 'exccmpvar', '', ''),
+                ('Office Suite', 'PDF to Word', 'convertorpdf', 'toword', 'pdfvar', '', ''),
+                ('Office Suite', 'Word to PDF', 'convertorword', 'topdf', 'wordtoPDFFFVAR', '', ''),
+                ('Office Suite', 'PDF to Excel / CSV', 'pdfto', 'excelcsv', 'pdftoexcelvar', '', ''),
+                ('Office Suite', 'Documents to PDF (Plain Text)', 'document', 'topdftext', 'docupdfvar', '', ''),
+                ('Office Suite', 'PDF Viewer', 'pdfviewer', 'pdfviewer', 'pdfviewervar', '', ''),
+                ('Office Suite', 'PDF Editor', 'pdfeditor', 'pdfeditor', 'pdfeditorVARvar', '', ''),
+                ('Office Suite', 'PDF Tools', 'pdftools', 'enjoyit', 'pdfvwvar', '', ''),
+                ('Office Suite', 'Bulk PDF Converter', 'pdfcnvbulk', 'pdfcnvbulk', 'pdfbulkvar', '', ''),
+                ('Development Tools', 'Python IDE', 'ide', 'vscode', 'vscodevar', '', ''),
+                ('Development Tools', 'Python Code Logic Visualizer', 'pythonlogic', 'visualizer', 'codeanaliservisvar', '', ''),
+                ('Development Tools', 'API Tool', 'api', 'api', 'postmanvar', '', ''),
+                ('Development Tools', 'Code Beautify', 'code', 'beautify', 'codebvar', '', ''),
+                ('Development Tools', 'Hex Editor', 'binhex', 'binhex', 'hexedvar', '', ''),
+                ('Development Tools', 'Advanced Text Editor', 'notepad', 'notepad', 'notepadvar', '', ''),
+                ('Development Tools', 'Markdown Viewer', 'md', 'mdviewer', 'MDvar', '', ''),
+                ('Development Tools', 'SQLite Database Manager', 'sql', 'sql', 'dbmainvarrrr', '', ''),
+                ('Development Tools', 'SQL Explorer', 'sql', 'explorer', 'sqllvar', '', 'open_sql_explorer'),
+                ('Development Tools', 'SQL Executor', 'sql', 'executor', 'sqlexecwdVAR', '', ''),
+                ('Development Tools', 'SQL Diagram', 'sql', 'diagram', 'sqldiagramvaR', '', ''),
+                ('Development Tools', 'Database Designer', 'sql', 'designer', 'sqldesignerVARIABLE', '', ''),
+                ('Development Tools', 'SQL Query Creator', 'sql', 'querycreator', 'sqlcrvar', '', ''),
+                ('Development Tools', 'SQL Comparison Tool', 'sql', 'comp', 'dbcompVARRR', '', ''),
+                ('Development Tools', 'SQLite Management Studio', 'sqlmanagementstudio', 'sqlmanagementstudio', 'sqlmanagerVARIABLE', '0x00778', ''),
+                ('Development Tools', 'Version Control', 'versioncontrol', 'versioncontrol', 'verscontrVAR', '', ''),
+                ('Development Tools', 'Script Agent', 'script', 'agent', 'scrpVar', '', ''),
+                ('Development Tools', 'Multi File Editor', 'multifile', 'editor', 'multifilevar', '', ''),
+                ('Development Tools', 'Universal Converter', 'universal', 'converter', 'convcalcvar', '', ''),
+                ('Development Tools', 'Programmer Calculator', 'calculator', 'programmer', 'programmercalcvar', '', ''),
+                ('Development Tools', 'Graphing Calculator', 'calculator', 'graphing', 'graphcalcvar', '', ''),
+                ('Development Tools', 'Code Merger', 'codemerger', 'codemerger', 'codemergervar', '', ''),
+                ('Development Tools', 'Regular Expression Tester', 'regextest', 'regextest', 'regtestvar', '', ''),
+                ('AI & Productivity', 'AI Chatbot', 'chatbot', 'aichatbot', 'aivar', '', ''),
+                ('AI & Productivity', 'Ticket System', 'ticket', 'system', 'tichetvar', '', ''),
+                ('AI & Productivity', 'Knowledge Base', 'kbretro', 'kbretro', 'kbbbvar', '', ''),
+                ('AI & Productivity', 'Smart Calendar & Scheduling', 'calendar', 'calendar', 'calendarvar', '', 'create_calendar'),
+                ('AI & Productivity', 'Todo Manager', 'todo', 'manager', 'todovar', '', ''),
+                ('AI & Productivity', 'Project Management Tool', 'projectmanager', 'projectmanager', 'projmanvar', '', ''),
+                ('AI & Productivity', 'Time Tracker', 'timetracker', 'timetracker', 'timetrackerVARRR', '', ''),
+                ('AI & Productivity', 'Activity Monitor', 'activity', 'monitor', 'actvtmntvar', '', ''),
+                ('AI & Productivity', 'Shift Planner', 'shiftpl', 'shiftpl', 'shiftplvar', '', ''),
+                ('AI & Productivity', 'Sticky Notes', 'sticky', 'notes', 'stickyvar', '', ''),
+                ('AI & Productivity', 'Contacts Manager', 'contact', 'manager', 'cmvar', '', ''),
+                ('AI & Productivity', 'Expense Tracker', 'expense', 'tracker', 'expensevar', '', ''),
+                ('AI & Productivity', 'Chart Builder', 'chartbld', 'chartbld', 'chartvar', '', ''),
+                ('AI & Productivity', 'Data Plotter', 'dataplotter', 'dataplotter', 'plotterVAR', '', ''),
+                ('AI & Productivity', 'Decision Tree Designer', 'decisiontree', 'decisiontree', 'decisiontreeVAR', '', ''),
+                ('AI & Productivity', 'Diagram Editor BETA', 'diagram', 'beta', 'diagramvar', '', ''),
+                ('AI & Productivity', 'Diagram Editor', 'mindmap', 'diagram', 'mindmapvar', '', ''),
+                ('AI & Productivity', 'Planogram Studio', 'planogram', 'studio', 'planogram95var', '', ''),
+                ('AI & Productivity', 'Image Editor', 'imgeditor', 'imgeditor', 'imgedvar', '', ''),
+                ('AI & Productivity', 'Image Resize', 'imgres', 'imgres', 'rszbvar', '', ''),
+                ('AI & Productivity', 'Pixel Art', 'px95', 'px95', 'pxvar', '', ''),
+                ('AI & Productivity', 'Ico Converter', 'ico', 'converter', 'icoconvvar', '', ''),
+                ('AI & Productivity', 'Ico Editor', 'iconed', 'iconed', 'iconedvar', '', ''),
+                ('AI & Productivity', 'Color Picker', 'colorpicker', 'colorpicker', 'clpvar', '', ''),
+                ('AI & Productivity', 'Paint App', 'paint', 'paint', 'paintvar', '', ''),
+                ('AI & Productivity', 'Whiteboard', 'whiteboard', 'presentation', 'wbpvar', '', ''),
+                ('AI & Productivity', 'Video Editor', 'vided', 'vided', 'videoVAR', '', ''),
+                ('AI & Productivity', 'Screen Recorder', 'screenrec', 'screenrec', 'screenvar', '', ''),
+                ('AI & Productivity', 'Step Recorder', 'stprcd', 'stprcd', 'stprcdvar', '', ''),
+                ('AI & Productivity', 'Quiz Maker', 'quizmaker', 'quizmaker', 'testvarr', '', ''),
+                ('AI & Productivity', 'Quiz Test', 'quiz', 'test', 'testvarr2', '', ''),
+                ('AI & Productivity', 'Text Search and Replace', 'textreplace', 'textfind', 'replfindvar', '', ''),
+                ('AI & Productivity', 'Clipboard History', 'clipboard', 'history', 'clipboardVAR', '', ''),
+                ('AI & Productivity', 'Calculator', 'calculator', 'calculator', 'calculatorvarrr', '', ''),
+                ('Network Features', 'Network Monitor', 'network', 'mnt', 'netmonvar', '', ''),
+                ('Network Features', 'Network Bandwidth Monitoring', 'bandmonitoring', 'networking', 'netwvar', '', ''),
+                ('Network Features', 'Network Traffic Visualizer', 'traffic', 'network', 'trafficvar', '', ''),
+                ('Network Features', 'Network Topology', 'topology', 'network', 'topologyVAR', '', ''),
+                ('AI & Productivity', 'Mail Express', 'mail', '', 'emailvariable', '', ''),
+                ('Administrator', 'Tudor Retro GUI Creator', 'tudor', 'buildit', 'Adm3var', '', ''),
+                ('Administrator', 'Tudor Explorer', 'tudor', 'explorer', 'termadm', '', ''),
+                ('Administrator', 'Tudor Assembly', 'tudor', 'assembly', 'assemblyvar', '', ''),
+                ('Administrator', 'Tudor Outlook', 'tudor', 'outlook', 'emailvariable', '', ''),
+                ('Administrator', 'RFLAGS (Bitpack Dashboard)', 'RFLAGS', '', 'muapdash', '0x00045', ''),
+                ('Administrator', 'DOSBOX', 'DOSBOX', '', 'dosboxvar', '', ''),
+                ('File Management', 'Copy App', 'user', 'nopass', 'user_menu', '', ''),
+                ('File Management', 'IT Tools', 'it', 'copy', 'it_menu', '0x00071', ''),
+                ('Administrator', 'Tudor IT (Administrator)', 'tudor', 'fosfataza', 'admin_menu', '0x00065', ''),
+            )
+
+            # The icon next to each tool in Start > Programs and on its taskbar button: the icon each tool draws
+            # for its own title bar, copied from its code (PROGRAM_ICON_ART: variable -> the rectangles of the
+            # 16 x 16 icon; written by bitpack_blocks_to_functions.py). A tool whose icon is not in that list gets,
+            # once it is open, the icon of its title bar; until then the small window icon. The programs that are
+            # part of this desktop have their desktop icons.
+            PROGRAM_ICON_ART = {                                     # (from the code of each tool)
+                'Adm3var': (
+                    (1, 2, 14, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 13, 4, '#000080'), (13, 3, 14, 4, '#000000'),
+                    (1, 4, 14, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 13, 6, '#c0c0c0'), (13, 5, 14, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 13, 7, '#c0c0c0'), (13, 6, 14, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 3, 8, '#c0c0c0'), (3, 7, 9, 8, '#000000'), (9, 7, 13, 8, '#c0c0c0'), (13, 7, 14, 8, '#000000'),
+                    (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#c0c0c0'), (3, 8, 4, 9, '#000000'), (4, 8, 8, 9, '#ffffff'),
+                    (8, 8, 9, 9, '#000000'), (9, 8, 13, 9, '#c0c0c0'), (13, 8, 14, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 3, 10, '#c0c0c0'), (3, 9, 4, 10, '#000000'), (4, 9, 8, 10, '#ffffff'), (8, 9, 9, 10, '#000000'),
+                    (9, 9, 13, 10, '#c0c0c0'), (13, 9, 14, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#c0c0c0'),
+                    (3, 10, 9, 11, '#000000'), (9, 10, 13, 11, '#c0c0c0'), (13, 10, 14, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 13, 12, '#c0c0c0'), (13, 11, 14, 12, '#000000'), (1, 12, 14, 13, '#000000'),
+                ),
+                'MDvar': (
+                    (0, 3, 16, 13, '#000000'), (1, 4, 15, 12, '#ffffff'), (2, 5, 4, 11, '#000000'), (4, 6, 5, 8, '#000000'),
+                    (5, 7, 6, 9, '#000000'), (6, 6, 7, 8, '#000000'), (7, 5, 9, 11, '#000000'), (11, 5, 13, 9, '#000000'),
+                    (10, 8, 14, 9, '#000000'), (11, 9, 13, 10, '#000000'),
+                ),
+                'MO95VAR': (
+                    (2, 1, 13, 2, 'black'), (2, 2, 3, 3, 'black'), (3, 2, 12, 3, 'white'), (12, 2, 13, 3, 'black'),
+                    (2, 3, 3, 4, 'black'), (3, 3, 12, 4, 'white'), (12, 3, 13, 4, 'black'), (2, 4, 3, 5, 'black'),
+                    (3, 4, 12, 5, 'white'), (12, 4, 13, 5, 'black'), (2, 5, 3, 6, 'black'), (3, 5, 12, 6, 'white'),
+                    (12, 5, 13, 6, 'black'), (2, 6, 3, 7, 'black'), (3, 6, 12, 7, 'white'), (12, 6, 13, 7, 'black'),
+                    (2, 7, 3, 8, 'black'), (3, 7, 12, 8, 'white'), (12, 7, 13, 8, 'black'), (2, 8, 3, 9, 'black'),
+                    (3, 8, 12, 9, 'white'), (12, 8, 13, 9, 'black'), (2, 9, 3, 10, 'black'), (3, 9, 12, 10, 'white'),
+                    (12, 9, 13, 10, 'black'), (2, 10, 3, 11, 'black'), (3, 10, 12, 11, 'white'), (12, 10, 13, 11, 'black'),
+                    (2, 11, 3, 12, 'black'), (3, 11, 12, 12, 'white'), (12, 11, 13, 12, 'black'), (2, 12, 3, 13, 'black'),
+                    (3, 12, 12, 13, 'white'), (12, 12, 13, 13, 'black'), (2, 13, 13, 14, 'black'),
+                ),
+                'actvtmntvar': (
+                    (5, 1, 11, 2, '#000000'), (4, 2, 6, 3, '#000000'), (6, 2, 8, 3, '#ffffff'), (8, 2, 9, 3, '#000000'),
+                    (9, 2, 10, 3, '#ffffff'), (10, 2, 12, 3, '#000000'), (3, 3, 4, 4, '#000000'), (4, 3, 7, 4, '#ffffff'),
+                    (7, 3, 10, 4, '#000000'), (10, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 7, 5, '#ffffff'), (7, 4, 10, 5, '#000000'), (10, 4, 13, 5, '#ffffff'), (13, 4, 14, 5, '#000000'),
+                    (1, 5, 3, 6, '#000000'), (3, 5, 7, 6, '#ffffff'), (7, 5, 10, 6, '#000000'), (10, 5, 13, 6, '#ffffff'),
+                    (13, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 7, 7, '#ffffff'), (7, 6, 10, 7, '#000000'),
+                    (10, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 7, 8, '#ffffff'),
+                    (7, 7, 8, 8, '#000000'), (8, 7, 12, 8, '#c00000'), (12, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'),
+                    (1, 8, 2, 9, '#000000'), (2, 8, 7, 9, '#ffffff'), (7, 8, 13, 9, '#c00000'), (13, 8, 14, 9, '#ffffff'),
+                    (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 8, 10, '#ffffff'), (8, 9, 14, 10, '#c00000'),
+                    (14, 9, 15, 10, '#000000'), (1, 10, 3, 11, '#000000'), (3, 10, 11, 11, '#ffffff'), (11, 10, 13, 11, '#c00000'),
+                    (13, 10, 15, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 13, 12, '#ffffff'), (13, 11, 14, 12, '#000000'),
+                    (3, 12, 4, 13, '#000000'), (4, 12, 12, 13, '#ffffff'), (12, 12, 13, 13, '#000000'), (4, 13, 6, 14, '#000000'),
+                    (6, 13, 10, 14, '#ffffff'), (10, 13, 12, 14, '#000000'), (5, 14, 11, 15, '#000000'),
+                ),
+                'admin_menu': (
+                    (5, 3, 11, 4, '#000000'), (5, 4, 6, 5, '#000000'), (10, 4, 11, 5, '#000000'), (5, 5, 11, 6, '#000000'),
+                    (1, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 14, 8, '#800000'), (14, 7, 15, 8, '#000000'),
+                    (1, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 7, 10, '#e00000'), (7, 9, 9, 10, '#000000'),
+                    (9, 9, 14, 10, '#e00000'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 7, 11, '#e00000'),
+                    (7, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#e00000'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 14, 12, '#e00000'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 14, 13, '#e00000'),
+                    (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 14, 14, '#e00000'), (14, 13, 15, 14, '#000000'),
+                    (1, 14, 15, 15, '#000000'),
+                ),
+                'aivar': (
+                    (0, 2, 16, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 15, 4, '#ffffff'), (15, 3, 16, 4, '#000000'),
+                    (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'),
+                    (1, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 4, 7, '#ffffff'),
+                    (4, 6, 6, 7, '#000080'), (6, 6, 7, 7, '#ffffff'), (7, 6, 9, 7, '#000080'), (9, 6, 10, 7, '#ffffff'),
+                    (10, 6, 12, 7, '#000080'), (12, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 4, 8, '#ffffff'), (4, 7, 6, 8, '#000080'), (6, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#000080'),
+                    (9, 7, 10, 8, '#ffffff'), (10, 7, 12, 8, '#000080'), (12, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'),
+                    (0, 8, 1, 9, '#000000'), (1, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+                    (1, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (0, 10, 4, 11, '#000000'), (4, 10, 5, 11, '#ffffff'),
+                    (5, 10, 16, 11, '#000000'), (3, 11, 5, 12, '#000000'), (3, 12, 4, 13, '#000000'),
+                ),
+                'allmonitorvar': (
+                    (1, 2, 15, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 14, 4, '#c0c0c0'), (14, 3, 15, 4, '#000000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 14, 5, '#c0c0c0'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 11, 6, '#c0c0c0'), (11, 5, 13, 6, '#c00000'), (13, 5, 14, 6, '#c0c0c0'), (14, 5, 15, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 10, 7, '#c0c0c0'), (10, 6, 14, 7, '#c00000'), (14, 6, 15, 7, '#000000'),
+                    (1, 7, 2, 8, '#000000'), (2, 7, 9, 8, '#c0c0c0'), (9, 7, 13, 8, '#c00000'), (13, 7, 14, 8, '#c0c0c0'),
+                    (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 9, 9, '#c0c0c0'), (9, 8, 12, 9, '#c00000'),
+                    (12, 8, 14, 9, '#c0c0c0'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 8, 10, '#c0c0c0'),
+                    (8, 9, 11, 10, '#c00000'), (11, 9, 14, 10, '#c0c0c0'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'),
+                    (2, 10, 7, 11, '#c0c0c0'), (7, 10, 11, 11, '#c00000'), (11, 10, 14, 11, '#c0c0c0'), (14, 10, 15, 11, '#000000'),
+                    (1, 11, 7, 12, '#000000'), (7, 11, 10, 12, '#c00000'), (10, 11, 15, 12, '#000000'), (8, 12, 9, 13, '#c00000'),
+                ),
+                'arcbrvar': (
+                    (2, 3, 13, 4, 'black'), (2, 4, 7, 5, 'black'), (7, 4, 12, 5, '#ffff80'), (12, 4, 13, 5, 'black'),
+                    (2, 5, 3, 6, 'black'), (3, 5, 12, 6, '#ffff80'), (12, 5, 13, 6, 'black'), (2, 6, 3, 7, 'black'),
+                    (3, 6, 12, 7, '#ffff80'), (12, 6, 13, 7, 'black'), (2, 7, 3, 8, 'black'), (3, 7, 12, 8, '#ffff80'),
+                    (12, 7, 13, 8, 'black'), (2, 8, 3, 9, 'black'), (3, 8, 12, 9, '#ffff80'), (12, 8, 13, 9, 'black'),
+                    (2, 9, 3, 10, 'black'), (3, 9, 12, 10, '#ffff80'), (12, 9, 13, 10, 'black'), (2, 10, 3, 11, 'black'),
+                    (3, 10, 12, 11, '#ffff80'), (12, 10, 13, 11, 'black'), (2, 11, 3, 12, 'black'), (3, 11, 12, 12, '#ffff80'),
+                    (12, 11, 13, 12, 'black'), (2, 12, 3, 13, 'black'), (3, 12, 12, 13, '#ffff80'), (12, 12, 13, 13, 'black'),
+                    (2, 13, 13, 14, 'black'),
+                ),
+                'archVar': (
+                    (1, 1, 9, 9, '#000000'), (2, 2, 8, 8, '#c0e0ff'), (8, 8, 11, 11, '#000000'), (10, 10, 13, 13, '#804000'),
+                    (12, 12, 15, 15, '#804000'), (3, 3, 5, 5, '#ffffff'),
+                ),
+                'assemblyvar': (
+                    (4, 1, 5, 2, '#c0c0c0'), (6, 1, 7, 2, '#c0c0c0'), (8, 1, 9, 2, '#c0c0c0'), (10, 1, 11, 2, '#c0c0c0'),
+                    (4, 2, 5, 3, '#c0c0c0'), (6, 2, 7, 3, '#c0c0c0'), (8, 2, 9, 3, '#c0c0c0'), (10, 2, 11, 3, '#c0c0c0'),
+                    (3, 3, 13, 4, '#000000'), (1, 4, 3, 5, '#c0c0c0'), (3, 4, 4, 5, '#000000'), (4, 4, 12, 5, '#404040'),
+                    (12, 4, 13, 5, '#000000'), (13, 4, 15, 5, '#c0c0c0'), (3, 5, 4, 6, '#000000'), (4, 5, 5, 6, '#404040'),
+                    (5, 5, 11, 6, '#000000'), (11, 5, 12, 6, '#404040'), (12, 5, 13, 6, '#000000'), (1, 6, 3, 7, '#c0c0c0'),
+                    (3, 6, 4, 7, '#000000'), (4, 6, 5, 7, '#404040'), (5, 6, 6, 7, '#000000'), (6, 6, 10, 7, '#00c000'),
+                    (10, 6, 11, 7, '#000000'), (11, 6, 12, 7, '#404040'), (12, 6, 13, 7, '#000000'), (13, 6, 15, 7, '#c0c0c0'),
+                    (3, 7, 4, 8, '#000000'), (4, 7, 5, 8, '#404040'), (5, 7, 6, 8, '#000000'), (6, 7, 10, 8, '#00c000'),
+                    (10, 7, 11, 8, '#000000'), (11, 7, 12, 8, '#404040'), (12, 7, 13, 8, '#000000'), (1, 8, 3, 9, '#c0c0c0'),
+                    (3, 8, 4, 9, '#000000'), (4, 8, 5, 9, '#404040'), (5, 8, 6, 9, '#000000'), (6, 8, 10, 9, '#00c000'),
+                    (10, 8, 11, 9, '#000000'), (11, 8, 12, 9, '#404040'), (12, 8, 13, 9, '#000000'), (13, 8, 15, 9, '#c0c0c0'),
+                    (3, 9, 4, 10, '#000000'), (4, 9, 5, 10, '#404040'), (5, 9, 6, 10, '#000000'), (6, 9, 10, 10, '#00c000'),
+                    (10, 9, 11, 10, '#000000'), (11, 9, 12, 10, '#404040'), (12, 9, 13, 10, '#000000'), (1, 10, 3, 11, '#c0c0c0'),
+                    (3, 10, 4, 11, '#000000'), (4, 10, 5, 11, '#404040'), (5, 10, 11, 11, '#000000'), (11, 10, 12, 11, '#404040'),
+                    (12, 10, 13, 11, '#000000'), (13, 10, 15, 11, '#c0c0c0'), (3, 11, 4, 12, '#000000'), (4, 11, 12, 12, '#404040'),
+                    (12, 11, 13, 12, '#000000'), (3, 12, 13, 13, '#000000'), (4, 13, 5, 14, '#c0c0c0'), (6, 13, 7, 14, '#c0c0c0'),
+                    (8, 13, 9, 14, '#c0c0c0'), (10, 13, 11, 14, '#c0c0c0'), (4, 14, 5, 15, '#c0c0c0'), (6, 14, 7, 15, '#c0c0c0'),
+                    (8, 14, 9, 15, '#c0c0c0'), (10, 14, 11, 15, '#c0c0c0'),
+                ),
+                'batchedvar': (
+                    (5, 1, 14, 2, 'black'), (5, 2, 6, 3, 'black'), (6, 2, 13, 3, 'white'), (13, 2, 14, 3, 'black'),
+                    (5, 3, 6, 4, 'black'), (6, 3, 13, 4, 'white'), (13, 3, 14, 4, 'black'), (2, 4, 11, 5, 'black'),
+                    (11, 4, 13, 5, 'white'), (13, 4, 14, 5, 'black'), (2, 5, 3, 6, 'black'), (3, 5, 10, 6, 'white'),
+                    (10, 5, 11, 6, 'black'), (11, 5, 13, 6, 'white'), (13, 5, 14, 6, 'black'), (2, 6, 3, 7, 'black'),
+                    (3, 6, 10, 7, 'white'), (10, 6, 11, 7, 'black'), (11, 6, 13, 7, 'white'), (13, 6, 14, 7, 'black'),
+                    (2, 7, 3, 8, 'black'), (3, 7, 4, 8, 'white'), (4, 7, 11, 8, '#000080'), (11, 7, 13, 8, 'white'),
+                    (13, 7, 14, 8, 'black'), (2, 8, 3, 9, 'black'), (3, 8, 10, 9, 'white'), (10, 8, 11, 9, 'black'),
+                    (11, 8, 13, 9, 'white'), (13, 8, 14, 9, 'black'), (2, 9, 3, 10, 'black'), (3, 9, 4, 10, 'white'),
+                    (4, 9, 11, 10, '#000080'), (11, 9, 13, 10, 'white'), (13, 9, 14, 10, 'black'), (2, 10, 3, 11, 'black'),
+                    (3, 10, 10, 11, 'white'), (10, 10, 11, 11, 'black'), (11, 10, 13, 11, 'white'), (13, 10, 14, 11, 'black'),
+                    (2, 11, 3, 12, 'black'), (3, 11, 4, 12, 'white'), (4, 11, 11, 12, '#000080'), (11, 11, 14, 12, 'black'),
+                    (2, 12, 3, 13, 'black'), (3, 12, 10, 13, 'white'), (10, 12, 11, 13, 'black'), (2, 13, 3, 14, 'black'),
+                    (3, 13, 4, 14, 'white'), (4, 13, 11, 14, '#000080'), (2, 14, 11, 15, 'black'),
+                ),
+                'bkvar': (
+                    (1, 4, 15, 15, '#000000'), (2, 5, 14, 14, '#ffd800'), (1, 2, 7, 4, '#000000'), (2, 3, 6, 5, '#ffd800'),
+                    (9, 7, 11, 12, '#000080'), (7, 9, 13, 10, '#000080'),
+                ),
+                'bpkdshgraphvar': (
+                    (1, 1, 7, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 7, 3, '#fff080'), (7, 2, 8, 3, '#000000'),
+                    (0, 3, 1, 4, '#000000'), (1, 3, 7, 4, '#fff080'), (7, 3, 8, 4, '#000000'), (0, 4, 1, 5, '#000000'),
+                    (1, 4, 7, 5, '#ffd000'), (7, 4, 8, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 7, 6, '#ffd000'),
+                    (7, 5, 8, 6, '#000000'), (11, 5, 13, 6, '#00c000'), (0, 6, 1, 7, '#000000'), (1, 6, 7, 7, '#c09000'),
+                    (7, 6, 8, 7, '#000000'), (11, 6, 13, 7, '#00c000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#ffd000'),
+                    (7, 7, 8, 8, '#000000'), (11, 7, 13, 8, '#00c000'), (14, 7, 16, 8, '#0000ff'), (0, 8, 1, 9, '#000000'),
+                    (1, 8, 7, 9, '#ffd000'), (7, 8, 8, 9, '#000000'), (11, 8, 13, 9, '#00c000'), (14, 8, 16, 9, '#0000ff'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#c09000'), (7, 9, 8, 10, '#000000'), (8, 9, 10, 10, '#e00000'),
+                    (11, 9, 13, 10, '#00c000'), (14, 9, 16, 10, '#0000ff'), (0, 10, 1, 11, '#000000'), (1, 10, 7, 11, '#ffd000'),
+                    (7, 10, 8, 11, '#000000'), (8, 10, 10, 11, '#e00000'), (11, 10, 13, 11, '#00c000'), (14, 10, 16, 11, '#0000ff'),
+                    (0, 11, 1, 12, '#000000'), (1, 11, 7, 12, '#ffd000'), (7, 11, 8, 12, '#000000'), (8, 11, 10, 12, '#e00000'),
+                    (11, 11, 13, 12, '#00c000'), (14, 11, 16, 12, '#0000ff'), (0, 12, 8, 13, '#000000'), (8, 12, 10, 13, '#e00000'),
+                    (11, 12, 13, 13, '#00c000'), (14, 12, 16, 13, '#0000ff'), (8, 13, 10, 14, '#e00000'), (11, 13, 13, 14, '#00c000'),
+                    (14, 13, 16, 14, '#0000ff'), (8, 14, 16, 15, '#000000'),
+                ),
+                'calculatorvarrr': (
+                    (2, 0, 14, 1, '#000000'), (2, 15, 14, 16, '#000000'), (2, 0, 3, 16, '#000000'), (13, 0, 14, 16, '#000000'),
+                    (3, 1, 13, 15, '#c0c0c0'), (4, 2, 12, 5, '#ffffff'), (4, 7, 6, 9, '#000000'), (7, 7, 9, 9, '#000000'),
+                    (10, 7, 12, 9, '#ff0000'), (4, 10, 6, 12, '#000000'), (7, 10, 9, 12, '#000000'), (10, 10, 12, 12, '#ff0000'),
+                    (4, 13, 9, 14, '#000000'), (10, 13, 12, 14, '#ff0000'),
+                ),
+                'calendarvar': (
+                    (1, 2, 15, 3, '#000000'), (1, 3, 2, 15, '#000000'), (14, 3, 15, 15, '#000000'), (1, 14, 15, 15, '#000000'),
+                    (2, 3, 14, 6, '#c00000'), (2, 6, 14, 14, '#ffffff'), (4, 1, 5, 4, '#000000'), (11, 1, 12, 4, '#000000'),
+                    (4, 8, 6, 10, '#000080'), (7, 8, 9, 10, '#808080'), (10, 8, 12, 10, '#808080'), (4, 11, 6, 13, '#808080'),
+                    (7, 11, 9, 13, '#808080'),
+                ),
+                'chartvar': (
+                    (5, 1, 10, 2, '#000000'), (3, 2, 5, 3, '#000000'), (5, 2, 7, 3, '#0000ff'), (7, 2, 8, 3, '#000000'),
+                    (8, 2, 10, 3, '#ffd000'), (10, 2, 12, 3, '#000000'), (2, 3, 3, 4, '#000000'), (3, 3, 7, 4, '#0000ff'),
+                    (7, 3, 8, 4, '#000000'), (8, 3, 12, 4, '#ffd000'), (12, 3, 13, 4, '#000000'), (13, 3, 14, 4, '#ffd000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 7, 5, '#0000ff'), (7, 4, 8, 5, '#000000'), (8, 4, 13, 5, '#ffd000'),
+                    (13, 4, 14, 5, '#000000'), (14, 4, 15, 5, '#ffd000'), (1, 5, 2, 6, '#000000'), (2, 5, 7, 6, '#0000ff'),
+                    (7, 5, 8, 6, '#000000'), (8, 5, 13, 6, '#ffd000'), (13, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#ffd000'),
+                    (0, 6, 1, 7, '#000000'), (1, 6, 7, 7, '#0000ff'), (7, 6, 8, 7, '#000000'), (8, 6, 14, 7, '#ffd000'),
+                    (14, 6, 15, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#0000ff'), (7, 7, 8, 8, '#000000'),
+                    (8, 7, 14, 8, '#ffd000'), (14, 7, 15, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 7, 9, '#0000ff'),
+                    (7, 8, 15, 9, '#000000'), (0, 9, 1, 10, '#000000'), (1, 9, 8, 10, '#0000ff'), (8, 9, 9, 10, '#000000'),
+                    (9, 9, 14, 10, '#e00000'), (14, 9, 15, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 8, 11, '#0000ff'),
+                    (8, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#e00000'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 9, 12, '#0000ff'), (9, 11, 10, 12, '#000000'), (10, 11, 13, 12, '#e00000'), (13, 11, 14, 12, '#000000'),
+                    (14, 11, 15, 12, '#e00000'), (1, 12, 2, 13, '#000000'), (2, 12, 9, 13, '#0000ff'), (9, 12, 10, 13, '#000000'),
+                    (10, 12, 13, 13, '#e00000'), (13, 12, 14, 13, '#000000'), (14, 12, 15, 13, '#e00000'), (2, 13, 3, 14, '#000000'),
+                    (3, 13, 10, 14, '#0000ff'), (10, 13, 11, 14, '#000000'), (11, 13, 12, 14, '#e00000'), (12, 13, 13, 14, '#000000'),
+                    (13, 13, 14, 14, '#e00000'), (3, 14, 5, 15, '#000000'), (5, 14, 10, 15, '#0000ff'), (10, 14, 12, 15, '#000000'),
+                    (12, 14, 13, 15, '#e00000'), (5, 15, 10, 16, '#000000'), (11, 15, 12, 16, '#000000'),
+                ),
+                'clipboardVAR': (
+                    (2, 2, 14, 16, '#000000'), (3, 3, 13, 15, '#c08040'), (4, 5, 12, 14, '#ffffff'), (5, 0, 11, 4, '#000000'),
+                    (6, 1, 10, 3, '#c0c0c0'), (5, 7, 11, 8, '#808080'), (5, 9, 11, 10, '#808080'), (5, 11, 9, 12, '#808080'),
+                ),
+                'clpvar': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 8, 8, '#ff0000'), (8, 2, 14, 8, '#00c000'), (2, 8, 8, 14, '#0000ff'),
+                    (8, 8, 14, 14, '#ffff00'),
+                ),
+                'cmvar': (
+                    (2, 1, 14, 15, '#000000'), (3, 2, 13, 14, '#ffffc0'), (1, 3, 3, 4, '#000000'), (1, 7, 3, 8, '#000000'),
+                    (1, 11, 3, 12, '#000000'), (6, 4, 10, 8, '#000080'), (5, 9, 11, 12, '#000080'),
+                ),
+                'codeanaliservisvar': (
+                    (2, 1, 13, 2, '#000000'), (2, 2, 3, 3, '#000000'), (3, 2, 12, 3, '#ffffff'), (12, 2, 13, 3, '#000000'),
+                    (2, 3, 3, 4, '#000000'), (3, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 5, 5, '#ffffff'), (5, 4, 6, 5, '#000080'), (6, 4, 12, 5, '#ffffff'), (12, 4, 13, 5, '#000000'),
+                    (2, 5, 3, 6, '#000000'), (3, 5, 5, 6, '#ffffff'), (5, 5, 6, 6, '#000080'), (6, 5, 12, 6, '#ffffff'),
+                    (12, 5, 13, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 5, 7, '#ffffff'), (5, 6, 6, 7, '#000080'),
+                    (6, 6, 9, 7, '#ffffff'), (9, 6, 11, 7, '#008000'), (11, 6, 12, 7, '#ffffff'), (12, 6, 13, 7, '#000000'),
+                    (2, 7, 3, 8, '#000000'), (3, 7, 5, 8, '#ffffff'), (5, 7, 9, 8, '#000080'), (9, 7, 11, 8, '#008000'),
+                    (11, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'), (2, 8, 3, 9, '#000000'), (3, 8, 5, 9, '#ffffff'),
+                    (5, 8, 6, 9, '#000080'), (6, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'), (2, 9, 3, 10, '#000000'),
+                    (3, 9, 5, 10, '#ffffff'), (5, 9, 6, 10, '#000080'), (6, 9, 12, 10, '#ffffff'), (12, 9, 13, 10, '#000000'),
+                    (2, 10, 3, 11, '#000000'), (3, 10, 5, 11, '#ffffff'), (5, 10, 6, 11, '#000080'), (6, 10, 9, 11, '#ffffff'),
+                    (9, 10, 11, 11, '#c00000'), (11, 10, 12, 11, '#ffffff'), (12, 10, 13, 11, '#000000'), (2, 11, 3, 12, '#000000'),
+                    (3, 11, 5, 12, '#ffffff'), (5, 11, 9, 12, '#000080'), (9, 11, 11, 12, '#c00000'), (11, 11, 12, 12, '#ffffff'),
+                    (12, 11, 13, 12, '#000000'), (2, 12, 3, 13, '#000000'), (3, 12, 5, 13, '#ffffff'), (5, 12, 6, 13, '#000080'),
+                    (6, 12, 12, 13, '#ffffff'), (12, 12, 13, 13, '#000000'), (2, 13, 3, 14, '#000000'), (3, 13, 12, 14, '#ffffff'),
+                    (12, 13, 13, 14, '#000000'), (2, 14, 13, 15, '#000000'),
+                ),
+                'codebvar': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (3, 4, 6, 5, '#000080'), (5, 6, 10, 7, '#aa0000'),
+                    (5, 8, 12, 9, '#008000'), (3, 10, 8, 11, '#000080'), (3, 12, 6, 13, '#000080'),
+                ),
+                'codemergervar': (
+                    (1, 1, 9, 11, '#000000'), (2, 2, 8, 10, '#ffffff'), (7, 5, 15, 15, '#000000'), (8, 6, 14, 14, '#ffffff'),
+                    (3, 4, 7, 5, '#000080'), (3, 6, 6, 7, '#000080'), (9, 8, 13, 9, '#008000'), (9, 10, 12, 11, '#008000'),
+                ),
+                'commandervar': (
+                    (0, 1, 16, 15, '#000000'), (1, 2, 8, 14, '#000080'), (9, 2, 15, 14, '#000080'), (2, 4, 7, 5, '#00ffff'),
+                    (2, 6, 6, 7, '#ffffff'), (2, 8, 7, 9, '#ffffff'), (10, 4, 14, 5, '#00ffff'), (10, 6, 13, 7, '#ffffff'),
+                    (10, 8, 14, 9, '#ffffff'), (1, 13, 15, 14, '#c0c0c0'),
+                ),
+                'compvar': (
+                    (8, 1, 15, 2, '#000000'), (1, 2, 9, 3, '#000000'), (9, 2, 14, 3, '#ffffff'), (14, 2, 15, 3, '#000000'),
+                    (1, 3, 2, 4, '#000000'), (2, 3, 7, 4, '#ffffff'), (7, 3, 9, 4, '#000000'), (9, 3, 14, 4, '#ffffff'),
+                    (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 7, 5, '#ffffff'), (7, 4, 9, 5, '#000000'),
+                    (9, 4, 14, 5, '#ffffff'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 7, 6, '#ffffff'),
+                    (7, 5, 9, 6, '#000000'), (9, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 7, 7, '#ffffff'), (7, 6, 9, 7, '#000000'), (9, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'),
+                    (1, 7, 2, 8, '#000000'), (2, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#000000'), (9, 7, 14, 8, '#ffffff'),
+                    (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 7, 9, '#ffffff'), (7, 8, 9, 9, '#000000'),
+                    (9, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 7, 10, '#ffffff'),
+                    (7, 9, 9, 10, '#000000'), (9, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'),
+                    (2, 10, 7, 11, '#ffffff'), (7, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'),
+                    (1, 11, 2, 12, '#000000'), (2, 11, 7, 12, '#ffffff'), (7, 11, 9, 12, '#000000'), (9, 11, 14, 12, '#ffffff'),
+                    (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 7, 13, '#ffffff'), (7, 12, 9, 13, '#000000'),
+                    (9, 12, 14, 13, '#ffffff'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 7, 14, '#ffffff'),
+                    (7, 13, 15, 14, '#000000'), (1, 14, 8, 15, '#000000'),
+                ),
+                'convcalcvar': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (3, 4, 7, 5, '#000080'), (3, 6, 6, 7, '#000080'),
+                    (3, 8, 7, 9, '#000080'), (9, 7, 13, 8, '#c00000'), (11, 5, 12, 10, '#c00000'), (3, 11, 13, 12, '#808080'),
+                ),
+                'crpvar2': (
+                    (4, 1, 12, 2, '#000000'), (3, 2, 5, 8, '#000000'), (11, 2, 13, 8, '#000000'), (1, 7, 15, 15, '#000000'),
+                    (2, 8, 14, 14, '#ffd800'), (7, 9, 9, 13, '#000000'),
+                ),
+                'csvconvvar': (
+                    (1, 0, 12, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 12, 2, '#ffffff'), (12, 1, 13, 2, '#000000'),
+                    (1, 2, 2, 3, '#000000'), (2, 2, 13, 3, '#ffffff'), (13, 2, 14, 3, '#000000'), (1, 3, 2, 4, '#000000'),
+                    (2, 3, 14, 4, '#ffffff'), (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 3, 5, '#ffffff'),
+                    (3, 4, 12, 5, '#008000'), (12, 4, 14, 5, '#ffffff'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 3, 6, '#ffffff'), (3, 5, 4, 6, '#008000'), (4, 5, 6, 6, '#00c000'), (6, 5, 7, 6, '#008000'),
+                    (7, 5, 9, 6, '#ffffff'), (9, 5, 10, 6, '#008000'), (10, 5, 11, 6, '#ffffff'), (11, 5, 12, 6, '#008000'),
+                    (12, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 3, 7, '#ffffff'),
+                    (3, 6, 12, 7, '#008000'), (12, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 3, 8, '#ffffff'), (3, 7, 4, 8, '#008000'), (4, 7, 6, 8, '#ffffff'), (6, 7, 7, 8, '#008000'),
+                    (7, 7, 9, 8, '#ffffff'), (9, 7, 10, 8, '#008000'), (10, 7, 11, 8, '#ffffff'), (11, 7, 12, 8, '#008000'),
+                    (12, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'),
+                    (3, 8, 12, 9, '#008000'), (12, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 3, 10, '#ffffff'), (3, 9, 4, 10, '#008000'), (4, 9, 6, 10, '#ffffff'), (6, 9, 7, 10, '#008000'),
+                    (7, 9, 9, 10, '#ffffff'), (9, 9, 10, 10, '#008000'), (10, 9, 11, 10, '#ffffff'), (11, 9, 12, 10, '#008000'),
+                    (12, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#ffffff'),
+                    (3, 10, 12, 11, '#008000'), (12, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 3, 12, '#ffffff'), (3, 11, 4, 12, '#008000'), (4, 11, 6, 12, '#ffffff'), (6, 11, 7, 12, '#008000'),
+                    (7, 11, 9, 12, '#ffffff'), (9, 11, 10, 12, '#008000'), (10, 11, 11, 12, '#ffffff'), (11, 11, 12, 12, '#008000'),
+                    (12, 11, 14, 12, '#ffffff'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 3, 13, '#ffffff'),
+                    (3, 12, 12, 13, '#008000'), (12, 12, 14, 13, '#ffffff'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'),
+                    (2, 13, 14, 14, '#ffffff'), (14, 13, 15, 14, '#000000'), (1, 14, 2, 15, '#000000'), (2, 14, 14, 15, '#ffffff'),
+                    (14, 14, 15, 15, '#000000'), (1, 15, 2, 16, '#000000'), (2, 15, 14, 16, '#ffffff'), (14, 15, 15, 16, '#000000'),
+                ),
+                'dbcompVARRR': (
+                    (2, 2, 16, 3, 'black'), (2, 3, 3, 4, 'black'), (15, 3, 16, 4, 'black'), (2, 4, 3, 5, 'black'),
+                    (15, 4, 16, 5, 'black'), (2, 5, 3, 6, 'black'), (15, 5, 16, 6, 'black'), (2, 6, 3, 7, 'black'),
+                    (15, 6, 16, 7, 'black'), (2, 7, 3, 8, 'black'), (15, 7, 16, 8, 'black'), (2, 8, 3, 9, 'black'),
+                    (15, 8, 16, 9, 'black'), (2, 9, 3, 10, 'black'), (15, 9, 16, 10, 'black'), (2, 10, 3, 11, 'black'),
+                    (15, 10, 16, 11, 'black'), (2, 11, 3, 12, 'black'), (15, 11, 16, 12, 'black'), (2, 12, 3, 13, 'black'),
+                    (15, 12, 16, 13, 'black'), (2, 13, 3, 14, 'black'), (15, 13, 16, 14, 'black'), (2, 14, 3, 15, 'black'),
+                    (15, 14, 16, 15, 'black'), (2, 15, 16, 16, 'black'),
+                ),
+                'dbmainvarrrr': (
+                    (2, 0, 10, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 10, 2, '#fff080'), (10, 1, 11, 2, '#000000'),
+                    (1, 2, 2, 3, '#000000'), (2, 2, 10, 3, '#fff080'), (10, 2, 11, 3, '#000000'), (1, 3, 2, 4, '#000000'),
+                    (2, 3, 10, 4, '#ffd000'), (10, 3, 11, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 10, 5, '#ffd000'),
+                    (10, 4, 11, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 10, 6, '#c09000'), (10, 5, 11, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 10, 7, '#ffd000'), (10, 6, 11, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 10, 8, '#ffd000'), (10, 7, 11, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 7, 9, '#c09000'),
+                    (7, 8, 16, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 7, 10, '#ffd000'), (7, 9, 8, 10, '#000000'),
+                    (8, 9, 15, 10, '#000080'), (15, 9, 16, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 7, 11, '#ffd000'),
+                    (7, 10, 8, 11, '#000000'), (8, 10, 15, 11, '#000080'), (15, 10, 16, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 7, 12, '#ffd000'), (7, 11, 8, 12, '#000000'), (8, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'),
+                    (1, 12, 8, 13, '#000000'), (8, 12, 15, 13, '#808080'), (15, 12, 16, 13, '#000000'), (7, 13, 8, 14, '#000000'),
+                    (8, 13, 11, 14, '#ffffff'), (11, 13, 12, 14, '#808080'), (12, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'),
+                    (7, 14, 8, 15, '#000000'), (8, 14, 15, 15, '#808080'), (15, 14, 16, 15, '#000000'), (7, 15, 11, 16, '#000000'),
+                    (11, 15, 12, 16, '#808080'), (12, 15, 16, 16, '#000000'),
+                ),
+                'decisiontreeVAR': (
+                    (5, 1, 11, 5, '#000000'), (6, 2, 10, 4, '#ffff80'), (8, 5, 9, 8, '#000000'), (3, 8, 13, 9, '#000000'),
+                    (3, 8, 4, 11, '#000000'), (12, 8, 13, 11, '#000000'), (1, 11, 7, 15, '#000000'), (2, 12, 6, 14, '#80ff80'),
+                    (9, 11, 15, 15, '#000000'), (10, 12, 14, 14, '#80ff80'),
+                ),
+                'diagramvar': (
+                    (1, 1, 7, 6, '#000000'), (2, 2, 6, 5, '#ffff80'), (9, 10, 15, 15, '#000000'), (10, 11, 14, 14, '#80c0ff'),
+                    (4, 6, 5, 12, '#000080'), (4, 12, 9, 13, '#000080'), (7, 10, 9, 15, '#000080'),
+                ),
+                'disktoolutilityvar': (
+                    (1, 2, 15, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 8, 4, '#4060ff'), (8, 3, 10, 4, '#000000'),
+                    (10, 3, 14, 4, '#00c000'), (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 8, 5, '#4060ff'),
+                    (8, 4, 10, 5, '#000000'), (10, 4, 14, 5, '#00c000'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 8, 6, '#4060ff'), (8, 5, 10, 6, '#000000'), (10, 5, 14, 6, '#00c000'), (14, 5, 15, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 8, 7, '#4060ff'), (8, 6, 10, 7, '#000000'), (10, 6, 14, 7, '#00c000'),
+                    (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 8, 8, '#4060ff'), (8, 7, 15, 8, '#000000'),
+                    (1, 8, 2, 9, '#000000'), (2, 8, 8, 9, '#4060ff'), (8, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 8, 10, '#4060ff'), (8, 9, 10, 10, '#000000'), (10, 9, 14, 10, '#ffc000'), (14, 9, 15, 10, '#000000'),
+                    (1, 10, 2, 11, '#000000'), (2, 10, 8, 11, '#4060ff'), (8, 10, 10, 11, '#000000'), (10, 10, 14, 11, '#ffc000'),
+                    (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'), (2, 11, 8, 12, '#4060ff'), (8, 11, 10, 12, '#000000'),
+                    (10, 11, 14, 12, '#ffc000'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 8, 13, '#4060ff'),
+                    (8, 12, 10, 13, '#000000'), (10, 12, 14, 13, '#ffc000'), (14, 12, 15, 13, '#000000'), (1, 13, 15, 14, '#000000'),
+                ),
+                'docmrgvar': (
+                    (5, 1, 14, 2, '#000000'), (5, 2, 6, 3, '#000000'), (6, 2, 13, 3, '#ffffff'), (13, 2, 14, 3, '#000000'),
+                    (5, 3, 6, 4, '#000000'), (6, 3, 13, 4, '#ffffff'), (13, 3, 14, 4, '#000000'), (1, 4, 10, 5, '#000000'),
+                    (10, 4, 13, 5, '#ffffff'), (13, 4, 14, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 9, 6, '#ffffff'),
+                    (9, 5, 10, 6, '#000000'), (10, 5, 13, 6, '#ffffff'), (13, 5, 14, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 9, 7, '#ffffff'), (9, 6, 10, 7, '#000000'), (10, 6, 13, 7, '#ffffff'), (13, 6, 14, 7, '#000000'),
+                    (1, 7, 2, 8, '#000000'), (2, 7, 3, 8, '#ffffff'), (3, 7, 10, 8, '#000080'), (10, 7, 13, 8, '#ffffff'),
+                    (13, 7, 14, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 9, 9, '#ffffff'), (9, 8, 10, 9, '#000000'),
+                    (10, 8, 13, 9, '#ffffff'), (13, 8, 14, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 3, 10, '#ffffff'),
+                    (3, 9, 10, 10, '#000080'), (10, 9, 13, 10, '#ffffff'), (13, 9, 14, 10, '#000000'), (1, 10, 2, 11, '#000000'),
+                    (2, 10, 9, 11, '#ffffff'), (9, 10, 10, 11, '#000000'), (10, 10, 13, 11, '#ffffff'), (13, 10, 14, 11, '#000000'),
+                    (1, 11, 2, 12, '#000000'), (2, 11, 3, 12, '#ffffff'), (3, 11, 10, 12, '#000080'), (10, 11, 14, 12, '#000000'),
+                    (1, 12, 2, 13, '#000000'), (2, 12, 9, 13, '#ffffff'), (9, 12, 10, 13, '#000000'), (1, 13, 2, 14, '#000000'),
+                    (2, 13, 3, 14, '#ffffff'), (3, 13, 10, 14, '#000080'), (1, 14, 10, 15, '#000000'),
+                ),
+                'docupdfvar': (
+                    (2, 0, 14, 16, '#000000'), (3, 1, 13, 15, '#ffffff'), (4, 3, 12, 4, '#808080'), (4, 5, 12, 6, '#808080'),
+                    (4, 7, 10, 8, '#808080'), (3, 10, 13, 15, '#c00000'), (5, 11, 11, 14, '#ffffff'),
+                ),
+                'dosboxvar': (
+                    (0, 1, 16, 2, '#c0c0c0'), (0, 2, 1, 3, '#c0c0c0'), (1, 2, 15, 3, '#808080'), (15, 2, 16, 3, '#c0c0c0'),
+                    (0, 3, 1, 4, '#c0c0c0'), (1, 3, 2, 4, '#808080'), (2, 3, 14, 4, '#000000'), (14, 3, 15, 4, '#808080'),
+                    (15, 3, 16, 4, '#c0c0c0'), (0, 4, 1, 5, '#c0c0c0'), (1, 4, 2, 5, '#808080'), (2, 4, 4, 5, '#000000'),
+                    (4, 4, 5, 5, '#c0c0c0'), (5, 4, 8, 5, '#000000'), (8, 4, 9, 5, '#c0c0c0'), (9, 4, 14, 5, '#000000'),
+                    (14, 4, 15, 5, '#808080'), (15, 4, 16, 5, '#c0c0c0'), (0, 5, 1, 6, '#c0c0c0'), (1, 5, 2, 6, '#808080'),
+                    (2, 5, 3, 6, '#000000'), (3, 5, 4, 6, '#c0c0c0'), (4, 5, 6, 6, '#000000'), (6, 5, 7, 6, '#c0c0c0'),
+                    (7, 5, 9, 6, '#000000'), (9, 5, 10, 6, '#c0c0c0'), (10, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#808080'),
+                    (15, 5, 16, 6, '#c0c0c0'), (0, 6, 1, 7, '#c0c0c0'), (1, 6, 2, 7, '#808080'), (2, 6, 3, 7, '#000000'),
+                    (3, 6, 4, 7, '#c0c0c0'), (4, 6, 10, 7, '#000000'), (10, 6, 11, 7, '#c0c0c0'), (11, 6, 14, 7, '#000000'),
+                    (14, 6, 15, 7, '#808080'), (15, 6, 16, 7, '#c0c0c0'), (0, 7, 1, 8, '#c0c0c0'), (1, 7, 2, 8, '#808080'),
+                    (2, 7, 3, 8, '#000000'), (3, 7, 4, 8, '#c0c0c0'), (4, 7, 6, 8, '#000000'), (6, 7, 7, 8, '#c0c0c0'),
+                    (7, 7, 9, 8, '#000000'), (9, 7, 10, 8, '#c0c0c0'), (10, 7, 14, 8, '#000000'), (14, 7, 15, 8, '#808080'),
+                    (15, 7, 16, 8, '#c0c0c0'), (0, 8, 1, 9, '#c0c0c0'), (1, 8, 2, 9, '#808080'), (2, 8, 4, 9, '#000000'),
+                    (4, 8, 5, 9, '#c0c0c0'), (5, 8, 8, 9, '#000000'), (8, 8, 9, 9, '#c0c0c0'), (9, 8, 11, 9, '#000000'),
+                    (11, 8, 14, 9, '#00ff00'), (14, 8, 15, 9, '#808080'), (15, 8, 16, 9, '#c0c0c0'), (0, 9, 1, 10, '#c0c0c0'),
+                    (1, 9, 2, 10, '#808080'), (2, 9, 14, 10, '#000000'), (14, 9, 15, 10, '#808080'), (15, 9, 16, 10, '#c0c0c0'),
+                    (0, 10, 1, 11, '#c0c0c0'), (1, 10, 2, 11, '#808080'), (2, 10, 14, 11, '#000000'), (14, 10, 15, 11, '#808080'),
+                    (15, 10, 16, 11, '#c0c0c0'), (0, 11, 1, 12, '#c0c0c0'), (1, 11, 2, 12, '#808080'), (2, 11, 14, 12, '#000000'),
+                    (14, 11, 15, 12, '#808080'), (15, 11, 16, 12, '#c0c0c0'), (0, 12, 1, 13, '#c0c0c0'), (1, 12, 15, 13, '#808080'),
+                    (15, 12, 16, 13, '#c0c0c0'), (0, 13, 16, 14, '#c0c0c0'), (5, 14, 11, 15, '#c0c0c0'), (3, 15, 13, 16, '#808080'),
+                ),
+                'emailvariable': (
+                    (1, 3, 15, 4, 'black'), (1, 4, 4, 5, 'black'), (4, 4, 11, 5, 'white'), (11, 4, 14, 5, 'black'),
+                    (1, 5, 2, 6, 'black'), (2, 5, 3, 6, 'white'), (3, 5, 5, 6, 'black'), (5, 5, 10, 6, 'white'),
+                    (10, 5, 12, 6, 'black'), (12, 5, 13, 6, 'white'), (13, 5, 14, 6, 'black'), (1, 6, 2, 7, 'black'),
+                    (2, 6, 4, 7, 'white'), (4, 6, 6, 7, 'black'), (6, 6, 9, 7, 'white'), (9, 6, 11, 7, 'black'),
+                    (11, 6, 13, 7, 'white'), (13, 6, 14, 7, 'black'), (1, 7, 2, 8, 'black'), (2, 7, 5, 8, 'white'),
+                    (5, 7, 9, 8, 'black'), (9, 7, 13, 8, 'white'), (13, 7, 14, 8, 'black'), (1, 8, 2, 9, 'black'),
+                    (2, 8, 7, 9, 'white'), (7, 8, 8, 9, 'black'), (8, 8, 13, 9, 'white'), (13, 8, 14, 9, 'black'),
+                    (1, 9, 2, 10, 'black'), (2, 9, 13, 10, 'white'), (13, 9, 14, 10, 'black'), (1, 10, 2, 11, 'black'),
+                    (2, 10, 13, 11, 'white'), (13, 10, 14, 11, 'black'), (1, 11, 14, 12, 'black'),
+                ),
+                'exccmpvar': (
+                    (0, 1, 16, 2, '#008000'), (0, 2, 1, 3, '#008000'), (1, 2, 7, 3, '#00c000'), (7, 2, 9, 3, '#008000'),
+                    (9, 2, 15, 3, '#00c000'), (15, 2, 16, 3, '#008000'), (0, 3, 1, 4, '#008000'), (1, 3, 7, 4, '#00c000'),
+                    (7, 3, 9, 4, '#008000'), (9, 3, 15, 4, '#00c000'), (15, 3, 16, 4, '#008000'), (0, 4, 1, 5, '#008000'),
+                    (1, 4, 7, 5, '#ffffff'), (7, 4, 9, 5, '#008000'), (9, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#008000'),
+                    (0, 5, 1, 6, '#008000'), (1, 5, 7, 6, '#ffffff'), (7, 5, 9, 6, '#008000'), (9, 5, 15, 6, '#ffffff'),
+                    (15, 5, 16, 6, '#008000'), (0, 6, 1, 7, '#008000'), (1, 6, 2, 7, '#ffffff'), (2, 6, 6, 7, '#808080'),
+                    (6, 6, 7, 7, '#ffffff'), (7, 6, 9, 7, '#008000'), (9, 6, 10, 7, '#ffffff'), (10, 6, 14, 7, '#808080'),
+                    (14, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#008000'), (0, 7, 1, 8, '#008000'), (1, 7, 7, 8, '#ffffff'),
+                    (7, 7, 9, 8, '#008000'), (9, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#008000'), (0, 8, 1, 9, '#008000'),
+                    (1, 8, 2, 9, '#ffffff'), (2, 8, 6, 9, '#808080'), (6, 8, 7, 9, '#ffffff'), (7, 8, 9, 9, '#008000'),
+                    (9, 8, 10, 9, '#ffffff'), (10, 8, 14, 9, '#e00000'), (14, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#008000'),
+                    (0, 9, 1, 10, '#008000'), (1, 9, 7, 10, '#ffffff'), (7, 9, 9, 10, '#008000'), (9, 9, 15, 10, '#ffffff'),
+                    (15, 9, 16, 10, '#008000'), (0, 10, 1, 11, '#008000'), (1, 10, 2, 11, '#ffffff'), (2, 10, 6, 11, '#808080'),
+                    (6, 10, 7, 11, '#ffffff'), (7, 10, 9, 11, '#008000'), (9, 10, 10, 11, '#ffffff'), (10, 10, 14, 11, '#808080'),
+                    (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#008000'), (0, 11, 1, 12, '#008000'), (1, 11, 7, 12, '#ffffff'),
+                    (7, 11, 9, 12, '#008000'), (9, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#008000'), (0, 12, 16, 13, '#008000'),
+                    (6, 13, 7, 14, '#000000'), (10, 13, 11, 14, '#000000'), (5, 14, 11, 15, '#000000'), (6, 15, 7, 16, '#000000'),
+                    (10, 15, 11, 16, '#000000'),
+                ),
+                'expensevar': (
+                    (1, 3, 15, 13, '#000000'), (2, 4, 14, 12, '#00a000'), (2, 6, 14, 7, '#006000'), (5, 8, 11, 11, '#80e080'),
+                    (7, 8, 9, 11, '#006000'), (3, 9, 4, 10, '#ffffff'), (12, 9, 13, 10, '#ffffff'),
+                ),
+                'fetchervar': (
+                    (6, 1, 9, 2, '#000000'), (6, 2, 9, 3, '#000000'), (2, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 12, 5, '#808080'), (12, 4, 13, 5, '#000000'), (2, 5, 13, 6, '#000000'), (2, 6, 3, 7, '#000000'),
+                    (3, 6, 12, 7, '#ffe0a0'), (12, 6, 13, 7, '#000000'), (2, 7, 3, 8, '#000000'), (3, 7, 12, 8, '#ffe0a0'),
+                    (12, 7, 13, 8, '#000000'), (2, 8, 3, 9, '#000000'), (3, 8, 12, 9, '#ffe0a0'), (12, 8, 13, 9, '#000000'),
+                    (2, 9, 3, 10, '#000000'), (3, 9, 12, 10, '#ffe0a0'), (12, 9, 13, 10, '#000000'), (2, 10, 3, 11, '#000000'),
+                    (3, 10, 12, 11, '#ffe0a0'), (12, 10, 13, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 12, 12, '#ffe0a0'),
+                    (12, 11, 13, 12, '#000000'), (2, 12, 13, 13, '#000000'),
+                ),
+                'filefinderVARR': (
+                    (1, 1, 10, 10, '#000000'), (2, 2, 9, 9, '#c0e0ff'), (3, 3, 5, 5, '#ffffff'), (9, 9, 12, 12, '#000000'),
+                    (11, 11, 15, 15, '#804000'), (12, 11, 15, 14, '#804000'),
+                ),
+                'fishervar': (
+                    (1, 0, 10, 14, '#000000'), (2, 1, 9, 13, '#ffffff'), (3, 3, 8, 4, '#808080'), (3, 5, 8, 6, '#808080'),
+                    (8, 6, 13, 7, '#000000'), (7, 7, 14, 12, '#000000'), (8, 7, 13, 12, '#a0e0ff'), (8, 12, 13, 13, '#000000'),
+                    (12, 12, 14, 14, '#804000'), (13, 13, 16, 16, '#804000'),
+                ),
+                'fldpckVAR': (
+                    (1, 3, 7, 4, '#000000'), (1, 4, 7, 5, '#000000'), (1, 5, 14, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 13, 7, '#ffff00'), (13, 6, 14, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 13, 8, '#ffff00'),
+                    (13, 7, 14, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffff00'), (3, 8, 13, 9, '#808080'),
+                    (13, 8, 14, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 13, 10, '#ffff00'), (13, 9, 14, 10, '#000000'),
+                    (1, 10, 2, 11, '#000000'), (2, 10, 13, 11, '#ffff00'), (13, 10, 14, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 3, 12, '#ffff00'), (3, 11, 13, 12, '#808080'), (13, 11, 14, 12, '#000000'), (1, 12, 2, 13, '#000000'),
+                    (2, 12, 13, 13, '#ffff00'), (13, 12, 14, 13, '#000000'), (1, 13, 14, 14, '#000000'),
+                ),
+                'fldrcpvar': (
+                    (1, 4, 6, 5, 'black'), (1, 5, 6, 6, 'black'), (1, 6, 9, 7, 'black'), (1, 7, 2, 8, 'black'),
+                    (2, 7, 8, 8, '#ffff80'), (8, 7, 9, 8, 'black'), (1, 8, 2, 9, 'black'), (2, 8, 8, 9, '#ffff80'),
+                    (8, 8, 9, 9, 'black'), (1, 9, 2, 10, 'black'), (2, 9, 8, 10, '#ffff80'), (8, 9, 15, 10, 'black'),
+                    (1, 10, 2, 11, 'black'), (2, 10, 8, 11, '#ffff80'), (8, 10, 9, 11, 'black'), (9, 10, 14, 11, '#ffff80'),
+                    (14, 10, 15, 11, 'black'), (1, 11, 9, 12, 'black'), (9, 11, 14, 12, '#ffff80'), (14, 11, 15, 12, 'black'),
+                    (8, 12, 9, 13, 'black'), (9, 12, 14, 13, '#ffff80'), (14, 12, 15, 13, 'black'), (8, 13, 9, 14, 'black'),
+                    (9, 13, 14, 14, '#ffff80'), (14, 13, 15, 14, 'black'), (8, 14, 15, 15, 'black'),
+                ),
+                'forensicvar': (
+                    (1, 1, 11, 11, '#000000'), (2, 2, 10, 10, '#c0e0ff'), (3, 3, 5, 5, '#ffffff'), (9, 9, 12, 12, '#000000'),
+                    (11, 11, 15, 15, '#804000'), (4, 6, 8, 7, '#000080'),
+                ),
+                'graphcalcvar': (
+                    (0, 0, 16, 16, '#000000'), (1, 1, 15, 15, '#ffffff'), (7, 1, 8, 15, '#808080'), (1, 8, 15, 9, '#808080'),
+                    (2, 12, 4, 14, '#0000c0'), (4, 9, 6, 12, '#0000c0'), (6, 6, 8, 9, '#0000c0'), (8, 4, 10, 6, '#0000c0'),
+                    (10, 2, 12, 4, '#0000c0'), (12, 1, 14, 2, '#0000c0'),
+                ),
+                'hardmvar': (
+                    (13, 3, 16, 4, '#000000'), (13, 4, 14, 5, '#000000'), (14, 4, 15, 5, '#00ff00'), (15, 4, 16, 5, '#000000'),
+                    (5, 5, 8, 6, '#000000'), (13, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#00ff00'), (15, 5, 16, 6, '#000000'),
+                    (5, 6, 6, 7, '#000000'), (6, 6, 7, 7, '#00ff00'), (7, 6, 8, 7, '#000000'), (13, 6, 14, 7, '#000000'),
+                    (14, 6, 15, 7, '#00ff00'), (15, 6, 16, 7, '#000000'), (5, 7, 6, 8, '#000000'), (6, 7, 7, 8, '#00ff00'),
+                    (7, 7, 8, 8, '#000000'), (13, 7, 14, 8, '#000000'), (14, 7, 15, 8, '#00ff00'), (15, 7, 16, 8, '#000000'),
+                    (5, 8, 6, 9, '#000000'), (6, 8, 7, 9, '#00ff00'), (7, 8, 8, 9, '#000000'), (13, 8, 14, 9, '#000000'),
+                    (14, 8, 15, 9, '#00ff00'), (15, 8, 16, 9, '#000000'), (1, 9, 4, 10, '#000000'), (5, 9, 6, 10, '#000000'),
+                    (6, 9, 7, 10, '#00ff00'), (7, 9, 8, 10, '#000000'), (13, 9, 14, 10, '#000000'), (14, 9, 15, 10, '#00ff00'),
+                    (15, 9, 16, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#00ff00'), (3, 10, 4, 11, '#000000'),
+                    (5, 10, 6, 11, '#000000'), (6, 10, 7, 11, '#00ff00'), (7, 10, 8, 11, '#000000'), (13, 10, 14, 11, '#000000'),
+                    (14, 10, 15, 11, '#00ff00'), (15, 10, 16, 11, '#000000'), (1, 11, 2, 12, '#000000'), (2, 11, 3, 12, '#00ff00'),
+                    (3, 11, 4, 12, '#000000'), (5, 11, 6, 12, '#000000'), (6, 11, 7, 12, '#00ff00'), (7, 11, 8, 12, '#000000'),
+                    (9, 11, 12, 12, '#000000'), (13, 11, 14, 12, '#000000'), (14, 11, 15, 12, '#00ff00'), (15, 11, 16, 12, '#000000'),
+                    (1, 12, 2, 13, '#000000'), (2, 12, 3, 13, '#00ff00'), (3, 12, 4, 13, '#000000'), (5, 12, 6, 13, '#000000'),
+                    (6, 12, 7, 13, '#00ff00'), (7, 12, 8, 13, '#000000'), (9, 12, 10, 13, '#000000'), (10, 12, 11, 13, '#00ff00'),
+                    (11, 12, 12, 13, '#000000'), (13, 12, 14, 13, '#000000'), (14, 12, 15, 13, '#00ff00'), (15, 12, 16, 13, '#000000'),
+                    (1, 13, 2, 14, '#000000'), (2, 13, 3, 14, '#00ff00'), (3, 13, 4, 14, '#000000'), (5, 13, 6, 14, '#000000'),
+                    (6, 13, 7, 14, '#00ff00'), (7, 13, 8, 14, '#000000'), (9, 13, 10, 14, '#000000'), (10, 13, 11, 14, '#00ff00'),
+                    (11, 13, 12, 14, '#000000'), (13, 13, 14, 14, '#000000'), (14, 13, 15, 14, '#00ff00'), (15, 13, 16, 14, '#000000'),
+                    (1, 14, 4, 15, '#000000'), (5, 14, 8, 15, '#000000'), (9, 14, 12, 15, '#000000'), (13, 14, 16, 15, '#000000'),
+                ),
+                'hardvar': (
+                    (1, 0, 15, 11, '#000000'), (2, 1, 14, 10, '#c0c0c0'), (3, 2, 13, 8, '#008080'), (4, 3, 7, 4, '#00c0c0'),
+                    (6, 11, 10, 12, '#000000'), (2, 12, 14, 15, '#000000'), (3, 12, 13, 14, '#c0c0c0'), (10, 13, 12, 14, '#00a000'),
+                ),
+                'hexedvar': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (3, 4, 5, 6, '#000080'), (6, 4, 8, 6, '#000080'),
+                    (9, 4, 11, 6, '#c00000'), (3, 8, 5, 10, '#000080'), (6, 8, 8, 10, '#c00000'), (9, 8, 11, 10, '#000080'),
+                    (3, 12, 13, 13, '#808080'),
+                ),
+                'icoconvvar': (
+                    (1, 1, 14, 2, 'black'), (1, 2, 2, 3, 'black'), (2, 2, 13, 3, 'white'), (13, 2, 14, 3, 'black'),
+                    (1, 3, 2, 4, 'black'), (2, 3, 3, 4, 'white'), (3, 3, 7, 4, '#ff0000'), (7, 3, 8, 4, 'white'),
+                    (8, 3, 12, 4, '#ffff00'), (12, 3, 13, 4, 'white'), (13, 3, 14, 4, 'black'), (1, 4, 2, 5, 'black'),
+                    (2, 4, 3, 5, 'white'), (3, 4, 7, 5, '#ff0000'), (7, 4, 8, 5, 'white'), (8, 4, 12, 5, '#ffff00'),
+                    (12, 4, 13, 5, 'white'), (13, 4, 14, 5, 'black'), (1, 5, 2, 6, 'black'), (2, 5, 3, 6, 'white'),
+                    (3, 5, 7, 6, '#ff0000'), (7, 5, 8, 6, 'white'), (8, 5, 12, 6, '#ffff00'), (12, 5, 13, 6, 'white'),
+                    (13, 5, 14, 6, 'black'), (1, 6, 2, 7, 'black'), (2, 6, 3, 7, 'white'), (3, 6, 7, 7, '#ff0000'),
+                    (7, 6, 8, 7, 'white'), (8, 6, 12, 7, '#ffff00'), (12, 6, 13, 7, 'white'), (13, 6, 14, 7, 'black'),
+                    (1, 7, 2, 8, 'black'), (2, 7, 13, 8, 'white'), (13, 7, 14, 8, 'black'), (1, 8, 2, 9, 'black'),
+                    (2, 8, 3, 9, 'white'), (3, 8, 7, 9, '#00c000'), (7, 8, 8, 9, 'white'), (8, 8, 12, 9, '#0050ff'),
+                    (12, 8, 13, 9, 'white'), (13, 8, 14, 9, 'black'), (1, 9, 2, 10, 'black'), (2, 9, 3, 10, 'white'),
+                    (3, 9, 7, 10, '#00c000'), (7, 9, 8, 10, 'white'), (8, 9, 12, 10, '#0050ff'), (12, 9, 13, 10, 'white'),
+                    (13, 9, 14, 10, 'black'), (1, 10, 2, 11, 'black'), (2, 10, 3, 11, 'white'), (3, 10, 7, 11, '#00c000'),
+                    (7, 10, 8, 11, 'white'), (8, 10, 12, 11, '#0050ff'), (12, 10, 13, 11, 'white'), (13, 10, 14, 11, 'black'),
+                    (1, 11, 2, 12, 'black'), (2, 11, 3, 12, 'white'), (3, 11, 7, 12, '#00c000'), (7, 11, 8, 12, 'white'),
+                    (8, 11, 12, 12, '#0050ff'), (12, 11, 13, 12, 'white'), (13, 11, 14, 12, 'black'), (1, 12, 2, 13, 'black'),
+                    (2, 12, 13, 13, 'white'), (13, 12, 14, 13, 'black'), (1, 13, 14, 14, 'black'),
+                ),
+                'iconedvar': (
+                    (0, 0, 16, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 3, 2, '#ffffff'), (3, 1, 4, 2, '#c0c0c0'),
+                    (4, 1, 6, 2, '#ffffff'), (6, 1, 7, 2, '#c0c0c0'), (7, 1, 9, 2, '#ffffff'), (9, 1, 10, 2, '#c0c0c0'),
+                    (10, 1, 12, 2, '#ffffff'), (12, 1, 13, 2, '#c0c0c0'), (13, 1, 15, 2, '#ffffff'), (15, 1, 16, 2, '#c0c0c0'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#c0c0c0'), (4, 2, 6, 3, '#ffffff'),
+                    (6, 2, 7, 3, '#c0c0c0'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#c0c0c0'), (10, 2, 12, 3, '#ffffff'),
+                    (12, 2, 13, 3, '#c0c0c0'), (13, 2, 15, 3, '#ffffff'), (15, 2, 16, 3, '#c0c0c0'), (0, 3, 1, 4, '#000000'),
+                    (1, 3, 16, 4, '#c0c0c0'), (0, 4, 1, 5, '#000000'), (1, 4, 3, 5, '#ffffff'), (3, 4, 4, 5, '#c0c0c0'),
+                    (4, 4, 12, 5, '#000000'), (12, 4, 13, 5, '#c0c0c0'), (13, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#c0c0c0'),
+                    (0, 5, 1, 6, '#000000'), (1, 5, 3, 6, '#ffffff'), (3, 5, 4, 6, '#c0c0c0'), (4, 5, 5, 6, '#000000'),
+                    (5, 5, 11, 6, '#ffd000'), (11, 5, 12, 6, '#000000'), (12, 5, 13, 6, '#c0c0c0'), (13, 5, 15, 6, '#ffffff'),
+                    (15, 5, 16, 6, '#c0c0c0'), (0, 6, 1, 7, '#000000'), (1, 6, 4, 7, '#c0c0c0'), (4, 6, 5, 7, '#000000'),
+                    (5, 6, 6, 7, '#ffd000'), (6, 6, 7, 7, '#000000'), (7, 6, 9, 7, '#ffd000'), (9, 6, 10, 7, '#000000'),
+                    (10, 6, 11, 7, '#ffd000'), (11, 6, 12, 7, '#000000'), (12, 6, 16, 7, '#c0c0c0'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 3, 8, '#ffffff'), (3, 7, 4, 8, '#c0c0c0'), (4, 7, 5, 8, '#000000'), (5, 7, 11, 8, '#ffd000'),
+                    (11, 7, 12, 8, '#000000'), (12, 7, 13, 8, '#c0c0c0'), (13, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#c0c0c0'),
+                    (0, 8, 1, 9, '#000000'), (1, 8, 3, 9, '#ffffff'), (3, 8, 4, 9, '#c0c0c0'), (4, 8, 5, 9, '#000000'),
+                    (5, 8, 11, 9, '#ffd000'), (11, 8, 12, 9, '#000000'), (12, 8, 13, 9, '#c0c0c0'), (13, 8, 15, 9, '#ffffff'),
+                    (15, 8, 16, 9, '#c0c0c0'), (0, 9, 1, 10, '#000000'), (1, 9, 4, 10, '#c0c0c0'), (4, 9, 5, 10, '#000000'),
+                    (5, 9, 6, 10, '#ffd000'), (6, 9, 10, 10, '#000000'), (10, 9, 11, 10, '#ffd000'), (11, 9, 12, 10, '#000000'),
+                    (12, 9, 16, 10, '#c0c0c0'), (0, 10, 1, 11, '#000000'), (1, 10, 3, 11, '#ffffff'), (3, 10, 4, 11, '#c0c0c0'),
+                    (4, 10, 5, 11, '#000000'), (5, 10, 11, 11, '#ffd000'), (11, 10, 12, 11, '#000000'), (12, 10, 13, 11, '#c0c0c0'),
+                    (13, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#c0c0c0'), (0, 11, 1, 12, '#000000'), (1, 11, 3, 12, '#ffffff'),
+                    (3, 11, 4, 12, '#c0c0c0'), (4, 11, 12, 12, '#000000'), (12, 11, 13, 12, '#c0c0c0'), (13, 11, 15, 12, '#ffffff'),
+                    (15, 11, 16, 12, '#c0c0c0'), (0, 12, 1, 13, '#000000'), (1, 12, 16, 13, '#c0c0c0'), (0, 13, 1, 14, '#000000'),
+                    (1, 13, 3, 14, '#ffffff'), (3, 13, 4, 14, '#c0c0c0'), (4, 13, 6, 14, '#ffffff'), (6, 13, 7, 14, '#c0c0c0'),
+                    (7, 13, 9, 14, '#ffffff'), (9, 13, 10, 14, '#c0c0c0'), (10, 13, 12, 14, '#ffffff'), (12, 13, 13, 14, '#c0c0c0'),
+                    (13, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#c0c0c0'), (0, 14, 1, 15, '#000000'), (1, 14, 3, 15, '#ffffff'),
+                    (3, 14, 4, 15, '#c0c0c0'), (4, 14, 6, 15, '#ffffff'), (6, 14, 7, 15, '#c0c0c0'), (7, 14, 9, 15, '#ffffff'),
+                    (9, 14, 10, 15, '#c0c0c0'), (10, 14, 12, 15, '#ffffff'), (12, 14, 13, 15, '#c0c0c0'), (13, 14, 15, 15, '#ffffff'),
+                    (15, 14, 16, 15, '#c0c0c0'), (0, 15, 1, 16, '#000000'), (1, 15, 15, 16, '#c0c0c0'), (15, 15, 16, 16, '#000000'),
+                ),
+                'imgedvar': (
+                    (1, 2, 15, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 14, 4, '#c8e6ff'), (14, 3, 15, 4, '#000000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 10, 5, '#c8e6ff'), (10, 4, 13, 5, '#ffff00'), (13, 4, 14, 5, '#c8e6ff'),
+                    (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 10, 6, '#c8e6ff'), (10, 5, 13, 6, '#ffff00'),
+                    (13, 5, 14, 6, '#c8e6ff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 10, 7, '#c8e6ff'),
+                    (10, 6, 13, 7, '#ffff00'), (13, 6, 14, 7, '#c8e6ff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 14, 8, '#c8e6ff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 5, 9, '#c8e6ff'),
+                    (5, 8, 7, 9, '#008000'), (7, 8, 14, 9, '#c8e6ff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 4, 10, '#c8e6ff'), (4, 9, 8, 10, '#008000'), (8, 9, 10, 10, '#c8e6ff'), (10, 9, 11, 10, '#008000'),
+                    (11, 9, 14, 10, '#c8e6ff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 4, 11, '#c8e6ff'),
+                    (4, 10, 12, 11, '#008000'), (12, 10, 14, 11, '#c8e6ff'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 3, 12, '#c8e6ff'), (3, 11, 13, 12, '#008000'), (13, 11, 14, 12, '#c8e6ff'), (14, 11, 15, 12, '#000000'),
+                    (1, 12, 2, 13, '#000000'), (2, 12, 14, 13, '#008000'), (14, 12, 15, 13, '#000000'), (1, 13, 15, 14, '#000000'),
+                ),
+                'it_menu': (
+                    (5, 3, 11, 4, '#000000'), (5, 4, 6, 5, '#000000'), (10, 4, 11, 5, '#000000'), (5, 5, 11, 6, '#000000'),
+                    (1, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 14, 8, '#800000'), (14, 7, 15, 8, '#000000'),
+                    (1, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 7, 10, '#e00000'), (7, 9, 9, 10, '#000000'),
+                    (9, 9, 14, 10, '#e00000'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 7, 11, '#e00000'),
+                    (7, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#e00000'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 14, 12, '#e00000'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 14, 13, '#e00000'),
+                    (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 14, 14, '#e00000'), (14, 13, 15, 14, '#000000'),
+                    (1, 14, 15, 15, '#000000'),
+                ),
+                'junkvar': (
+                    (6, 2, 15, 3, '#000000'), (6, 3, 7, 4, '#000000'), (7, 3, 14, 4, '#ffff80'), (14, 3, 15, 4, '#000000'),
+                    (1, 4, 7, 5, '#000000'), (7, 4, 14, 5, '#ffff80'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 14, 6, '#ffff80'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 14, 7, '#ffff80'),
+                    (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 4, 8, '#ffff80'), (4, 7, 11, 8, '#c00000'),
+                    (11, 7, 14, 8, '#ffff80'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 4, 9, '#ffff80'),
+                    (4, 8, 11, 9, '#c00000'), (11, 8, 14, 9, '#ffff80'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 14, 10, '#ffff80'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 4, 11, '#ffff80'),
+                    (4, 10, 11, 11, '#008000'), (11, 10, 14, 11, '#ffff80'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 4, 12, '#ffff80'), (4, 11, 11, 12, '#008000'), (11, 11, 14, 12, '#ffff80'), (14, 11, 15, 12, '#000000'),
+                    (1, 12, 2, 13, '#000000'), (2, 12, 14, 13, '#ffff80'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'),
+                    (2, 13, 14, 14, '#ffff80'), (14, 13, 15, 14, '#000000'), (1, 14, 15, 15, '#000000'),
+                ),
+                'kbbbvar': (
+                    (2, 2, 13, 3, '#000000'), (2, 3, 3, 4, '#000000'), (3, 3, 4, 4, '#800000'), (4, 3, 5, 4, '#000000'),
+                    (5, 3, 12, 4, '#ffff80'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'), (3, 4, 4, 5, '#800000'),
+                    (4, 4, 5, 5, '#000000'), (5, 4, 12, 5, '#ffff80'), (12, 4, 13, 5, '#000000'), (2, 5, 3, 6, '#000000'),
+                    (3, 5, 4, 6, '#800000'), (4, 5, 5, 6, '#000000'), (5, 5, 6, 6, '#ffff80'), (6, 5, 13, 6, '#000000'),
+                    (2, 6, 3, 7, '#000000'), (3, 6, 4, 7, '#800000'), (4, 6, 5, 7, '#000000'), (5, 6, 12, 7, '#ffff80'),
+                    (12, 6, 13, 7, '#000000'), (2, 7, 3, 8, '#000000'), (3, 7, 4, 8, '#800000'), (4, 7, 5, 8, '#000000'),
+                    (5, 7, 12, 8, '#ffff80'), (12, 7, 13, 8, '#000000'), (2, 8, 3, 9, '#000000'), (3, 8, 4, 9, '#800000'),
+                    (4, 8, 5, 9, '#000000'), (5, 8, 6, 9, '#ffff80'), (6, 8, 13, 9, '#000000'), (2, 9, 3, 10, '#000000'),
+                    (3, 9, 4, 10, '#800000'), (4, 9, 5, 10, '#000000'), (5, 9, 12, 10, '#ffff80'), (12, 9, 13, 10, '#000000'),
+                    (2, 10, 3, 11, '#000000'), (3, 10, 4, 11, '#800000'), (4, 10, 5, 11, '#000000'), (5, 10, 12, 11, '#ffff80'),
+                    (12, 10, 13, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 4, 12, '#800000'), (4, 11, 5, 12, '#000000'),
+                    (5, 11, 12, 12, '#ffff80'), (12, 11, 13, 12, '#000000'), (2, 12, 3, 13, '#000000'), (3, 12, 4, 13, '#800000'),
+                    (4, 12, 13, 13, '#000000'), (2, 13, 3, 14, '#000000'), (3, 13, 12, 14, '#800000'), (12, 13, 13, 14, '#000000'),
+                    (2, 14, 13, 15, '#000000'),
+                ),
+                'manageextensionsvar': (
+                    (2, 5, 12, 15, '#000000'), (3, 6, 11, 14, '#008080'), (5, 2, 9, 6, '#000000'), (6, 3, 8, 5, '#008080'),
+                    (12, 8, 15, 12, '#000000'), (12, 9, 14, 11, '#008080'),
+                ),
+                'mindmapvar': (
+                    (5, 6, 11, 10, '#000080'), (1, 1, 5, 4, '#87ceeb'), (11, 1, 15, 4, '#ffcc66'), (1, 12, 5, 15, '#99dd88'),
+                    (11, 12, 15, 15, '#ff9f9f'), (4, 4, 6, 6, '#000000'), (10, 4, 12, 6, '#000000'), (4, 10, 6, 12, '#000000'),
+                    (10, 10, 12, 12, '#000000'),
+                ),
+                'muapdash': (
+                    (5, 2, 11, 3, '#000000'), (3, 3, 5, 4, '#000000'), (5, 3, 11, 4, '#c0c0c0'), (11, 3, 13, 4, '#000000'),
+                    (2, 4, 4, 5, '#000000'), (4, 4, 6, 5, '#c0c0c0'), (6, 4, 10, 5, '#ffffff'), (10, 4, 12, 5, '#c0c0c0'),
+                    (12, 4, 14, 5, '#000000'), (1, 5, 3, 6, '#000000'), (3, 5, 4, 6, '#c0c0c0'), (4, 5, 7, 6, '#ffffff'),
+                    (7, 5, 8, 6, '#ffd000'), (8, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#c0c0c0'), (13, 5, 15, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 3, 7, '#c0c0c0'), (3, 6, 10, 7, '#ffffff'), (10, 6, 12, 7, '#e00000'),
+                    (12, 6, 13, 7, '#ffffff'), (13, 6, 14, 7, '#c0c0c0'), (14, 6, 15, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 3, 8, '#c0c0c0'), (3, 7, 4, 8, '#ffffff'), (4, 7, 5, 8, '#00c000'), (5, 7, 10, 8, '#ffffff'),
+                    (10, 7, 12, 8, '#e00000'), (12, 7, 13, 8, '#ffffff'), (13, 7, 15, 8, '#c0c0c0'), (15, 7, 16, 8, '#000000'),
+                    (0, 8, 1, 9, '#000000'), (1, 8, 2, 9, '#c0c0c0'), (2, 8, 9, 9, '#ffffff'), (9, 8, 11, 9, '#e00000'),
+                    (11, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#c0c0c0'), (15, 8, 16, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+                    (1, 9, 2, 10, '#c0c0c0'), (2, 9, 3, 10, '#ffffff'), (3, 9, 4, 10, '#00c000'), (4, 9, 9, 10, '#ffffff'),
+                    (9, 9, 10, 10, '#e00000'), (10, 9, 12, 10, '#ffffff'), (12, 9, 13, 10, '#e00000'), (13, 9, 14, 10, '#ffffff'),
+                    (14, 9, 15, 10, '#c0c0c0'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 2, 11, '#c0c0c0'),
+                    (2, 10, 7, 11, '#ffffff'), (7, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#c0c0c0'),
+                    (15, 10, 16, 11, '#000000'), (0, 11, 16, 12, '#000000'), (2, 13, 14, 14, '#000000'), (2, 14, 14, 15, '#000000'),
+                ),
+                'multifilevar': (
+                    (2, 0, 14, 16, '#000000'), (3, 1, 13, 15, '#ffffff'), (4, 3, 7, 4, '#0000c0'), (8, 3, 12, 4, '#008000'),
+                    (4, 6, 9, 7, '#c00000'), (4, 9, 11, 10, '#0000c0'), (4, 12, 8, 13, '#800080'),
+                ),
+                'netmonvar': (
+                    (0, 0, 16, 1, '#000000'), (0, 1, 16, 2, '#000000'), (0, 2, 5, 3, '#000000'), (5, 2, 7, 3, '#00ff00'),
+                    (7, 2, 16, 3, '#000000'), (0, 3, 5, 4, '#000000'), (5, 3, 7, 4, '#00ff00'), (7, 3, 16, 4, '#000000'),
+                    (0, 4, 4, 5, '#000000'), (4, 4, 8, 5, '#00ff00'), (8, 4, 9, 5, '#000000'), (9, 4, 11, 5, '#00ff00'),
+                    (11, 4, 16, 5, '#000000'), (0, 5, 4, 6, '#000000'), (4, 5, 5, 6, '#00ff00'), (5, 5, 7, 6, '#000000'),
+                    (7, 5, 8, 6, '#00ff00'), (8, 5, 9, 6, '#000000'), (9, 5, 12, 6, '#00ff00'), (12, 5, 16, 6, '#000000'),
+                    (0, 6, 1, 7, '#000000'), (1, 6, 5, 7, '#00ff00'), (5, 6, 7, 7, '#000000'), (7, 6, 8, 7, '#00ff00'),
+                    (8, 6, 9, 7, '#000000'), (9, 6, 10, 7, '#00ff00'), (10, 6, 11, 7, '#000000'), (11, 6, 15, 7, '#00ff00'),
+                    (15, 6, 16, 7, '#000000'), (0, 7, 7, 8, '#000000'), (7, 7, 10, 8, '#00ff00'), (10, 7, 16, 8, '#000000'),
+                    (0, 8, 7, 9, '#000000'), (7, 8, 9, 9, '#00ff00'), (9, 8, 16, 9, '#000000'), (0, 9, 8, 10, '#000000'),
+                    (8, 9, 9, 10, '#00ff00'), (9, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 15, 11, '#c0c0c0'),
+                    (15, 10, 16, 11, '#000000'), (0, 11, 16, 12, '#000000'), (7, 12, 9, 13, '#000000'), (7, 13, 9, 14, '#000000'),
+                    (2, 14, 14, 15, '#000000'), (2, 15, 4, 16, '#000000'), (12, 15, 14, 16, '#000000'),
+                ),
+                'netwvar': (
+                    (1, 2, 15, 3, '#c0c0c0'), (1, 3, 2, 4, '#c0c0c0'), (2, 3, 14, 4, '#000000'), (14, 3, 15, 4, '#c0c0c0'),
+                    (1, 4, 2, 5, '#c0c0c0'), (2, 4, 14, 5, '#000000'), (14, 4, 15, 5, '#c0c0c0'), (1, 5, 2, 6, '#c0c0c0'),
+                    (2, 5, 10, 6, '#000000'), (10, 5, 13, 6, '#00ff00'), (13, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#c0c0c0'),
+                    (1, 6, 2, 7, '#c0c0c0'), (2, 6, 10, 7, '#000000'), (10, 6, 11, 7, '#00ff00'), (11, 6, 12, 7, '#000000'),
+                    (12, 6, 14, 7, '#00ff00'), (14, 6, 15, 7, '#c0c0c0'), (1, 7, 2, 8, '#c0c0c0'), (2, 7, 9, 8, '#000000'),
+                    (9, 7, 11, 8, '#00ff00'), (11, 7, 14, 8, '#000000'), (14, 7, 15, 8, '#00ff00'), (1, 8, 2, 9, '#c0c0c0'),
+                    (2, 8, 4, 9, '#000000'), (4, 8, 7, 9, '#00ff00'), (7, 8, 9, 9, '#000000'), (9, 8, 10, 9, '#00ff00'),
+                    (10, 8, 14, 9, '#000000'), (14, 8, 15, 9, '#c0c0c0'), (1, 9, 2, 10, '#c0c0c0'), (2, 9, 3, 10, '#000000'),
+                    (3, 9, 5, 10, '#00ff00'), (5, 9, 6, 10, '#000000'), (6, 9, 9, 10, '#00ff00'), (9, 9, 14, 10, '#000000'),
+                    (14, 9, 15, 10, '#c0c0c0'), (1, 10, 2, 11, '#c0c0c0'), (2, 10, 4, 11, '#00ff00'), (4, 10, 8, 11, '#000000'),
+                    (8, 10, 9, 11, '#00ff00'), (9, 10, 14, 11, '#000000'), (14, 10, 15, 11, '#c0c0c0'), (1, 11, 2, 12, '#c0c0c0'),
+                    (2, 11, 3, 12, '#00ff00'), (3, 11, 14, 12, '#000000'), (14, 11, 15, 12, '#c0c0c0'), (1, 12, 2, 13, '#c0c0c0'),
+                    (2, 12, 14, 13, '#000000'), (14, 12, 15, 13, '#c0c0c0'), (1, 13, 15, 14, '#c0c0c0'),
+                ),
+                'notepadvar': (
+                    (3, 0, 4, 1, '#808080'), (6, 0, 7, 1, '#808080'), (9, 0, 10, 1, '#808080'), (12, 0, 13, 1, '#808080'),
+                    (1, 1, 3, 2, '#000000'), (3, 1, 4, 2, '#808080'), (4, 1, 6, 2, '#000000'), (6, 1, 7, 2, '#808080'),
+                    (7, 1, 9, 2, '#000000'), (9, 1, 10, 2, '#808080'), (10, 1, 12, 2, '#000000'), (12, 1, 13, 2, '#808080'),
+                    (13, 1, 15, 2, '#000000'), (1, 2, 2, 3, '#000000'), (2, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#808080'),
+                    (4, 2, 6, 3, '#ffffff'), (6, 2, 7, 3, '#808080'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#808080'),
+                    (10, 2, 12, 3, '#ffffff'), (12, 2, 13, 3, '#808080'), (13, 2, 14, 3, '#ffffff'), (14, 2, 15, 3, '#000000'),
+                    (1, 3, 2, 4, '#000000'), (2, 3, 14, 4, '#ffffff'), (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'),
+                    (2, 4, 14, 5, '#ffffff'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 3, 6, '#ffffff'),
+                    (3, 5, 10, 6, '#0000ff'), (10, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 3, 8, '#ffffff'),
+                    (3, 7, 13, 8, '#008000'), (13, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'),
+                    (2, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 3, 10, '#ffffff'),
+                    (3, 9, 8, 10, '#e00000'), (8, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'),
+                    (2, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'), (2, 11, 3, 12, '#ffffff'),
+                    (3, 11, 12, 12, '#0000ff'), (12, 11, 14, 12, '#ffffff'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'),
+                    (2, 12, 14, 13, '#ffffff'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 3, 14, '#ffffff'),
+                    (3, 13, 9, 14, '#008000'), (9, 13, 14, 14, '#ffffff'), (14, 13, 15, 14, '#000000'), (1, 14, 2, 15, '#000000'),
+                    (2, 14, 14, 15, '#ffffff'), (14, 14, 15, 15, '#000000'), (1, 15, 15, 16, '#000000'),
+                ),
+                'paintvar': (
+                    (1, 1, 15, 2, '#000000'), (1, 2, 2, 3, '#000000'), (2, 2, 14, 3, '#ffffff'), (14, 2, 15, 3, '#000000'),
+                    (1, 3, 2, 4, '#000000'), (2, 3, 4, 4, '#ffffff'), (4, 3, 8, 4, '#ff0000'), (8, 3, 11, 4, '#ffffff'),
+                    (11, 3, 13, 4, '#008000'), (13, 3, 14, 4, '#ffffff'), (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'),
+                    (2, 4, 3, 5, '#ffffff'), (3, 4, 9, 5, '#ff0000'), (9, 4, 10, 5, '#ffffff'), (10, 4, 14, 5, '#008000'),
+                    (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 3, 6, '#ffffff'), (3, 5, 9, 6, '#ff0000'),
+                    (9, 5, 13, 6, '#008000'), (13, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 3, 7, '#ffffff'), (3, 6, 8, 7, '#ff0000'), (8, 6, 12, 7, '#008000'), (12, 6, 14, 7, '#ffffff'),
+                    (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 3, 8, '#ffffff'), (3, 7, 7, 8, '#ff0000'),
+                    (7, 7, 11, 8, '#008000'), (11, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'),
+                    (2, 8, 4, 9, '#ffffff'), (4, 8, 6, 9, '#ff0000'), (6, 8, 10, 9, '#008000'), (10, 8, 14, 9, '#0000ff'),
+                    (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 5, 10, '#ffffff'), (5, 9, 9, 10, '#008000'),
+                    (9, 9, 14, 10, '#0000ff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 4, 11, '#ffffff'),
+                    (4, 10, 8, 11, '#008000'), (8, 10, 14, 11, '#0000ff'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 3, 12, '#ffffff'), (3, 11, 7, 12, '#008000'), (7, 11, 8, 12, '#ffffff'), (8, 11, 14, 12, '#0000ff'),
+                    (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 6, 13, '#008000'), (6, 12, 8, 13, '#ffffff'),
+                    (8, 12, 14, 13, '#0000ff'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'), (2, 13, 5, 14, '#008000'),
+                    (5, 13, 8, 14, '#ffffff'), (8, 13, 14, 14, '#0000ff'), (14, 13, 15, 14, '#000000'), (1, 14, 3, 15, '#000000'),
+                    (3, 14, 4, 15, '#008000'), (4, 14, 15, 15, '#000000'),
+                ),
+                'passfig': (
+                    (1, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 14, 9, '#ffffff'),
+                    (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'),
+                    (1, 10, 2, 11, '#000000'), (2, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'), (1, 11, 15, 12, '#000000'),
+                ),
+                'passfig1': (
+                    (1, 3, 13, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 12, 5, '#ffffff'), (12, 4, 13, 5, '#000000'),
+                    (1, 5, 2, 6, '#000000'), (2, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 12, 7, '#ffffff'), (12, 6, 13, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 12, 8, '#ffffff'),
+                    (12, 7, 13, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'),
+                    (1, 9, 2, 10, '#000000'), (2, 9, 10, 10, '#ffffff'), (10, 9, 14, 10, '#000000'), (1, 10, 11, 11, '#000000'),
+                    (11, 10, 13, 11, '#ffd700'), (13, 10, 15, 11, '#000000'), (9, 11, 10, 12, '#000000'), (10, 11, 14, 12, '#ffd700'),
+                    (14, 11, 15, 12, '#000000'), (9, 12, 10, 13, '#000000'), (10, 12, 14, 13, '#ffd700'), (14, 12, 15, 13, '#000000'),
+                    (9, 13, 11, 14, '#000000'), (11, 13, 13, 14, '#ffd700'), (13, 13, 15, 14, '#000000'), (10, 14, 14, 15, '#000000'),
+                ),
+                'passmngrr': (
+                    (4, 1, 12, 2, '#000000'), (3, 2, 4, 8, '#000000'), (12, 2, 13, 8, '#000000'), (5, 3, 6, 8, '#000000'),
+                    (10, 3, 11, 8, '#000000'), (6, 2, 10, 3, '#ffd800'), (4, 2, 5, 8, '#ffd800'), (11, 2, 12, 8, '#ffd800'),
+                    (1, 7, 15, 8, '#000000'), (1, 8, 2, 16, '#000000'), (14, 8, 15, 16, '#000000'), (1, 15, 15, 16, '#000000'),
+                    (2, 8, 14, 15, '#ffd800'), (7, 10, 9, 13, '#000000'),
+                ),
+                'pdfbulkvar': (
+                    (0, 0, 10, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 9, 2, '#ffffff'), (9, 1, 10, 2, '#000000'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 9, 3, '#ffffff'), (9, 2, 12, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+                    (1, 3, 9, 4, '#e00000'), (9, 3, 10, 4, '#000000'), (10, 3, 11, 4, '#ffffff'), (11, 3, 12, 4, '#000000'),
+                    (0, 4, 1, 5, '#000000'), (1, 4, 9, 5, '#e00000'), (9, 4, 10, 5, '#000000'), (10, 4, 11, 5, '#ffffff'),
+                    (11, 4, 14, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 9, 6, '#e00000'), (9, 5, 10, 6, '#000000'),
+                    (10, 5, 11, 6, '#ffffff'), (11, 5, 12, 6, '#000000'), (12, 5, 13, 6, '#ffffff'), (13, 5, 14, 6, '#000000'),
+                    (0, 6, 1, 7, '#000000'), (1, 6, 9, 7, '#ffffff'), (9, 6, 10, 7, '#000000'), (10, 6, 11, 7, '#ffffff'),
+                    (11, 6, 12, 7, '#000000'), (12, 6, 13, 7, '#ffffff'), (13, 6, 14, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 9, 8, '#ffffff'), (9, 7, 10, 8, '#000000'), (10, 7, 11, 8, '#ffffff'), (11, 7, 12, 8, '#000000'),
+                    (12, 7, 13, 8, '#ffffff'), (13, 7, 14, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 9, 9, '#ffffff'),
+                    (9, 8, 10, 9, '#000000'), (10, 8, 11, 9, '#ffffff'), (11, 8, 14, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+                    (1, 9, 9, 10, '#ffffff'), (9, 9, 10, 10, '#000000'), (10, 9, 11, 10, '#ffffff'), (11, 9, 14, 10, '#000000'),
+                    (0, 10, 1, 11, '#000000'), (1, 10, 9, 11, '#ffffff'), (9, 10, 13, 11, '#000000'), (13, 10, 14, 11, '#00c000'),
+                    (14, 10, 15, 11, '#000000'), (0, 11, 10, 12, '#000000'), (10, 11, 15, 12, '#00c000'), (15, 11, 16, 12, '#000000'),
+                    (2, 12, 3, 13, '#000000'), (3, 12, 9, 13, '#ffffff'), (9, 12, 10, 13, '#000000'), (10, 12, 15, 13, '#00c000'),
+                    (15, 12, 16, 13, '#000000'), (2, 13, 10, 14, '#000000'), (10, 13, 14, 14, '#00c000'), (14, 13, 16, 14, '#000000'),
+                    (4, 14, 5, 15, '#000000'), (5, 14, 9, 15, '#ffffff'), (9, 14, 15, 15, '#000000'), (4, 15, 14, 16, '#000000'),
+                ),
+                'pdfeditorVARvar': (
+                    (2, 1, 11, 2, '#000000'), (2, 2, 3, 3, '#000000'), (3, 2, 11, 3, '#ffffff'), (11, 2, 12, 3, '#000000'),
+                    (2, 3, 3, 4, '#000000'), (3, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 13, 5, '#ffffff'), (13, 4, 14, 5, '#000000'), (2, 5, 3, 6, '#000000'), (3, 5, 14, 6, '#ffffff'),
+                    (14, 5, 15, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'),
+                    (2, 7, 3, 8, '#000000'), (3, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 12, 9, '#c00000'),
+                    (12, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 12, 10, '#c00000'), (12, 9, 14, 10, '#ffffff'),
+                    (14, 9, 15, 10, '#000000'), (1, 10, 12, 11, '#c00000'), (12, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'),
+                    (1, 11, 12, 12, '#c00000'), (12, 11, 14, 12, '#ffffff'), (14, 11, 15, 12, '#000000'), (1, 12, 12, 13, '#c00000'),
+                    (12, 12, 14, 13, '#ffffff'), (14, 12, 15, 13, '#000000'), (2, 13, 3, 14, '#000000'), (3, 13, 14, 14, '#ffffff'),
+                    (14, 13, 15, 14, '#000000'), (2, 14, 3, 15, '#000000'), (3, 14, 14, 15, '#ffffff'), (14, 14, 15, 15, '#000000'),
+                    (2, 15, 15, 16, '#000000'),
+                ),
+                'pdftoexcelvar': (
+                    (0, 1, 7, 15, '#000000'), (1, 2, 6, 14, '#ffffff'), (2, 3, 5, 6, '#c00000'), (8, 1, 16, 15, '#000000'),
+                    (9, 2, 15, 14, '#ffffff'), (9, 5, 15, 6, '#008000'), (9, 9, 15, 10, '#008000'), (12, 2, 13, 14, '#008000'),
+                ),
+                'pdfvar': (
+                    (0, 1, 8, 15, '#000000'), (1, 2, 7, 14, '#ffffff'), (2, 3, 6, 6, '#c00000'), (8, 1, 16, 15, '#000000'),
+                    (9, 2, 15, 14, '#ffffff'), (10, 3, 14, 6, '#0040c0'), (2, 8, 6, 9, '#808080'), (2, 10, 6, 11, '#808080'),
+                    (10, 8, 14, 9, '#808080'), (10, 10, 14, 11, '#808080'),
+                ),
+                'pdfviewervar': (
+                    (2, 1, 11, 2, '#000000'), (2, 2, 3, 3, '#000000'), (3, 2, 11, 3, '#ffffff'), (11, 2, 12, 3, '#000000'),
+                    (2, 3, 3, 4, '#000000'), (3, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 13, 5, '#ffffff'), (13, 4, 14, 5, '#000000'), (2, 5, 3, 6, '#000000'), (3, 5, 14, 6, '#ffffff'),
+                    (14, 5, 15, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 4, 7, '#ffffff'), (4, 6, 13, 7, '#808080'),
+                    (13, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (2, 7, 3, 8, '#000000'), (3, 7, 9, 8, '#ffffff'),
+                    (9, 7, 13, 8, '#000000'), (13, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (2, 8, 3, 9, '#000000'),
+                    (3, 8, 8, 9, '#ffffff'), (8, 8, 15, 9, '#000000'), (2, 9, 3, 10, '#000000'), (3, 9, 4, 10, '#ffffff'),
+                    (4, 9, 7, 10, '#808080'), (7, 9, 10, 10, '#000000'), (10, 9, 12, 10, '#808080'), (12, 9, 15, 10, '#000000'),
+                    (2, 10, 3, 11, '#000000'), (3, 10, 7, 11, '#ffffff'), (7, 10, 9, 11, '#000000'), (9, 10, 13, 11, '#ffffff'),
+                    (13, 10, 15, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 7, 12, '#ffffff'), (7, 11, 9, 12, '#000000'),
+                    (9, 11, 13, 12, '#ffffff'), (13, 11, 15, 12, '#000000'), (2, 12, 3, 13, '#000000'), (3, 12, 4, 13, '#ffffff'),
+                    (4, 12, 7, 13, '#808080'), (7, 12, 10, 13, '#000000'), (10, 12, 12, 13, '#808080'), (12, 12, 15, 13, '#000000'),
+                    (2, 13, 3, 14, '#000000'), (3, 13, 8, 14, '#ffffff'), (8, 13, 15, 14, '#000000'), (2, 14, 3, 15, '#000000'),
+                    (3, 14, 9, 15, '#ffffff'), (9, 14, 13, 15, '#000000'), (13, 14, 14, 15, '#ffffff'), (14, 14, 15, 15, '#000000'),
+                    (2, 15, 15, 16, '#000000'),
+                ),
+                'pdfvwvar': (
+                    (2, 0, 14, 16, '#000000'), (3, 1, 13, 15, '#ffffff'), (4, 3, 12, 6, '#c00000'), (4, 8, 12, 9, '#808080'),
+                    (4, 10, 12, 11, '#808080'), (4, 12, 9, 13, '#808080'), (10, 10, 15, 15, '#ffd800'), (11, 11, 14, 14, '#000000'),
+                ),
+                'personaldriveVAR': (
+                    (4, 0, 8, 1, '#000000'), (3, 1, 5, 2, '#000000'), (5, 1, 7, 2, '#ffd000'), (7, 1, 9, 2, '#000000'),
+                    (3, 2, 4, 3, '#000000'), (4, 2, 8, 3, '#ffd000'), (8, 2, 9, 3, '#000000'), (3, 3, 4, 4, '#000000'),
+                    (4, 3, 8, 4, '#ffd000'), (8, 3, 9, 4, '#000000'), (3, 4, 5, 5, '#000000'), (5, 4, 7, 5, '#ffd000'),
+                    (7, 4, 9, 5, '#000000'), (2, 5, 10, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 9, 7, '#0000ff'),
+                    (9, 6, 11, 7, '#000000'), (0, 7, 3, 8, '#000000'), (3, 7, 10, 8, '#0000ff'), (10, 7, 16, 8, '#000000'),
+                    (0, 8, 2, 9, '#000000'), (2, 8, 10, 9, '#0000ff'), (10, 8, 12, 9, '#000000'), (12, 8, 15, 9, '#c0c0c0'),
+                    (15, 8, 16, 9, '#000000'), (0, 9, 12, 10, '#000000'), (12, 9, 15, 10, '#c0c0c0'), (15, 9, 16, 10, '#000000'),
+                    (0, 10, 1, 11, '#000000'), (1, 10, 12, 11, '#c0c0c0'), (12, 10, 14, 11, '#00ff00'), (14, 10, 15, 11, '#c0c0c0'),
+                    (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#c0c0c0'), (15, 11, 16, 12, '#000000'),
+                    (0, 12, 1, 13, '#000000'), (1, 12, 15, 13, '#808080'), (15, 12, 16, 13, '#000000'), (0, 13, 1, 14, '#000000'),
+                    (1, 13, 15, 14, '#c0c0c0'), (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+                ),
+                'planogram95var': (
+                    (0, 0, 16, 1, '#804000'), (0, 1, 1, 2, '#804000'), (5, 1, 8, 2, '#000000'), (15, 1, 16, 2, '#804000'),
+                    (0, 2, 1, 3, '#804000'), (2, 2, 6, 3, '#000000'), (6, 2, 7, 3, '#0000ff'), (7, 2, 8, 3, '#000000'),
+                    (15, 2, 16, 3, '#804000'), (0, 3, 1, 4, '#804000'), (2, 3, 3, 4, '#000000'), (3, 3, 4, 4, '#e00000'),
+                    (4, 3, 6, 4, '#000000'), (6, 3, 7, 4, '#0000ff'), (7, 3, 8, 4, '#000000'), (9, 3, 13, 4, '#000000'),
+                    (15, 3, 16, 4, '#804000'), (0, 4, 1, 5, '#804000'), (2, 4, 8, 5, '#000000'), (9, 4, 13, 5, '#000000'),
+                    (15, 4, 16, 5, '#804000'), (0, 5, 16, 6, '#804000'), (0, 6, 1, 7, '#804000'), (7, 6, 9, 7, '#000000'),
+                    (15, 6, 16, 7, '#804000'), (0, 7, 1, 8, '#804000'), (2, 7, 6, 8, '#000000'), (7, 7, 9, 8, '#000000'),
+                    (10, 7, 14, 8, '#000000'), (15, 7, 16, 8, '#804000'), (0, 8, 1, 9, '#804000'), (2, 8, 3, 9, '#000000'),
+                    (3, 8, 5, 9, '#ffd000'), (5, 8, 6, 9, '#000000'), (7, 8, 9, 9, '#000000'), (10, 8, 11, 9, '#000000'),
+                    (11, 8, 13, 9, '#4080ff'), (13, 8, 14, 9, '#000000'), (15, 8, 16, 9, '#804000'), (0, 9, 1, 10, '#804000'),
+                    (2, 9, 6, 10, '#000000'), (7, 9, 9, 10, '#000000'), (10, 9, 14, 10, '#000000'), (15, 9, 16, 10, '#804000'),
+                    (0, 10, 16, 11, '#804000'), (0, 11, 1, 12, '#804000'), (5, 11, 9, 12, '#000000'), (15, 11, 16, 12, '#804000'),
+                    (0, 12, 1, 13, '#804000'), (2, 12, 4, 13, '#000000'), (5, 12, 6, 13, '#000000'), (6, 12, 8, 13, '#e00000'),
+                    (8, 12, 9, 13, '#000000'), (10, 12, 14, 13, '#000000'), (15, 12, 16, 13, '#804000'), (0, 13, 1, 14, '#804000'),
+                    (2, 13, 4, 14, '#000000'), (5, 13, 6, 14, '#000000'), (6, 13, 8, 14, '#e00000'), (8, 13, 9, 14, '#000000'),
+                    (10, 13, 11, 14, '#000000'), (11, 13, 13, 14, '#ffd000'), (13, 13, 14, 14, '#000000'), (15, 13, 16, 14, '#804000'),
+                    (0, 14, 1, 15, '#804000'), (2, 14, 4, 15, '#000000'), (5, 14, 9, 15, '#000000'), (10, 14, 14, 15, '#000000'),
+                    (15, 14, 16, 15, '#804000'), (0, 15, 16, 16, '#804000'),
+                ),
+                'plotterVAR': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (3, 9, 5, 14, '#0000ff'), (6, 5, 8, 14, '#e00000'),
+                    (9, 7, 11, 14, '#008000'), (12, 3, 14, 14, '#ff8000'),
+                ),
+                'postmanvar': (
+                    (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 15, 3, '#ffffff'), (15, 2, 16, 3, '#000000'),
+                    (0, 3, 1, 4, '#000000'), (1, 3, 10, 4, '#ffffff'), (10, 3, 11, 4, '#0000ff'), (11, 3, 15, 4, '#ffffff'),
+                    (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 10, 5, '#ffffff'), (10, 4, 12, 5, '#0000ff'),
+                    (12, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 2, 6, '#ffffff'),
+                    (2, 5, 13, 6, '#0000ff'), (13, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+                    (1, 6, 2, 7, '#ffffff'), (2, 6, 13, 7, '#0000ff'), (13, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'),
+                    (0, 7, 1, 8, '#000000'), (1, 7, 10, 8, '#ffffff'), (10, 7, 12, 8, '#0000ff'), (12, 7, 15, 8, '#ffffff'),
+                    (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 5, 9, '#ffffff'), (5, 8, 6, 9, '#00c000'),
+                    (6, 8, 10, 9, '#ffffff'), (10, 8, 11, 9, '#0000ff'), (11, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 4, 10, '#ffffff'), (4, 9, 6, 10, '#00c000'), (6, 9, 15, 10, '#ffffff'),
+                    (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 3, 11, '#ffffff'), (3, 10, 14, 11, '#00c000'),
+                    (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 3, 12, '#ffffff'),
+                    (3, 11, 14, 12, '#00c000'), (14, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+                    (1, 12, 4, 13, '#ffffff'), (4, 12, 6, 13, '#00c000'), (6, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'),
+                    (0, 13, 1, 14, '#000000'), (1, 13, 5, 14, '#ffffff'), (5, 13, 6, 14, '#00c000'), (6, 13, 15, 14, '#ffffff'),
+                    (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+                ),
+                'proc_varr': (
+                    (1, 1, 15, 2, '#c0c0c0'), (1, 2, 2, 3, '#c0c0c0'), (2, 2, 14, 3, '#000000'), (14, 2, 15, 3, '#c0c0c0'),
+                    (1, 3, 2, 4, '#c0c0c0'), (2, 3, 10, 4, '#000000'), (10, 3, 12, 4, '#00ff00'), (12, 3, 14, 4, '#000000'),
+                    (14, 3, 15, 4, '#c0c0c0'), (1, 4, 2, 5, '#c0c0c0'), (2, 4, 10, 5, '#000000'), (10, 4, 11, 5, '#00ff00'),
+                    (11, 4, 12, 5, '#000000'), (12, 4, 13, 5, '#00ff00'), (13, 4, 14, 5, '#000000'), (14, 4, 15, 5, '#c0c0c0'),
+                    (1, 5, 2, 6, '#c0c0c0'), (2, 5, 9, 6, '#000000'), (9, 5, 11, 6, '#00ff00'), (11, 5, 13, 6, '#000000'),
+                    (13, 5, 14, 6, '#00ff00'), (14, 5, 15, 6, '#c0c0c0'), (1, 6, 2, 7, '#c0c0c0'), (2, 6, 9, 7, '#000000'),
+                    (9, 6, 10, 7, '#00ff00'), (10, 6, 14, 7, '#000000'), (14, 6, 15, 7, '#00ff00'), (1, 7, 2, 8, '#c0c0c0'),
+                    (2, 7, 4, 8, '#000000'), (4, 7, 7, 8, '#00ff00'), (7, 7, 8, 8, '#000000'), (8, 7, 10, 8, '#00ff00'),
+                    (10, 7, 14, 8, '#000000'), (14, 7, 15, 8, '#c0c0c0'), (1, 8, 2, 9, '#c0c0c0'), (2, 8, 4, 9, '#000000'),
+                    (4, 8, 5, 9, '#00ff00'), (5, 8, 6, 9, '#000000'), (6, 8, 9, 9, '#00ff00'), (9, 8, 14, 9, '#000000'),
+                    (14, 8, 15, 9, '#c0c0c0'), (1, 9, 2, 10, '#c0c0c0'), (2, 9, 3, 10, '#000000'), (3, 9, 5, 10, '#00ff00'),
+                    (5, 9, 7, 10, '#000000'), (7, 9, 15, 10, '#00ffff'), (1, 10, 2, 11, '#c0c0c0'), (2, 10, 8, 11, '#00ffff'),
+                    (8, 10, 14, 11, '#000000'), (14, 10, 15, 11, '#c0c0c0'), (1, 11, 2, 12, '#c0c0c0'), (2, 11, 3, 12, '#00ff00'),
+                    (3, 11, 14, 12, '#000000'), (14, 11, 15, 12, '#c0c0c0'), (1, 12, 2, 13, '#c0c0c0'), (2, 12, 3, 13, '#00ff00'),
+                    (3, 12, 14, 13, '#000000'), (14, 12, 15, 13, '#c0c0c0'), (1, 13, 2, 14, '#c0c0c0'), (2, 13, 14, 14, '#000000'),
+                    (14, 13, 15, 14, '#c0c0c0'), (1, 14, 15, 15, '#c0c0c0'),
+                ),
+                'programmercalcvar': (
+                    (2, 0, 14, 1, '#000000'), (2, 15, 14, 16, '#000000'), (2, 0, 3, 16, '#000000'), (13, 0, 14, 16, '#000000'),
+                    (3, 1, 13, 15, '#c0c0c0'), (4, 2, 12, 5, '#ffffff'), (5, 3, 6, 4, '#000000'), (8, 3, 9, 4, '#000000'),
+                    (10, 3, 11, 4, '#000000'), (4, 7, 6, 9, '#800080'), (7, 7, 9, 9, '#0000ff'), (10, 7, 12, 9, '#ff0000'),
+                    (4, 10, 6, 12, '#800080'), (7, 10, 9, 12, '#0000ff'), (10, 10, 12, 12, '#ff0000'),
+                ),
+                'projmanvar': (
+                    (1, 2, 15, 15, '#000000'), (2, 3, 14, 14, '#ffffff'), (2, 3, 14, 6, '#000080'), (4, 8, 6, 10, '#c00000'),
+                    (8, 8, 10, 10, '#808080'), (4, 11, 6, 13, '#808080'), (8, 11, 12, 13, '#008000'),
+                ),
+                'pwdchkVAR': (
+                    (3, 7, 13, 8, '#000000'), (3, 8, 4, 9, '#000000'), (4, 8, 12, 9, '#ffd700'), (12, 8, 13, 9, '#000000'),
+                    (3, 9, 4, 10, '#000000'), (4, 9, 7, 10, '#ffd700'), (7, 9, 9, 10, '#000000'), (9, 9, 12, 10, '#ffd700'),
+                    (12, 9, 13, 10, '#000000'), (3, 10, 4, 11, '#000000'), (4, 10, 7, 11, '#ffd700'), (7, 10, 9, 11, '#000000'),
+                    (9, 10, 12, 11, '#ffd700'), (12, 10, 13, 11, '#000000'), (3, 11, 4, 12, '#000000'), (4, 11, 7, 12, '#ffd700'),
+                    (7, 11, 9, 12, '#000000'), (9, 11, 12, 12, '#ffd700'), (12, 11, 13, 12, '#000000'), (3, 12, 4, 13, '#000000'),
+                    (4, 12, 7, 13, '#ffd700'), (7, 12, 9, 13, '#000000'), (9, 12, 12, 13, '#ffd700'), (12, 12, 13, 13, '#000000'),
+                    (3, 13, 4, 14, '#000000'), (4, 13, 12, 14, '#ffd700'), (12, 13, 13, 14, '#000000'), (3, 14, 13, 15, '#000000'),
+                ),
+                'pxvar': (
+                    (0, 0, 13, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 4, 2, '#e00000'), (4, 1, 7, 2, '#ffd000'),
+                    (7, 1, 10, 2, '#00c000'), (10, 1, 13, 2, '#0000ff'), (0, 2, 1, 3, '#000000'), (1, 2, 4, 3, '#e00000'),
+                    (4, 2, 7, 3, '#ffd000'), (7, 2, 10, 3, '#00c000'), (10, 2, 13, 3, '#0000ff'), (0, 3, 1, 4, '#000000'),
+                    (1, 3, 4, 4, '#e00000'), (4, 3, 7, 4, '#ffd000'), (7, 3, 10, 4, '#00c000'), (10, 3, 13, 4, '#0000ff'),
+                    (0, 4, 1, 5, '#000000'), (1, 4, 4, 5, '#0000ff'), (4, 4, 7, 5, '#e00000'), (7, 4, 10, 5, '#ffd000'),
+                    (10, 4, 13, 5, '#00c000'), (0, 5, 1, 6, '#000000'), (1, 5, 4, 6, '#0000ff'), (4, 5, 7, 6, '#e00000'),
+                    (7, 5, 10, 6, '#ffd000'), (10, 5, 13, 6, '#00c000'), (0, 6, 1, 7, '#000000'), (1, 6, 4, 7, '#0000ff'),
+                    (4, 6, 7, 7, '#e00000'), (7, 6, 10, 7, '#ffd000'), (10, 6, 13, 7, '#00c000'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 4, 8, '#00c000'), (4, 7, 7, 8, '#0000ff'), (7, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'),
+                    (14, 7, 15, 8, '#ffd000'), (15, 7, 16, 8, '#e00000'), (0, 8, 1, 9, '#000000'), (1, 8, 4, 9, '#00c000'),
+                    (4, 8, 7, 9, '#0000ff'), (7, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'), (13, 8, 16, 9, '#ffd000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 4, 10, '#00c000'), (4, 9, 7, 10, '#0000ff'), (7, 9, 12, 10, '#ffffff'),
+                    (12, 9, 16, 10, '#ffd000'), (0, 10, 1, 11, '#000000'), (1, 10, 11, 11, '#ffffff'), (11, 10, 15, 11, '#ffd000'),
+                    (0, 11, 1, 12, '#000000'), (1, 11, 10, 12, '#ffffff'), (10, 11, 14, 12, '#ffd000'), (0, 12, 9, 13, '#000000'),
+                    (9, 12, 13, 13, '#ffd000'), (8, 13, 12, 14, '#ffd000'), (7, 14, 11, 15, '#ffd000'), (7, 15, 8, 16, '#000000'),
+                    (8, 15, 10, 16, '#ffd000'),
+                ),
+                'readervar': (
+                    (2, 1, 11, 2, '#000000'), (2, 2, 3, 3, '#000000'), (3, 2, 11, 3, '#ffffff'), (11, 2, 12, 3, '#000000'),
+                    (2, 3, 3, 4, '#000000'), (3, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 4, 5, '#ffffff'), (4, 4, 13, 5, '#2b579a'), (13, 4, 14, 5, '#000000'), (2, 5, 3, 6, '#000000'),
+                    (3, 5, 14, 6, '#2b579a'), (14, 5, 15, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 4, 7, '#ffffff'),
+                    (4, 6, 13, 7, '#2b579a'), (13, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (2, 7, 3, 8, '#000000'),
+                    (3, 7, 4, 8, '#ffffff'), (4, 7, 13, 8, '#217346'), (13, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'),
+                    (2, 8, 3, 9, '#000000'), (3, 8, 14, 9, '#217346'), (14, 8, 15, 9, '#000000'), (2, 9, 3, 10, '#000000'),
+                    (3, 9, 4, 10, '#ffffff'), (4, 9, 13, 10, '#217346'), (13, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'),
+                    (2, 10, 3, 11, '#000000'), (3, 10, 4, 11, '#ffffff'), (4, 10, 13, 11, '#d24726'), (13, 10, 14, 11, '#ffffff'),
+                    (14, 10, 15, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 14, 12, '#d24726'), (14, 11, 15, 12, '#000000'),
+                    (2, 12, 3, 13, '#000000'), (3, 12, 4, 13, '#ffffff'), (4, 12, 13, 13, '#d24726'), (13, 12, 14, 13, '#ffffff'),
+                    (14, 12, 15, 13, '#000000'), (2, 13, 3, 14, '#000000'), (3, 13, 14, 14, '#ffffff'), (14, 13, 15, 14, '#000000'),
+                    (2, 14, 3, 15, '#000000'), (3, 14, 14, 15, '#ffffff'), (14, 14, 15, 15, '#000000'), (2, 15, 15, 16, '#000000'),
+                ),
+                'recoveryVarr': (
+                    (1, 8, 15, 15, '#000000'), (2, 9, 14, 14, '#c0c0c0'), (3, 11, 9, 12, '#808080'), (11, 11, 13, 12, '#00c000'),
+                    (7, 0, 9, 4, '#008000'), (5, 4, 11, 5, '#008000'), (6, 5, 10, 6, '#008000'), (7, 6, 9, 7, '#008000'),
+                ),
+                'regtestvar': (
+                    (0, 2, 16, 14, '#000000'), (1, 3, 15, 13, '#ffffff'), (3, 5, 5, 7, '#000080'), (6, 5, 7, 11, '#000080'),
+                    (8, 7, 10, 9, '#c00000'), (11, 5, 13, 11, '#000080'), (3, 9, 5, 11, '#ffff00'),
+                ),
+                'repbldvar': (
+                    (2, 1, 13, 2, '#000000'), (2, 2, 3, 3, '#000000'), (3, 2, 12, 3, '#ffffff'), (12, 2, 13, 3, '#000000'),
+                    (2, 3, 3, 4, '#000000'), (3, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (2, 4, 3, 5, '#000000'),
+                    (3, 4, 4, 5, '#ffffff'), (4, 4, 12, 5, '#000080'), (12, 4, 13, 5, '#000000'), (2, 5, 3, 6, '#000000'),
+                    (3, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 12, 7, '#ffffff'),
+                    (12, 6, 13, 7, '#000000'), (2, 7, 3, 8, '#000000'), (3, 7, 4, 8, '#ffffff'), (4, 7, 12, 8, '#808080'),
+                    (12, 7, 13, 8, '#000000'), (2, 8, 3, 9, '#000000'), (3, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'),
+                    (2, 9, 3, 10, '#000000'), (3, 9, 8, 10, '#ffffff'), (8, 9, 14, 10, '#000000'), (2, 10, 3, 11, '#000000'),
+                    (3, 10, 4, 11, '#ffffff'), (4, 10, 8, 11, '#808080'), (8, 10, 9, 11, '#000000'), (9, 10, 13, 11, '#ffff00'),
+                    (13, 10, 14, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 8, 12, '#ffffff'), (8, 11, 9, 12, '#000000'),
+                    (9, 11, 13, 12, '#ffff00'), (13, 11, 14, 12, '#000000'), (2, 12, 3, 13, '#000000'), (3, 12, 8, 13, '#ffffff'),
+                    (8, 12, 9, 13, '#000000'), (9, 12, 13, 13, '#ffff00'), (13, 12, 14, 13, '#000000'), (2, 13, 9, 14, '#000000'),
+                    (9, 13, 13, 14, '#ffff00'), (13, 13, 14, 14, '#000000'), (8, 14, 14, 15, '#000000'),
+                ),
+                'replfindvar': (
+                    (1, 2, 11, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 10, 4, '#ffffff'), (10, 3, 11, 4, '#000000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 10, 5, '#ffffff'), (10, 4, 11, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 3, 6, '#ffffff'), (3, 5, 10, 6, '#808080'), (10, 5, 11, 6, '#000000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 8, 7, '#ffffff'), (8, 6, 12, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 7, 8, '#ffffff'),
+                    (7, 7, 13, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'), (3, 8, 7, 9, '#808080'),
+                    (7, 8, 9, 9, '#000000'), (9, 8, 10, 9, '#808080'), (10, 8, 13, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 7, 10, '#ffffff'), (7, 9, 9, 10, '#000000'), (9, 9, 10, 10, '#ffffff'), (10, 9, 13, 10, '#000000'),
+                    (1, 10, 2, 11, '#000000'), (2, 10, 7, 11, '#ffffff'), (7, 10, 13, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 3, 12, '#ffffff'), (3, 11, 8, 12, '#808080'), (8, 11, 14, 12, '#000000'), (1, 12, 2, 13, '#000000'),
+                    (2, 12, 10, 13, '#ffffff'), (10, 12, 11, 13, '#000000'), (12, 12, 15, 13, '#000000'), (1, 13, 11, 14, '#000000'),
+                    (13, 13, 16, 14, '#000000'), (14, 14, 16, 15, '#000000'), (15, 15, 16, 16, '#000000'),
+                ),
+                'rnvar': (
+                    (1, 1, 10, 15, '#000000'), (2, 2, 9, 14, '#ffffff'), (3, 4, 8, 5, '#808080'), (3, 6, 8, 7, '#808080'),
+                    (9, 8, 15, 15, '#000000'), (10, 9, 14, 14, '#ffd800'), (11, 11, 13, 12, '#000080'),
+                ),
+                'rszbvar': (
+                    (1, 1, 11, 2, '#000000'), (1, 2, 2, 3, '#000000'), (2, 2, 10, 3, '#c8e6ff'), (10, 2, 11, 3, '#000000'),
+                    (1, 3, 2, 4, '#000000'), (2, 3, 10, 4, '#c8e6ff'), (10, 3, 11, 4, '#000000'), (12, 3, 14, 4, '#c00000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 10, 5, '#c8e6ff'), (10, 4, 11, 5, '#000000'), (11, 4, 13, 5, '#c00000'),
+                    (1, 5, 2, 6, '#000000'), (2, 5, 10, 6, '#c8e6ff'), (10, 5, 12, 6, '#c00000'), (1, 6, 2, 7, '#000000'),
+                    (2, 6, 6, 7, '#c8e6ff'), (6, 6, 9, 7, '#000000'), (9, 6, 11, 7, '#c00000'), (11, 6, 15, 7, '#000000'),
+                    (1, 7, 2, 8, '#000000'), (2, 7, 6, 8, '#c8e6ff'), (6, 7, 7, 8, '#000000'), (7, 7, 8, 8, '#ffff80'),
+                    (8, 7, 10, 8, '#c00000'), (10, 7, 14, 8, '#ffff80'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'),
+                    (2, 8, 6, 9, '#c8e6ff'), (6, 8, 7, 9, '#000000'), (7, 8, 9, 9, '#c00000'), (9, 8, 14, 9, '#ffff80'),
+                    (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 6, 10, '#c8e6ff'), (6, 9, 8, 10, '#c00000'),
+                    (8, 9, 14, 10, '#ffff80'), (14, 9, 15, 10, '#000000'), (1, 10, 5, 11, '#000000'), (5, 10, 7, 11, '#c00000'),
+                    (7, 10, 14, 11, '#ffff80'), (14, 10, 15, 11, '#000000'), (4, 11, 6, 12, '#c00000'), (6, 11, 7, 12, '#000000'),
+                    (7, 11, 14, 12, '#ffff80'), (14, 11, 15, 12, '#000000'), (3, 12, 5, 13, '#c00000'), (6, 12, 7, 13, '#000000'),
+                    (7, 12, 14, 13, '#ffff80'), (14, 12, 15, 13, '#000000'), (3, 13, 4, 14, '#c00000'), (6, 13, 7, 14, '#000000'),
+                    (7, 13, 14, 14, '#ffff80'), (14, 13, 15, 14, '#000000'), (6, 14, 15, 15, '#000000'),
+                ),
+                'screenvar': (
+                    (1, 3, 13, 13, '#000000'), (2, 4, 12, 12, '#808080'), (13, 5, 15, 11, '#000000'), (5, 6, 9, 10, '#ff0000'),
+                ),
+                'scrpVar': (
+                    (0, 1, 16, 15, '#000000'), (1, 2, 15, 4, '#000080'), (1, 4, 15, 14, '#000000'), (2, 6, 3, 7, '#c0c0c0'),
+                    (3, 7, 4, 8, '#c0c0c0'), (2, 8, 3, 9, '#c0c0c0'), (5, 8, 9, 9, '#c0c0c0'), (12, 2, 14, 3, '#ffffff'),
+                ),
+                'shellvar': (
+                    (1, 2, 15, 3, '#c0c0c0'), (1, 3, 15, 4, '#c0c0c0'), (1, 4, 2, 5, '#c0c0c0'), (2, 4, 14, 5, '#000000'),
+                    (14, 4, 15, 5, '#c0c0c0'), (1, 5, 2, 6, '#c0c0c0'), (2, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#c0c0c0'),
+                    (1, 6, 2, 7, '#c0c0c0'), (2, 6, 14, 7, '#000000'), (14, 6, 15, 7, '#c0c0c0'), (1, 7, 2, 8, '#c0c0c0'),
+                    (2, 7, 14, 8, '#000000'), (14, 7, 15, 8, '#c0c0c0'), (1, 8, 2, 9, '#c0c0c0'), (2, 8, 14, 9, '#000000'),
+                    (14, 8, 15, 9, '#c0c0c0'), (1, 9, 2, 10, '#c0c0c0'), (2, 9, 14, 10, '#000000'), (14, 9, 15, 10, '#c0c0c0'),
+                    (1, 10, 2, 11, '#c0c0c0'), (2, 10, 14, 11, '#000000'), (14, 10, 15, 11, '#c0c0c0'), (1, 11, 2, 12, '#c0c0c0'),
+                    (2, 11, 14, 12, '#000000'), (14, 11, 15, 12, '#c0c0c0'), (1, 12, 2, 13, '#c0c0c0'), (2, 12, 14, 13, '#000000'),
+                    (14, 12, 15, 13, '#c0c0c0'), (1, 13, 15, 14, '#c0c0c0'),
+                ),
+                'shiftplvar': (
+                    (3, 0, 5, 1, '#000000'), (11, 0, 13, 1, '#000000'), (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'),
+                    (1, 2, 3, 3, '#e00000'), (3, 2, 5, 3, '#000000'), (5, 2, 11, 3, '#e00000'), (11, 2, 13, 3, '#000000'),
+                    (13, 2, 15, 3, '#e00000'), (15, 2, 16, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 15, 4, '#e00000'),
+                    (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#e00000'), (15, 4, 16, 5, '#000000'),
+                    (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+                    (1, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 2, 8, '#ffffff'),
+                    (2, 7, 9, 8, '#0000ff'), (9, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+                    (1, 8, 2, 9, '#ffffff'), (2, 8, 9, 9, '#0000ff'), (9, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#ffffff'), (6, 9, 14, 10, '#00c000'), (14, 9, 15, 10, '#ffffff'),
+                    (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 6, 11, '#ffffff'), (6, 10, 14, 11, '#00c000'),
+                    (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 2, 12, '#ffffff'),
+                    (2, 11, 7, 12, '#ff8000'), (7, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+                    (1, 12, 2, 13, '#ffffff'), (2, 12, 7, 13, '#ff8000'), (7, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'),
+                    (0, 13, 1, 14, '#000000'), (1, 13, 8, 14, '#ffffff'), (8, 13, 14, 14, '#0000ff'), (14, 13, 15, 14, '#ffffff'),
+                    (15, 13, 16, 14, '#000000'), (0, 14, 1, 15, '#000000'), (1, 14, 8, 15, '#ffffff'), (8, 14, 14, 15, '#0000ff'),
+                    (14, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'), (0, 15, 16, 16, '#000000'),
+                ),
+                'sqlcrvar': (
+                    (1, 0, 10, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 10, 2, '#ffffff'), (10, 1, 11, 2, '#000000'),
+                    (1, 2, 2, 3, '#000000'), (2, 2, 11, 3, '#ffffff'), (11, 2, 12, 3, '#000000'), (1, 3, 2, 4, '#000000'),
+                    (2, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 3, 5, '#ffffff'),
+                    (3, 4, 9, 5, '#0000ff'), (9, 4, 12, 5, '#ffffff'), (12, 4, 13, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 3, 7, '#ffffff'),
+                    (3, 6, 10, 7, '#000000'), (10, 6, 12, 7, '#ffffff'), (12, 6, 13, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'), (14, 7, 15, 8, '#ffd000'), (15, 7, 16, 8, '#e00000'),
+                    (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'), (3, 8, 8, 9, '#0000ff'), (8, 8, 12, 9, '#ffffff'),
+                    (12, 8, 13, 9, '#000000'), (13, 8, 14, 9, '#ffd000'), (14, 8, 15, 9, '#e00000'), (15, 8, 16, 9, '#ffd000'),
+                    (1, 9, 2, 10, '#000000'), (2, 9, 12, 10, '#ffffff'), (12, 9, 16, 10, '#ffd000'), (1, 10, 2, 11, '#000000'),
+                    (2, 10, 3, 11, '#ffffff'), (3, 10, 10, 11, '#000000'), (10, 10, 11, 11, '#ffffff'), (11, 10, 15, 11, '#ffd000'),
+                    (1, 11, 2, 12, '#000000'), (2, 11, 10, 12, '#ffffff'), (10, 11, 14, 12, '#ffd000'), (1, 12, 2, 13, '#000000'),
+                    (2, 12, 9, 13, '#ffffff'), (9, 12, 13, 13, '#ffd000'), (1, 13, 2, 14, '#000000'), (2, 13, 8, 14, '#ffffff'),
+                    (8, 13, 12, 14, '#ffd000'), (12, 13, 13, 14, '#000000'), (1, 14, 2, 15, '#000000'), (2, 14, 7, 15, '#ffffff'),
+                    (7, 14, 8, 15, '#ffd000'), (8, 14, 9, 15, '#000000'), (9, 14, 11, 15, '#ffd000'), (11, 14, 12, 15, '#ffffff'),
+                    (12, 14, 13, 15, '#000000'), (1, 15, 2, 16, '#000000'), (2, 15, 7, 16, '#ffffff'), (7, 15, 8, 16, '#000000'),
+                    (8, 15, 10, 16, '#ffd000'), (10, 15, 12, 16, '#ffffff'), (12, 15, 13, 16, '#000000'),
+                ),
+                'sqldesignerVARIABLE': (
+                    (0, 0, 8, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 7, 2, '#000080'), (7, 1, 8, 2, '#000000'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 7, 3, '#000080'), (7, 2, 8, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+                    (1, 3, 7, 4, '#ffffff'), (7, 3, 8, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 2, 5, '#ffffff'),
+                    (2, 4, 6, 5, '#808080'), (6, 4, 7, 5, '#ffffff'), (7, 4, 12, 5, '#000000'), (0, 5, 1, 6, '#000000'),
+                    (1, 5, 7, 6, '#ffffff'), (7, 5, 8, 6, '#000000'), (11, 5, 12, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+                    (1, 6, 2, 7, '#ffffff'), (2, 6, 6, 7, '#808080'), (6, 6, 7, 7, '#ffffff'), (7, 6, 8, 7, '#000000'),
+                    (11, 6, 12, 7, '#000000'), (0, 7, 8, 8, '#000000'), (11, 7, 12, 8, '#000000'), (8, 8, 16, 9, '#000000'),
+                    (8, 9, 9, 10, '#000000'), (9, 9, 15, 10, '#000080'), (15, 9, 16, 10, '#000000'), (8, 10, 9, 11, '#000000'),
+                    (9, 10, 15, 11, '#000080'), (15, 10, 16, 11, '#000000'), (8, 11, 9, 12, '#000000'), (9, 11, 15, 12, '#ffffff'),
+                    (15, 11, 16, 12, '#000000'), (8, 12, 9, 13, '#000000'), (9, 12, 10, 13, '#ffffff'), (10, 12, 14, 13, '#808080'),
+                    (14, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'), (8, 13, 9, 14, '#000000'), (9, 13, 15, 14, '#ffffff'),
+                    (15, 13, 16, 14, '#000000'), (8, 14, 9, 15, '#000000'), (9, 14, 10, 15, '#ffffff'), (10, 14, 14, 15, '#808080'),
+                    (14, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'), (8, 15, 16, 16, '#000000'),
+                ),
+                'sqldiagramvaR': (
+                    (5, 0, 11, 1, '#000000'), (5, 1, 6, 2, '#000000'), (6, 1, 10, 2, '#ffd000'), (10, 1, 11, 2, '#000000'),
+                    (5, 2, 6, 3, '#000000'), (6, 2, 10, 3, '#ffd000'), (10, 2, 11, 3, '#000000'), (5, 3, 11, 4, '#000000'),
+                    (8, 4, 9, 5, '#000000'), (8, 5, 9, 6, '#000000'), (8, 6, 9, 7, '#000000'), (8, 7, 9, 8, '#000000'),
+                    (3, 8, 14, 9, '#000000'), (3, 9, 4, 10, '#000000'), (13, 9, 14, 10, '#000000'), (3, 10, 4, 11, '#000000'),
+                    (13, 10, 14, 11, '#000000'), (0, 11, 6, 12, '#000000'), (10, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+                    (1, 12, 5, 13, '#4080ff'), (5, 12, 6, 13, '#000000'), (10, 12, 11, 13, '#000000'), (11, 12, 15, 13, '#00c000'),
+                    (15, 12, 16, 13, '#000000'), (0, 13, 1, 14, '#000000'), (1, 13, 5, 14, '#4080ff'), (5, 13, 6, 14, '#000000'),
+                    (10, 13, 11, 14, '#000000'), (11, 13, 15, 14, '#00c000'), (15, 13, 16, 14, '#000000'), (0, 14, 6, 15, '#000000'),
+                    (10, 14, 16, 15, '#000000'),
+                ),
+                'sqlexecwdVAR': (
+                    (1, 0, 9, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 9, 2, '#fff080'), (9, 1, 10, 2, '#000000'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 9, 3, '#fff080'), (9, 2, 10, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+                    (1, 3, 9, 4, '#ffd000'), (9, 3, 10, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 9, 5, '#ffd000'),
+                    (9, 4, 10, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 9, 6, '#c09000'), (9, 5, 10, 6, '#000000'),
+                    (0, 6, 1, 7, '#000000'), (1, 6, 8, 7, '#ffd000'), (8, 6, 10, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 8, 8, '#ffd000'), (8, 7, 11, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 8, 9, '#c09000'),
+                    (8, 8, 9, 9, '#000000'), (9, 8, 11, 9, '#00c000'), (11, 8, 13, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+                    (1, 9, 8, 10, '#ffd000'), (8, 9, 9, 10, '#000000'), (9, 9, 12, 10, '#00c000'), (12, 9, 15, 10, '#000000'),
+                    (0, 10, 1, 11, '#000000'), (1, 10, 8, 11, '#ffd000'), (8, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#00c000'),
+                    (14, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 8, 12, '#ffd000'), (8, 11, 9, 12, '#000000'),
+                    (9, 11, 15, 12, '#00c000'), (15, 11, 16, 12, '#000000'), (0, 12, 9, 13, '#000000'), (9, 12, 13, 13, '#00c000'),
+                    (13, 12, 16, 13, '#000000'), (8, 13, 9, 14, '#000000'), (9, 13, 11, 14, '#00c000'), (11, 13, 14, 14, '#000000'),
+                    (8, 14, 9, 15, '#000000'), (9, 14, 10, 15, '#00c000'), (10, 14, 12, 15, '#000000'), (8, 15, 11, 16, '#000000'),
+                ),
+                'sqllvar': (
+                    (2, 0, 10, 1, '#000000'), (1, 1, 11, 12, '#000000'), (2, 12, 10, 13, '#000000'), (2, 2, 10, 12, '#ffd000'),
+                    (2, 1, 10, 3, '#fff080'), (2, 5, 10, 6, '#c09000'), (2, 8, 10, 9, '#c09000'), (3, 3, 5, 4, '#ffffff'),
+                    (6, 7, 16, 16, '#000000'), (7, 8, 15, 15, '#000080'), (7, 8, 15, 10, '#4060e0'), (13, 8, 14, 9, '#c0c0c0'),
+                    (8, 11, 9, 12, '#00ff00'), (9, 12, 10, 13, '#00ff00'), (8, 13, 9, 14, '#00ff00'), (11, 13, 14, 14, '#ffffff'),
+                ),
+                'sqlmanagerVARIABLE': (
+                    (3, 1, 13, 2, '#000000'), (2, 2, 14, 15, '#000000'), (3, 15, 13, 16, '#000000'), (3, 3, 13, 15, '#ffd000'),
+                    (3, 2, 13, 4, '#fff080'), (3, 6, 13, 7, '#c09000'), (3, 9, 13, 10, '#c09000'), (3, 12, 13, 13, '#c09000'),
+                ),
+                'stickyvar': (
+                    (2, 2, 15, 3, '#000000'), (2, 3, 3, 4, '#000000'), (3, 3, 14, 4, '#ffff88'), (14, 3, 15, 4, '#000000'),
+                    (2, 4, 3, 5, '#000000'), (3, 4, 14, 5, '#ffff88'), (14, 4, 15, 5, '#000000'), (2, 5, 3, 6, '#000000'),
+                    (3, 5, 14, 6, '#ffff88'), (14, 5, 15, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 14, 7, '#ffff88'),
+                    (14, 6, 15, 7, '#000000'), (2, 7, 3, 8, '#000000'), (3, 7, 14, 8, '#ffff88'), (14, 7, 15, 8, '#000000'),
+                    (2, 8, 3, 9, '#000000'), (3, 8, 14, 9, '#ffff88'), (14, 8, 15, 9, '#000000'), (2, 9, 3, 10, '#000000'),
+                    (3, 9, 14, 10, '#ffff88'), (14, 9, 15, 10, '#000000'), (2, 10, 3, 11, '#000000'), (3, 10, 10, 11, '#ffff88'),
+                    (10, 10, 15, 11, '#000000'), (2, 11, 3, 12, '#000000'), (3, 11, 10, 12, '#ffff88'), (10, 11, 11, 12, '#000000'),
+                    (11, 11, 12, 12, '#e0d850'), (12, 11, 14, 12, '#000000'), (2, 12, 3, 13, '#000000'), (3, 12, 10, 13, '#ffff88'),
+                    (10, 12, 13, 13, '#000000'), (2, 13, 3, 14, '#000000'), (3, 13, 10, 14, '#ffff88'), (10, 13, 12, 14, '#000000'),
+                    (2, 14, 11, 15, '#000000'),
+                ),
+                'stprcdvar': (
+                    (13, 1, 15, 2, '#e00000'), (12, 2, 16, 3, '#e00000'), (1, 3, 12, 4, '#000000'), (12, 3, 16, 4, '#e00000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 13, 5, '#808080'), (13, 4, 15, 5, '#e00000'), (1, 5, 2, 6, '#000000'),
+                    (2, 5, 6, 6, '#808080'), (6, 5, 9, 6, '#ffffff'), (9, 5, 13, 6, '#808080'), (13, 5, 14, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 5, 7, '#808080'), (5, 6, 6, 7, '#ffffff'), (6, 6, 9, 7, '#000000'),
+                    (9, 6, 10, 7, '#ffffff'), (10, 6, 13, 7, '#808080'), (13, 6, 14, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+                    (2, 7, 4, 8, '#808080'), (4, 7, 5, 8, '#ffffff'), (5, 7, 10, 8, '#000000'), (10, 7, 11, 8, '#ffffff'),
+                    (11, 7, 13, 8, '#808080'), (13, 7, 14, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 4, 9, '#808080'),
+                    (4, 8, 5, 9, '#ffffff'), (5, 8, 10, 9, '#000000'), (10, 8, 11, 9, '#ffffff'), (11, 8, 13, 9, '#808080'),
+                    (13, 8, 14, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 4, 10, '#808080'), (4, 9, 5, 10, '#ffffff'),
+                    (5, 9, 10, 10, '#000000'), (10, 9, 11, 10, '#ffffff'), (11, 9, 13, 10, '#808080'), (13, 9, 14, 10, '#000000'),
+                    (1, 10, 2, 11, '#000000'), (2, 10, 5, 11, '#808080'), (5, 10, 6, 11, '#ffffff'), (6, 10, 9, 11, '#000000'),
+                    (9, 10, 10, 11, '#ffffff'), (10, 10, 13, 11, '#808080'), (13, 10, 14, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 6, 12, '#808080'), (6, 11, 9, 12, '#ffffff'), (9, 11, 13, 12, '#808080'), (13, 11, 14, 12, '#000000'),
+                    (1, 12, 14, 13, '#000000'),
+                ),
+                'termadm': (
+                    (0, 3, 6, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 5, 5, '#ffd000'), (5, 4, 7, 5, '#000000'),
+                    (0, 5, 1, 6, '#000000'), (1, 5, 6, 6, '#ffd000'), (6, 5, 15, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+                    (1, 6, 9, 7, '#ffd000'), (9, 6, 12, 7, '#000000'), (12, 6, 14, 7, '#ffd000'), (14, 6, 15, 7, '#000000'),
+                    (0, 7, 1, 8, '#000000'), (1, 7, 8, 8, '#ffd000'), (8, 7, 9, 8, '#000000'), (9, 7, 12, 8, '#c0e0ff'),
+                    (12, 7, 13, 8, '#000000'), (13, 7, 14, 8, '#ffd000'), (14, 7, 15, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+                    (1, 8, 7, 9, '#ffd000'), (7, 8, 8, 9, '#000000'), (8, 8, 13, 9, '#c0e0ff'), (13, 8, 15, 9, '#000000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffd000'), (7, 9, 8, 10, '#000000'), (8, 9, 13, 10, '#c0e0ff'),
+                    (13, 9, 15, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 7, 11, '#ffd000'), (7, 10, 8, 11, '#000000'),
+                    (8, 10, 13, 11, '#c0e0ff'), (13, 10, 15, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 8, 12, '#ffd000'),
+                    (8, 11, 9, 12, '#000000'), (9, 11, 12, 12, '#c0e0ff'), (12, 11, 13, 12, '#000000'), (13, 11, 14, 12, '#804000'),
+                    (14, 11, 15, 12, '#000000'), (0, 12, 1, 13, '#000000'), (1, 12, 9, 13, '#ffd000'), (9, 12, 12, 13, '#000000'),
+                    (12, 12, 15, 13, '#804000'), (0, 13, 1, 14, '#000000'), (1, 13, 12, 14, '#ffd000'), (12, 13, 16, 14, '#804000'),
+                    (0, 14, 13, 15, '#000000'), (13, 14, 16, 15, '#804000'), (14, 15, 16, 16, '#804000'),
+                ),
+                'testvarr': (
+                    (0, 0, 10, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 10, 2, '#ffffff'), (10, 1, 11, 2, '#000000'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 5, 3, '#ffffff'), (5, 2, 8, 3, '#0000ff'), (8, 2, 11, 3, '#ffffff'),
+                    (11, 2, 12, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 4, 4, '#ffffff'), (4, 3, 5, 4, '#0000ff'),
+                    (5, 3, 8, 4, '#ffffff'), (8, 3, 9, 4, '#0000ff'), (9, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'),
+                    (0, 4, 1, 5, '#000000'), (1, 4, 8, 5, '#ffffff'), (8, 4, 9, 5, '#0000ff'), (9, 4, 12, 5, '#ffffff'),
+                    (12, 4, 13, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 7, 6, '#ffffff'), (7, 5, 8, 6, '#0000ff'),
+                    (8, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 6, 7, '#ffffff'),
+                    (6, 6, 7, 7, '#0000ff'), (7, 6, 12, 7, '#ffffff'), (12, 6, 13, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+                    (1, 7, 6, 8, '#ffffff'), (6, 7, 7, 8, '#0000ff'), (7, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'),
+                    (0, 8, 1, 9, '#000000'), (1, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'), (14, 8, 15, 9, '#ffd000'),
+                    (15, 8, 16, 9, '#e00000'), (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#ffffff'), (6, 9, 7, 10, '#0000ff'),
+                    (7, 9, 12, 10, '#ffffff'), (12, 9, 13, 10, '#000000'), (13, 9, 16, 10, '#ffd000'), (0, 10, 1, 11, '#000000'),
+                    (1, 10, 12, 11, '#ffffff'), (12, 10, 16, 11, '#ffd000'), (0, 11, 1, 12, '#000000'), (1, 11, 11, 12, '#ffffff'),
+                    (11, 11, 15, 12, '#ffd000'), (0, 12, 1, 13, '#000000'), (1, 12, 10, 13, '#ffffff'), (10, 12, 14, 13, '#ffd000'),
+                    (0, 13, 1, 14, '#000000'), (1, 13, 9, 14, '#ffffff'), (9, 13, 13, 14, '#ffd000'), (0, 14, 1, 15, '#000000'),
+                    (1, 14, 8, 15, '#ffffff'), (8, 14, 12, 15, '#ffd000'), (12, 14, 13, 15, '#000000'), (0, 15, 1, 16, '#000000'),
+                    (1, 15, 8, 16, '#ffffff'), (8, 15, 9, 16, '#000000'), (9, 15, 11, 16, '#ffd000'), (11, 15, 12, 16, '#ffffff'),
+                    (12, 15, 13, 16, '#000000'),
+                ),
+                'testvarr2': (
+                    (1, 0, 13, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 13, 2, '#ffffff'), (13, 1, 14, 2, '#000000'),
+                    (1, 2, 2, 3, '#000000'), (2, 2, 6, 3, '#ffffff'), (6, 2, 8, 3, '#00c000'), (8, 2, 14, 3, '#ffffff'),
+                    (14, 2, 15, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 5, 4, '#ffffff'), (5, 3, 7, 4, '#00c000'),
+                    (7, 3, 9, 4, '#ffffff'), (9, 3, 13, 4, '#808080'), (13, 3, 15, 4, '#ffffff'), (15, 3, 16, 4, '#000000'),
+                    (1, 4, 2, 5, '#000000'), (2, 4, 3, 5, '#ffffff'), (3, 4, 6, 5, '#00c000'), (6, 4, 15, 5, '#ffffff'),
+                    (15, 4, 16, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 4, 6, '#ffffff'), (4, 5, 5, 6, '#00c000'),
+                    (5, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 15, 7, '#ffffff'),
+                    (15, 6, 16, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'),
+                    (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'), (3, 8, 4, 9, '#e00000'), (4, 8, 5, 9, '#ffffff'),
+                    (5, 8, 7, 9, '#e00000'), (7, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+                    (2, 9, 4, 10, '#ffffff'), (4, 9, 6, 10, '#e00000'), (6, 9, 9, 10, '#ffffff'), (9, 9, 13, 10, '#808080'),
+                    (13, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#ffffff'),
+                    (3, 10, 6, 11, '#e00000'), (6, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+                    (2, 11, 3, 12, '#ffffff'), (3, 11, 4, 12, '#e00000'), (4, 11, 6, 12, '#ffffff'), (6, 11, 8, 12, '#00c000'),
+                    (8, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 5, 13, '#ffffff'),
+                    (5, 12, 7, 13, '#00c000'), (7, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'), (1, 13, 2, 14, '#000000'),
+                    (2, 13, 3, 14, '#ffffff'), (3, 13, 6, 14, '#00c000'), (6, 13, 9, 14, '#ffffff'), (9, 13, 13, 14, '#808080'),
+                    (13, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'), (1, 14, 2, 15, '#000000'), (2, 14, 4, 15, '#ffffff'),
+                    (4, 14, 5, 15, '#00c000'), (5, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'), (1, 15, 2, 16, '#000000'),
+                    (2, 15, 15, 16, '#ffffff'), (15, 15, 16, 16, '#000000'),
+                ),
+                'tichetvar': (
+                    (0, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 5, 5, '#ffd000'), (5, 4, 6, 5, '#000000'),
+                    (6, 4, 15, 5, '#ffd000'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffd000'),
+                    (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 5, 7, '#ffd000'), (5, 6, 6, 7, '#000000'),
+                    (6, 6, 7, 7, '#ffd000'), (7, 6, 14, 7, '#800000'), (14, 6, 15, 7, '#ffd000'), (15, 6, 16, 7, '#000000'),
+                    (1, 7, 15, 8, '#ffd000'), (1, 8, 5, 9, '#ffd000'), (5, 8, 6, 9, '#000000'), (6, 8, 15, 9, '#ffd000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffd000'), (7, 9, 12, 10, '#800000'), (12, 9, 15, 10, '#ffd000'),
+                    (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 5, 11, '#ffd000'), (5, 10, 6, 11, '#000000'),
+                    (6, 10, 15, 11, '#ffd000'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#ffd000'),
+                    (15, 11, 16, 12, '#000000'), (0, 12, 16, 13, '#000000'),
+                ),
+                'timelinevar': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (7, 3, 9, 9, '#000080'), (8, 8, 12, 10, '#000080'),
+                    (2, 2, 14, 3, '#808080'),
+                ),
+                'timetrackerVARRR': (
+                    (4, 0, 12, 1, '#000000'), (2, 1, 4, 2, '#000000'), (12, 1, 14, 2, '#000000'), (1, 2, 2, 14, '#000000'),
+                    (14, 2, 15, 14, '#000000'), (2, 14, 14, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (7, 4, 9, 9, '#000080'),
+                    (9, 8, 12, 9, '#000080'), (7, 0, 9, 1, '#c00000'),
+                ),
+                'todovar': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (3, 4, 6, 7, '#000080'), (7, 5, 13, 6, '#808080'),
+                    (3, 9, 6, 12, '#000080'), (7, 10, 13, 11, '#808080'), (4, 5, 5, 6, '#ffffff'),
+                ),
+                'topologyVAR': (
+                    (0, 1, 7, 2, '#000000'), (9, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 6, 3, '#00c0c0'),
+                    (6, 2, 7, 3, '#000000'), (9, 2, 10, 3, '#000000'), (10, 2, 15, 3, '#00c0c0'), (15, 2, 16, 3, '#000000'),
+                    (0, 3, 1, 4, '#000000'), (1, 3, 6, 4, '#00c0c0'), (6, 3, 7, 4, '#000000'), (9, 3, 10, 4, '#000000'),
+                    (10, 3, 15, 4, '#00c0c0'), (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 6, 5, '#008080'),
+                    (6, 4, 10, 5, '#000000'), (10, 4, 15, 5, '#008080'), (15, 4, 16, 5, '#000000'), (0, 5, 7, 6, '#000000'),
+                    (9, 5, 16, 6, '#000000'), (4, 6, 5, 7, '#000000'), (10, 6, 12, 7, '#000000'), (5, 7, 6, 8, '#000000'),
+                    (10, 7, 11, 8, '#000000'), (5, 8, 7, 9, '#000000'), (9, 8, 11, 9, '#000000'), (6, 9, 7, 10, '#000000'),
+                    (9, 9, 10, 10, '#000000'), (5, 10, 12, 11, '#000000'), (5, 11, 6, 12, '#000000'), (6, 11, 11, 12, '#00c0c0'),
+                    (11, 11, 12, 12, '#000000'), (5, 12, 6, 13, '#000000'), (6, 12, 11, 13, '#00c0c0'), (11, 12, 12, 13, '#000000'),
+                    (5, 13, 6, 14, '#000000'), (6, 13, 11, 14, '#008080'), (11, 13, 12, 14, '#000000'), (5, 14, 12, 15, '#000000'),
+                ),
+                'trafficvar': (
+                    (0, 0, 16, 16, '#000000'), (1, 1, 15, 15, '#004000'), (2, 11, 4, 14, '#00ff00'), (4, 8, 6, 11, '#00ff00'),
+                    (6, 5, 8, 8, '#00ff00'), (8, 7, 10, 10, '#00ff00'), (10, 3, 12, 6, '#00ff00'), (12, 6, 14, 9, '#ff4040'),
+                ),
+                'trmn': (
+                    (1, 2, 15, 14, '#808080'), (2, 3, 14, 13, '#000000'), (3, 5, 5, 6, '#c0c0c0'), (4, 6, 6, 7, '#c0c0c0'),
+                    (3, 7, 5, 8, '#c0c0c0'), (7, 9, 11, 10, '#c0c0c0'),
+                ),
+                'user_menu': (
+                    (0, 0, 9, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 8, 2, '#ffffff'), (8, 1, 9, 2, '#000000'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 2, 3, '#ffffff'), (2, 2, 7, 3, '#808080'), (7, 2, 8, 3, '#ffffff'),
+                    (8, 2, 9, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 8, 4, '#ffffff'), (8, 3, 9, 4, '#000000'),
+                    (0, 4, 1, 5, '#000000'), (1, 4, 2, 5, '#ffffff'), (2, 4, 7, 5, '#808080'), (7, 4, 8, 5, '#ffffff'),
+                    (8, 4, 9, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 7, 6, '#ffffff'), (7, 5, 16, 6, '#000000'),
+                    (0, 6, 1, 7, '#000000'), (1, 6, 2, 7, '#ffffff'), (2, 6, 7, 7, '#808080'), (7, 6, 8, 7, '#000000'),
+                    (8, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#ffffff'),
+                    (7, 7, 8, 8, '#000000'), (8, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+                    (1, 8, 7, 9, '#ffffff'), (7, 8, 8, 9, '#000000'), (8, 8, 9, 9, '#ffffff'), (9, 8, 14, 9, '#808080'),
+                    (14, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'), (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffffff'),
+                    (7, 9, 8, 10, '#000000'), (8, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (0, 10, 8, 11, '#000000'),
+                    (8, 10, 9, 11, '#ffffff'), (9, 10, 14, 11, '#808080'), (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'),
+                    (5, 11, 6, 12, '#00c000'), (7, 11, 8, 12, '#000000'), (8, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'),
+                    (2, 12, 7, 13, '#00c000'), (7, 12, 8, 13, '#000000'), (8, 12, 9, 13, '#ffffff'), (9, 12, 14, 13, '#808080'),
+                    (14, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'), (2, 13, 7, 14, '#00c000'), (7, 13, 8, 14, '#000000'),
+                    (8, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'), (5, 14, 6, 15, '#00c000'), (7, 14, 8, 15, '#000000'),
+                    (8, 14, 9, 15, '#ffffff'), (9, 14, 14, 15, '#808080'), (14, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'),
+                    (7, 15, 16, 16, '#000000'),
+                ),
+                'verscontrVAR': (
+                    (3, 1, 5, 15, '#000000'), (2, 1, 6, 4, '#000080'), (2, 12, 6, 15, '#000080'), (11, 4, 13, 9, '#000000'),
+                    (10, 2, 14, 5, '#008000'), (5, 9, 13, 10, '#000000'),
+                ),
+                'videoVAR': (
+                    (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#000000'),
+                    (4, 2, 6, 3, '#ffffff'), (6, 2, 7, 3, '#000000'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#000000'),
+                    (10, 2, 12, 3, '#ffffff'), (12, 2, 13, 3, '#000000'), (13, 2, 15, 3, '#ffffff'), (15, 2, 16, 3, '#000000'),
+                    (0, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#4060a0'), (15, 4, 16, 5, '#000000'),
+                    (0, 5, 1, 6, '#000000'), (1, 5, 6, 6, '#4060a0'), (6, 5, 8, 6, '#ffffff'), (8, 5, 15, 6, '#4060a0'),
+                    (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 6, 7, '#4060a0'), (6, 6, 10, 7, '#ffffff'),
+                    (10, 6, 15, 7, '#4060a0'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 6, 8, '#4060a0'),
+                    (6, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#e00000'), (9, 7, 11, 8, '#ffffff'), (11, 7, 15, 8, '#4060a0'),
+                    (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 6, 9, '#4060a0'), (6, 8, 7, 9, '#ffffff'),
+                    (7, 8, 10, 9, '#e00000'), (10, 8, 12, 9, '#ffffff'), (12, 8, 15, 9, '#4060a0'), (15, 8, 16, 9, '#000000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#4060a0'), (6, 9, 7, 10, '#ffffff'), (7, 9, 8, 10, '#e00000'),
+                    (8, 9, 10, 10, '#ffffff'), (10, 9, 15, 10, '#4060a0'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'),
+                    (1, 10, 6, 11, '#4060a0'), (6, 10, 9, 11, '#ffffff'), (9, 10, 15, 11, '#4060a0'), (15, 10, 16, 11, '#000000'),
+                    (0, 11, 1, 12, '#000000'), (1, 11, 6, 12, '#4060a0'), (6, 11, 7, 12, '#ffffff'), (7, 11, 15, 12, '#4060a0'),
+                    (15, 11, 16, 12, '#000000'), (0, 12, 16, 13, '#000000'), (0, 13, 1, 14, '#000000'), (1, 13, 3, 14, '#ffffff'),
+                    (3, 13, 4, 14, '#000000'), (4, 13, 6, 14, '#ffffff'), (6, 13, 7, 14, '#000000'), (7, 13, 9, 14, '#ffffff'),
+                    (9, 13, 10, 14, '#000000'), (10, 13, 12, 14, '#ffffff'), (12, 13, 13, 14, '#000000'), (13, 13, 15, 14, '#ffffff'),
+                    (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+                ),
+                'vscodevar': (
+                    (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 13, 3, '#000080'), (13, 2, 14, 3, '#c0c0c0'),
+                    (14, 2, 15, 3, '#000080'), (15, 2, 16, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 15, 4, '#000080'),
+                    (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#000000'),
+                    (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+                    (1, 6, 2, 7, '#ffffff'), (2, 6, 8, 7, '#0000ff'), (8, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'),
+                    (0, 7, 1, 8, '#000000'), (1, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+                    (1, 8, 4, 9, '#ffffff'), (4, 8, 12, 9, '#c0a000'), (12, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'),
+                    (1, 10, 4, 11, '#ffffff'), (4, 10, 10, 11, '#00c000'), (10, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'),
+                    (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+                    (1, 12, 2, 13, '#ffffff'), (2, 12, 7, 13, '#0000ff'), (7, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'),
+                    (0, 13, 1, 14, '#000000'), (1, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+                ),
+                'wbpvar': (
+                    (1, 2, 15, 3, '#000000'), (1, 3, 2, 4, '#000000'), (2, 3, 12, 4, '#ffffff'), (12, 3, 14, 4, '#c00000'),
+                    (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 5, 5, '#ffffff'), (5, 4, 7, 5, '#c00000'),
+                    (7, 4, 11, 5, '#ffffff'), (11, 4, 15, 5, '#c00000'), (1, 5, 2, 6, '#000000'), (2, 5, 4, 6, '#ffffff'),
+                    (4, 5, 8, 6, '#c00000'), (8, 5, 10, 6, '#ffffff'), (10, 5, 14, 6, '#c00000'), (14, 5, 15, 6, '#000000'),
+                    (1, 6, 2, 7, '#000000'), (2, 6, 4, 7, '#ffffff'), (4, 6, 13, 7, '#c00000'), (13, 6, 14, 7, '#ffffff'),
+                    (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'), (2, 7, 3, 8, '#ffffff'), (3, 7, 6, 8, '#c00000'),
+                    (6, 7, 7, 8, '#ffffff'), (7, 7, 12, 8, '#c00000'), (12, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'),
+                    (1, 8, 2, 9, '#000000'), (2, 8, 6, 9, '#c00000'), (6, 8, 8, 9, '#ffffff'), (8, 8, 11, 9, '#c00000'),
+                    (11, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 5, 10, '#c00000'),
+                    (5, 9, 9, 10, '#ffffff'), (9, 9, 10, 10, '#c00000'), (10, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'),
+                    (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#ffffff'), (3, 10, 4, 11, '#c00000'), (4, 10, 14, 11, '#ffffff'),
+                    (14, 10, 15, 11, '#000000'), (1, 11, 15, 12, '#000000'), (7, 12, 9, 13, '#000000'), (6, 13, 8, 14, '#000000'),
+                    (9, 13, 10, 14, '#000000'), (5, 14, 7, 15, '#000000'), (10, 14, 11, 15, '#000000'), (5, 15, 6, 16, '#000000'),
+                    (11, 15, 12, 16, '#000000'),
+                ),
+                'wordtoPDFFFVAR': (
+                    (2, 0, 14, 16, '#000000'), (3, 1, 13, 15, '#ffffff'), (4, 3, 12, 4, '#808080'), (4, 5, 12, 6, '#808080'),
+                    (4, 7, 10, 8, '#808080'), (3, 10, 13, 15, '#c00000'), (5, 11, 11, 14, '#ffffff'),
+                ),
+                'xlcvarrrr': (
+                    (1, 1, 15, 15, '#000000'), (2, 2, 14, 14, '#ffffff'), (2, 2, 14, 5, '#008000'), (6, 5, 7, 14, '#808080'),
+                    (10, 5, 11, 14, '#808080'), (2, 8, 14, 9, '#808080'), (2, 11, 14, 12, '#808080'),
+                ),
+                'xmleditorvar': (
+                    (0, 0, 9, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 9, 2, '#ffffff'), (9, 1, 10, 2, '#000000'),
+                    (0, 2, 1, 3, '#000000'), (1, 2, 10, 3, '#ffffff'), (10, 2, 11, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+                    (1, 3, 11, 4, '#ffffff'), (11, 3, 12, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 2, 5, '#ffffff'),
+                    (2, 4, 7, 5, '#808080'), (7, 4, 11, 5, '#ffffff'), (11, 4, 12, 5, '#000000'), (0, 5, 1, 6, '#000000'),
+                    (1, 5, 11, 6, '#ffffff'), (11, 5, 12, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 2, 7, '#ffffff'),
+                    (2, 6, 7, 7, '#808080'), (7, 6, 9, 7, '#ffffff'), (9, 6, 10, 7, '#000000'), (10, 6, 12, 7, '#c0c0c0'),
+                    (12, 6, 13, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#000000'),
+                    (9, 7, 13, 8, '#c0c0c0'), (13, 7, 15, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 2, 9, '#ffffff'),
+                    (2, 8, 7, 9, '#808080'), (7, 8, 8, 9, '#000000'), (8, 8, 14, 9, '#c0c0c0'), (14, 8, 15, 9, '#000000'),
+                    (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#ffffff'), (6, 9, 7, 10, '#000000'), (7, 9, 10, 10, '#c0c0c0'),
+                    (10, 9, 12, 10, '#404040'), (12, 9, 15, 10, '#c0c0c0'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'),
+                    (1, 10, 6, 11, '#ffffff'), (6, 10, 9, 11, '#c0c0c0'), (9, 10, 13, 11, '#404040'), (13, 10, 16, 11, '#c0c0c0'),
+                    (0, 11, 1, 12, '#000000'), (1, 11, 6, 12, '#ffffff'), (6, 11, 9, 12, '#c0c0c0'), (9, 11, 13, 12, '#404040'),
+                    (13, 11, 16, 12, '#c0c0c0'), (0, 12, 1, 13, '#000000'), (1, 12, 6, 13, '#ffffff'), (6, 12, 7, 13, '#000000'),
+                    (7, 12, 10, 13, '#c0c0c0'), (10, 12, 12, 13, '#404040'), (12, 12, 15, 13, '#c0c0c0'), (15, 12, 16, 13, '#000000'),
+                    (0, 13, 1, 14, '#000000'), (1, 13, 7, 14, '#ffffff'), (7, 13, 8, 14, '#000000'), (8, 13, 14, 14, '#c0c0c0'),
+                    (14, 13, 15, 14, '#000000'), (0, 14, 1, 15, '#000000'), (1, 14, 7, 15, '#ffffff'), (7, 14, 9, 15, '#000000'),
+                    (9, 14, 13, 15, '#c0c0c0'), (13, 14, 15, 15, '#000000'), (0, 15, 10, 16, '#000000'), (10, 15, 12, 16, '#c0c0c0'),
+                    (12, 15, 13, 16, '#000000'),
+                ),
+                'zippassvar': (
+                    (3, 7, 13, 8, '#000000'), (3, 8, 4, 9, '#000000'), (4, 8, 12, 9, '#ffd000'), (12, 8, 13, 9, '#000000'),
+                    (3, 9, 4, 10, '#000000'), (4, 9, 7, 10, '#ffd000'), (7, 9, 9, 10, '#000000'), (9, 9, 12, 10, '#ffd000'),
+                    (12, 9, 13, 10, '#000000'), (3, 10, 4, 11, '#000000'), (4, 10, 7, 11, '#ffd000'), (7, 10, 9, 11, '#000000'),
+                    (9, 10, 12, 11, '#ffd000'), (12, 10, 13, 11, '#000000'), (3, 11, 4, 12, '#000000'), (4, 11, 7, 12, '#ffd000'),
+                    (7, 11, 9, 12, '#000000'), (9, 11, 12, 12, '#ffd000'), (12, 11, 13, 12, '#000000'), (3, 12, 4, 13, '#000000'),
+                    (4, 12, 12, 13, '#ffd000'), (12, 12, 13, 13, '#000000'), (3, 13, 13, 14, '#000000'),
+                ),
+                'zipvar': (
+                    (2, 2, 14, 3, '#000000'), (2, 3, 3, 4, '#000000'), (3, 3, 8, 4, '#ffff80'), (8, 3, 9, 4, '#000000'),
+                    (9, 3, 13, 4, '#ffff80'), (13, 3, 14, 4, '#000000'), (2, 4, 3, 5, '#000000'), (3, 4, 8, 5, '#ffff80'),
+                    (8, 4, 9, 5, '#000000'), (9, 4, 13, 5, '#ffff80'), (13, 4, 14, 5, '#000000'), (2, 5, 3, 6, '#000000'),
+                    (3, 5, 8, 6, '#ffff80'), (8, 5, 9, 6, '#000000'), (9, 5, 13, 6, '#ffff80'), (13, 5, 14, 6, '#000000'),
+                    (2, 6, 3, 7, '#000000'), (3, 6, 8, 7, '#ffff80'), (8, 6, 9, 7, '#000000'), (9, 6, 13, 7, '#ffff80'),
+                    (13, 6, 14, 7, '#000000'), (2, 7, 3, 8, '#000000'), (3, 7, 6, 8, '#ffff80'), (6, 7, 10, 8, '#000000'),
+                    (10, 7, 13, 8, '#ffff80'), (13, 7, 14, 8, '#000000'), (2, 8, 3, 9, '#000000'), (3, 8, 6, 9, '#ffff80'),
+                    (6, 8, 7, 9, '#000000'), (7, 8, 9, 9, '#808080'), (9, 8, 10, 9, '#000000'), (10, 8, 13, 9, '#ffff80'),
+                    (13, 8, 14, 9, '#000000'), (2, 9, 3, 10, '#000000'), (3, 9, 6, 10, '#ffff80'), (6, 9, 10, 10, '#000000'),
+                    (10, 9, 13, 10, '#ffff80'), (13, 9, 14, 10, '#000000'), (2, 10, 3, 11, '#000000'), (3, 10, 8, 11, '#ffff80'),
+                    (8, 10, 9, 11, '#000000'), (9, 10, 13, 11, '#ffff80'), (13, 10, 14, 11, '#000000'), (2, 11, 3, 12, '#000000'),
+                    (3, 11, 8, 12, '#ffff80'), (8, 11, 9, 12, '#000000'), (9, 11, 13, 12, '#ffff80'), (13, 11, 14, 12, '#000000'),
+                    (2, 12, 3, 13, '#000000'), (3, 12, 8, 13, '#ffff80'), (8, 12, 9, 13, '#000000'), (9, 12, 13, 13, '#ffff80'),
+                    (13, 12, 14, 13, '#000000'), (2, 13, 14, 14, '#000000'), (8, 14, 9, 15, '#000000'),
+                ),
+            }
+            PROGRAM_ICON_WRITTEN = {                                 # (their icon: w95_tool_icon)
+                'admin_menu', 'aivar', 'assemblyvar', 'bpkdshgraphvar', 'chartvar',
+                'csvconvvar', 'dbmainvarrrr', 'dosboxvar', 'exccmpvar', 'iconedvar',
+                'it_menu', 'muapdash', 'netmonvar', 'notepadvar', 'pdfbulkvar',
+                'personaldriveVAR', 'planogram95var', 'postmanvar', 'pxvar', 'shiftplvar',
+                'sqlcrvar', 'sqldesignerVARIABLE', 'sqldiagramvaR', 'sqlexecwdVAR', 'termadm',
+                'testvarr', 'testvarr2', 'tichetvar', 'topologyVAR', 'user_menu',
+                'videoVAR', 'vscodevar', 'xmleditorvar',
+            }
+            PROGRAM_ICONS = {"SQLite Management Studio": "database"}
+            METHOD_ICONS = {"create_file_recovery": "recover", "open_sql_explorer": "sqlstudio",
+                            "create_excel_lite": "excel", "create_calendar": "calendar"}
+            DESKTOP_PROGRAM = ("sqlmanagerVARIABLE", "SQL Management Studio")   # on the desktop, where SQL Explorer was
+            SQL_STUDIO_ICON = [(2, 0, 10, 1, BLACK), (1, 1, 11, 12, BLACK), (2, 12, 10, 13, BLACK),
+                               (2, 2, 10, 12, "#ffd000"), (2, 1, 10, 3, "#fff080"), (2, 5, 10, 6, "#c09000"),
+                               (2, 8, 10, 9, "#c09000"), (3, 3, 5, 4, "#ffffff"), (6, 7, 16, 16, BLACK),
+                               (7, 8, 15, 15, "#000080"), (7, 8, 15, 10, "#4060e0"), (13, 8, 14, 9, "#c0c0c0"),
+                               (8, 11, 9, 12, "#00ff00"), (9, 12, 10, 13, "#00ff00"), (8, 13, 9, 14, "#00ff00"),
+                               (11, 13, 14, 14, "#ffffff")]
+
+            SETTINGS_ICON = [(1, 1, 15, 15, BLACK), (2, 2, 14, 14, FACE), (2, 2, 14, 4, NAVY), (3, 6, 13, 7, SHADOW),
+                             (3, 10, 13, 11, SHADOW), (5, 5, 7, 9, BLACK), (6, 6, 7, 8, LIGHT), (9, 9, 11, 13, BLACK),
+                             (10, 10, 11, 12, LIGHT), (12, 2, 13, 3, FACE)]
+
+            class ToolExit(BaseException):
+                """sys.exit() / exit() / quit() of a tool opened from Start > Programs: only that tool closes."""
+
+            # ----- the Start menu row and its menu ---------------------------------------------------------------
+            def programs_start_row(self, items):
+                """'Programs >' at the top of the Start menu, as in Windows 95."""
+                if "programs" not in ICONS:
+                    ICONS["programs"] = [(0, 4, 11, 14, BLACK), (1, 5, 10, 13, LIGHT), (1, 5, 10, 7, NAVY),
+                                         (3, 1, 14, 11, BLACK), (4, 2, 13, 10, LIGHT), (4, 2, 13, 4, NAVY),
+                                         (6, 6, 11, 7, SHADOW), (6, 8, 10, 9, SHADOW)]
+                ICONS.setdefault("sqlstudio", self.SQL_STUDIO_ICON)
+                ICONS.setdefault("settings", self.SETTINGS_ICON)
+                for kind in ("programs", "sqlstudio", "settings"):
+                    if kind not in self.icons16:
+                        self.icons16[kind] = make_icon(kind, 1)
+                        self.icons32[kind] = make_icon(kind, 2)
+                marlett = "Marlett" in tkfont.families(self.rootW95dist)
+                row = tk.Label(items, text="  Programs", image=self.icons32["programs"], compound="left", font=FONT,
+                               bg=FACE, fg=BLACK, anchor="w", padx=6, pady=3, width=190)
+                row.pack(fill="x")
+                arrow = tk.Label(row, text="4" if marlett else ">", font=("Marlett", 9) if marlett else FONT_B,
+                                 bg=FACE, fg=BLACK)
+                arrow.place(relx=1.0, rely=0.5, x=-6, anchor="e")
+                settings = tk.Label(items, text="  Settings...", image=self.icons32["settings"], compound="left",
+                                    font=FONT, bg=FACE, fg=BLACK, anchor="w", padx=6, pady=3, width=190)
+                settings.pack(fill="x")
+                settings.bind("<Enter>", lambda *e: settings.config(bg=NAVY, fg=LIGHT), add="+")
+                settings.bind("<Leave>", lambda *e: settings.config(bg=FACE, fg=BLACK), add="+")
+                settings.bind("<ButtonRelease-1>", lambda *e: (settings.config(bg=FACE, fg=BLACK), self.hide_start_menu(),
+                                                               self.settings_open()))
+                tk.Frame(items, bg=SHADOW, height=1).pack(fill="x", padx=2, pady=(3, 0))
+                tk.Frame(items, bg=LIGHT, height=1).pack(fill="x", padx=2, pady=(0, 3))
+                # the taskbar buttons: with their titles, or only their icons (Settings)
+                self._taskbar_icons_only = self._setting_get("w95dist_taskbar_icons_only") == "1"
+                self._taskbar_scroll = self._setting_get("w95dist_taskbar_scroll") == "1"
+                self._taskbar_build()
+                original_add = getattr(self, "add_window_to_taskbar", None)
+                if original_add is not None:
+                    def add_window_to_taskbar(title, window):
+                        original_add(title, window)
+                        for t, w, button in self.open_windows:
+                            if w is window:
+                                self._taskbar_button_style(button)
+                    self.add_window_to_taskbar = add_window_to_taskbar
+
+                def colour(on):
+                    for widget in (row, arrow):
+                        widget.config(bg=NAVY if on else FACE, fg=LIGHT if on else BLACK)
+
+                def open_list(event=None):
+                    if not self._menu_popups:                       # (already open: stays as it is)
+                        self.programs_menu_open(row)
+                self._menu_popups = []
+                self._programs_colour = colour
+                row.bind("<Enter>", lambda *e: (colour(True), open_list()))       # opens on hover, as in Windows 95
+                row.bind("<Leave>", lambda *e: None if self._menu_popups else colour(False))
+                for widget in (row, arrow):
+                    widget.bind("<ButtonRelease-1>", open_list)
+                self.start_menu.bind("<Unmap>", lambda *e: self.programs_menu_close()
+                                     if getattr(e[0] if e else None, "widget", self.start_menu) is self.start_menu else None, add="+")
+                # another row of the Start menu (made after this one): Programs closes
+                self.rootW95dist.after_idle(lambda: [w.bind("<Enter>", lambda *e: self.programs_menu_close(), add="+")
+                                                     for w in items.winfo_children() if w is not row])
+                self._programs_row = row
+                self.rootW95dist.after_idle(self._tool_install)    # every window from now on stays in the desktop
+                self.rootW95dist.after_idle(self._programs_desktop_icons)
+
+            def _task_icon(self, title):
+                """The icon of a window on the taskbar, by the start of its title (SQL Explorer: the icon with the
+                query window)."""
+                if title.startswith("SQL Explorer"):
+                    return self.icons16.get("sqlstudio") or self.icons16["window"]
+                try:
+                    pairs = TASK_ICONS
+                except NameError:
+                    pairs = ()
+                for prefix, kind in pairs:
+                    if title.startswith(prefix):
+                        return self.icons16.get(kind, self.icons16["window"])
+                return self.icons16["window"]
+
+            def _programs_desktop_icons(self):
+                """On the desktop: SQL Management Studio where SQL Explorer was, and SQL Explorer as the last icon of
+                the left column, with the icon of the query window."""
+                items = getattr(self, "desktop_items", None)
+                canvas = getattr(self, "desktop_frame", None)
+                if items is None or canvas is None:
+                    return
+                canvas.bind("<Button-3>", self._desktop_icon_menu, add="+")   # right-click on an icon
+                self._pins_show()                                    # (the pinned desktop icons exist now)
+                variable, name = self.DESKTOP_PROGRAM
+                entry = next((e for e in self.PROGRAMS if e[4] == variable), None)
+                explorer = next((i for i in items if i["name"] == "SQL Explorer"), None)
+                if entry is None or explorer is None or any(i["name"] == name for i in items):
+                    return
+                try:
+                    if "sqlstudio" not in self.icons32_selected:
+                        self.icons32_selected["sqlstudio"] = make_selected_icon("sqlstudio", 2)
+                    explorer["kind"] = "sqlstudio"
+                    studio = self.create_desktop_icon(name, 0, 0, "database")
+                    for tag in (studio["picture"], studio["text"]):  # opens the tool (not SQL Explorer)
+                        canvas.tag_bind(tag, "<Double-Button-1>", lambda *e: self.open_program(entry))
+                    items.remove(studio)
+                    items.insert(items.index(explorer), studio)
+                    items.remove(explorer)
+                    last_left = max(i for i, item in enumerate(items) if item["side"] == "left")
+                    items.insert(last_left + 1, explorer)
+                    self.arrange_desktop_icons()
+                except (tk.TclError, NameError, KeyError, ValueError):
+                    pass
+
+            # ----- Start > Settings ----------------------------------------------------------------------------
+            def _setting_get(self, key):
+                """A setting of the desktop (table app_flags of Config/dbo_bitpack.db)."""
+                import sqlite3
+                try:
+                    conn = sqlite3.connect(os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config",
+                                                        "dbo_bitpack.db"), timeout=3)
+                    try:
+                        row = conn.execute("SELECT value FROM app_flags WHERE key = ?", (key,)).fetchone()
+                    finally:
+                        conn.close()
+                    return row[0] if row else None
+                except Exception:
+                    return None
+
+            def _setting_set(self, key, value):
+                import sqlite3
+                try:
+                    conn = sqlite3.connect(os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config",
+                                                        "dbo_bitpack.db"), timeout=3)
+                    try:
+                        with conn:
+                            conn.execute("CREATE TABLE IF NOT EXISTS app_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                            conn.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", (key, value))
+                    finally:
+                        conn.close()
+                    return True
+                except Exception:
+                    return False
+
+            def settings_open(self):
+                """Start > Settings: the options of Bitpack Desktop (for now: the taskbar buttons)."""
+                old = getattr(self, "_settings_window", None)
+                try:
+                    if old is not None and old.winfo_exists():
+                        old.deiconify()
+                        old.lift()
+                        old.focus_force()
+                        return
+                except tk.TclError:
+                    pass
+                win = self._settings_window = self._own_toplevel()
+                win.withdraw()
+                win.overrideredirect(True)
+                win.configure(bg=FACE, bd=2, relief="raised")
+                try:
+                    win.transient(self.rootW95dist)
+                except tk.TclError:
+                    pass
+                bar = tk.Frame(win, bg=NAVY, height=20)
+                bar.pack(fill="x", padx=1, pady=(1, 0))
+                bar.pack_propagate(False)
+                tk.Label(bar, image=self.icons16["settings"], bg=NAVY).pack(side="left", padx=(3, 3))
+                title = tk.Label(bar, text="Settings", bg=NAVY, fg=LIGHT, font=FONT_B, anchor="w")
+                title.pack(side="left", fill="x", expand=True)
+
+                def press(event):
+                    win._drag = (event.x_root - win.winfo_x(), event.y_root - win.winfo_y())
+
+                def drag(event):
+                    win.geometry("+%d+%d" % (event.x_root - win._drag[0], event.y_root - win._drag[1]))
+                for widget in (bar, title):
+                    widget.bind("<ButtonPress-1>", press)
+                    widget.bind("<B1-Motion>", drag)
+                icons_only = tk.BooleanVar(master=win, value=bool(getattr(self, "_taskbar_icons_only", False)))
+                scroll = tk.BooleanVar(master=win, value=bool(getattr(self, "_taskbar_scroll", False)))
+
+                def apply_settings():
+                    value = bool(icons_only.get())
+                    self._taskbar_icons_only = value
+                    self._setting_set("w95dist_taskbar_icons_only", "1" if value else "0")
+                    self._taskbar_scroll = bool(scroll.get())
+                    self._setting_set("w95dist_taskbar_scroll", "1" if self._taskbar_scroll else "0")
+                    if list(self._pins_load()) != pins_now:
+                        self._pins_save(pins_now)
+                    for _t, _w, button in self.open_windows:
+                        self._taskbar_button_style(button)
+                    self._pins_show()
+                    self._taskbar_layout()
+                    apply_button.config(state="disabled")
+
+                def close():
+                    win.destroy()
+                close_button = tk.Button(bar, text=self.glyphs["close"], command=close, font=self.glyph_font,
+                                         image=self._pixel, compound="center", width=12, height=10, padx=0, pady=0,
+                                         bg=FACE, fg=BLACK, activebackground=FACE, relief="raised", bd=2,
+                                         highlightthickness=0, takefocus=0)
+                close_button.pack(side="right", padx=2)
+                body = tk.Frame(win, bg=FACE)
+                body.pack(fill="both", expand=True, padx=10, pady=10)
+                group = tk.LabelFrame(body, text=" Taskbar ", font=FONT, bg=FACE, fg=BLACK, bd=2, relief="groove")
+                group.pack(fill="x")
+                tk.Checkbutton(group, text="Show only icons on the taskbar buttons", variable=icons_only,
+                               command=lambda: apply_button.config(state="normal"), font=FONT, bg=FACE,
+                               activebackground=FACE, selectcolor=LIGHT, highlightthickness=0, takefocus=0
+                               ).pack(anchor="w", padx=8, pady=(6, 2))
+                tk.Label(group, text="The name of a program shows when the mouse rests on its button.", font=FONT,
+                         bg=FACE, fg=SHADOW, justify="left").pack(anchor="w", padx=26, pady=(0, 4))
+                tk.Checkbutton(group, text="Show a scrollbar when the buttons do not fit on the taskbar",
+                               variable=scroll, command=lambda: apply_button.config(state="normal"), font=FONT,
+                               bg=FACE, activebackground=FACE, selectcolor=LIGHT, highlightthickness=0, takefocus=0
+                               ).pack(anchor="w", padx=8, pady=(2, 2))
+                tk.Label(group, text="Without it, the buttons get narrower so that all of them fit.", font=FONT,
+                         bg=FACE, fg=SHADOW, justify="left").pack(anchor="w", padx=26, pady=(0, 8))
+                pins_group = tk.LabelFrame(body, text=" Pinned to the taskbar ", font=FONT, bg=FACE, fg=BLACK, bd=2,
+                                           relief="groove")
+                pins_group.pack(fill="x", pady=(8, 0))
+                holder = tk.Frame(pins_group, bg=LIGHT, bd=2, relief="sunken")
+                holder.pack(side="left", fill="both", expand=True, padx=(8, 4), pady=8)
+                pin_list = tk.Listbox(holder, font=FONT, height=6, width=34, bd=0, highlightthickness=0, bg=LIGHT,
+                                      selectbackground=NAVY, selectforeground=LIGHT, activestyle="none",
+                                      exportselection=False)
+                pin_list.pack(fill="both", expand=True)
+                pins_now = list(self._pins_load())
+
+                def fill_pins():
+                    pin_list.delete(0, "end")
+                    for title_ in pins_now:
+                        pin_list.insert("end", self._pin_label(title_))
+                    if not pins_now:
+                        pin_list.insert("end", "(right-click a program or a desktop icon: Pin to Taskbar)")
+                        pin_list.itemconfig(0, fg=SHADOW)
+
+                def move(step):
+                    picked = pin_list.curselection()
+                    if not picked or not pins_now:
+                        return
+                    i = picked[0]
+                    j = i + step
+                    if step == 0:
+                        pins_now.pop(i)
+                        j = min(i, len(pins_now) - 1)
+                    elif 0 <= j < len(pins_now):
+                        pins_now[i], pins_now[j] = pins_now[j], pins_now[i]
+                    else:
+                        return
+                    fill_pins()
+                    if pins_now and j >= 0:
+                        pin_list.selection_set(j)
+                    apply_button.config(state="normal")
+                side = tk.Frame(pins_group, bg=FACE)
+                side.pack(side="left", fill="y", padx=(0, 8), pady=8)
+                for text, step in (("Move Up", -1), ("Move Down", 1), ("Remove", 0)):
+                    tk.Button(side, text=text, width=10, font=FONT, bg=FACE, activebackground=FACE, relief="raised",
+                              bd=2, highlightthickness=0, takefocus=0,
+                              command=lambda s=step: move(s)).pack(pady=(0, 4))
+                fill_pins()
+                buttons = tk.Frame(win, bg=FACE)
+                buttons.pack(fill="x", padx=10, pady=(0, 10))
+                apply_button = tk.Button(buttons, text="Apply", width=9, font=FONT, bg=FACE, activebackground=FACE,
+                                         relief="raised", bd=2, highlightthickness=0, takefocus=0, state="disabled",
+                                         command=apply_settings)
+                apply_button.pack(side="right")
+                tk.Button(buttons, text="Cancel", width=9, font=FONT, bg=FACE, activebackground=FACE, relief="raised",
+                          bd=2, highlightthickness=0, takefocus=0, command=close).pack(side="right", padx=(0, 6))
+                tk.Button(buttons, text="OK", width=9, font=FONT_B, bg=FACE, activebackground=FACE, relief="raised",
+                          bd=2, highlightthickness=1, highlightbackground=BLACK, takefocus=0,
+                          command=lambda: (apply_settings(), close())).pack(side="right", padx=(0, 6))
+                win.bind("<Escape>", lambda *e: close())
+                win.bind("<Return>", lambda *e: (apply_settings(), close()))
+                win.update_idletasks()
+                ax, ay, aw, ah = self._area_now()
+                w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+                win.geometry("+%d+%d" % (ax + max(0, (aw - w) // 2), ay + max(0, (ah - h) // 3)))
+                win.deiconify()
+                win.lift()
+                win.focus_force()
+
+            def _taskbar_button_style(self, button):
+                """A taskbar button: its icon and title, or only its icon (the title then shows as a tooltip)."""
+                try:
+                    title = next((t for t, w, b in self.open_windows if b is button), "")
+                    if getattr(self, "_taskbar_icons_only", False):
+                        button.config(text="", width=24, padx=1, anchor="center")
+                    else:
+                        button.config(text=" " + title[:22], width=150, padx=4, anchor="w")
+                    if not getattr(button, "_w95_tip", False):
+                        button._w95_tip = True
+                        button.bind("<Enter>", lambda *e, b=button: self._taskbar_tip_later(b), add="+")
+                        button.bind("<Leave>", lambda *e: self._taskbar_tip_hide(), add="+")
+                        button.bind("<ButtonPress>", lambda *e: self._taskbar_tip_hide(), add="+")
+                        button.bind("<Button-3>", lambda e, b=button: self._taskbar_button_menu(b, e), add="+")
+                        button.bind("<Destroy>", lambda *e: self._taskbar_layout_later(), add="+")
+                    self._taskbar_layout_later()
+                except tk.TclError:
+                    pass
+
+            # ----- the taskbar: pinned programs, buttons that get narrower or scroll ----------------------------------
+            def _taskbar_build(self):
+                """Next to Start: the pinned programs. The window buttons go into an area of their own, which keeps
+                them inside the taskbar: narrower when many are open, or scrolled (Settings)."""
+                old = getattr(self, "taskbar_windows_frame", None)
+                if old is None or getattr(self, "_taskbar_canvas", None) is not None:
+                    return
+                parent = old.master
+                try:
+                    info = old.pack_info()
+                    if old.winfo_children():                        # (buttons already there: left as it is)
+                        return
+                except tk.TclError:
+                    return
+                area = tk.Frame(parent, bg=FACE)
+                pack = {k: v for k, v in info.items() if k in ("side", "fill", "expand", "padx", "pady")}
+                area.pack(before=old, **pack)
+                pins = self._pins_frame = tk.Frame(parent, bg=FACE)
+                pins.pack(side="left", fill="y", before=area)
+                canvas = self._taskbar_canvas = tk.Canvas(area, bg=FACE, highlightthickness=0, bd=0, height=22)
+                canvas.pack(side="top", fill="both", expand=True)
+                bar = self._taskbar_scrollbar = tk.Scrollbar(area, orient="horizontal", command=canvas.xview, width=10)
+                canvas.configure(xscrollcommand=bar.set)
+                frame = tk.Frame(canvas, bg=FACE)
+                self._taskbar_window_item = canvas.create_window(0, 0, window=frame, anchor="nw")
+                old.destroy()                                       # (empty at the start of the desktop)
+                self.taskbar_windows_frame = frame
+                canvas.bind("<Configure>", lambda *e: self._taskbar_layout_later(), add="+")
+                for widget in (canvas, frame):
+                    widget.bind("<MouseWheel>", lambda e: canvas.xview_scroll(-1 if e.delta > 0 else 1, "units"))
+                self._pins_show()
+
+            def _taskbar_layout_later(self):
+                if getattr(self, "_taskbar_layout_job", None) is None:
+                    try:
+                        self._taskbar_layout_job = self.rootW95dist.after_idle(self._taskbar_layout)
+                    except tk.TclError:
+                        pass
+
+            def _taskbar_layout(self):
+                """The width of the window buttons: as set, narrower when they do not fit, or a scrollbar."""
+                self._taskbar_layout_job = None
+                canvas = getattr(self, "_taskbar_canvas", None)
+                if canvas is None:
+                    return
+                try:
+                    buttons = [b for _t, _w, b in self.open_windows if b.winfo_exists()]
+                    room = max(30, canvas.winfo_width())
+                    base = 24 if getattr(self, "_taskbar_icons_only", False) else 150
+                    need = len(buttons) * (base + 3)
+                    scroll = getattr(self, "_taskbar_scroll", False) and need > room
+                    width = base if (scroll or need <= room or not buttons) else \
+                        max(24, room // len(buttons) - 3)
+                    for button in buttons:
+                        button.config(width=width)
+                        button._w95_narrow = width < base
+                    bar = self._taskbar_scrollbar
+                    try:
+                        normal = TASKBAR_H
+                    except NameError:
+                        normal = 28
+                    if scroll and not bar.winfo_manager():
+                        bar.pack(side="bottom", fill="x")
+                        self.taskbar.config(height=normal + 12)
+                    elif not scroll and bar.winfo_manager():
+                        bar.pack_forget()
+                        self.taskbar.config(height=normal)
+                        canvas.xview_moveto(0)
+                    frame = self.taskbar_windows_frame
+                    frame.update_idletasks()
+                    height = max(1, canvas.winfo_height())
+                    canvas.itemconfig(self._taskbar_window_item, height=height)
+                    canvas.configure(scrollregion=(0, 0, max(frame.winfo_reqwidth(), 1), height))
+                except tk.TclError:
+                    pass
+
+            # ----- pinned programs (table w95dist_taskbar_pins) ---------------------------------------------------
+            def _pins_db(self):
+                import sqlite3
+                conn = sqlite3.connect(os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config",
+                                                    "dbo_bitpack.db"), timeout=3)
+                conn.execute("CREATE TABLE IF NOT EXISTS w95dist_taskbar_pins (title TEXT PRIMARY KEY, "
+                             "position INTEGER NOT NULL)")
+                return conn
+
+            def _pins_load(self):
+                """The titles of the pinned programs (as in Start > Programs), in their order."""
+                try:
+                    conn = self._pins_db()
+                    try:
+                        rows = conn.execute("SELECT title FROM w95dist_taskbar_pins ORDER BY position, title").fetchall()
+                    finally:
+                        conn.close()
+                except Exception:
+                    return []
+                known = {e[1] for e in self.PROGRAMS} | {"desktop:" + i["name"] for i in getattr(self, "desktop_items", [])}
+                return [r[0] for r in rows if r[0] in known]
+
+            def _pins_save(self, titles):
+                try:
+                    conn = self._pins_db()
+                    try:
+                        with conn:
+                            conn.execute("DELETE FROM w95dist_taskbar_pins")
+                            conn.executemany("INSERT INTO w95dist_taskbar_pins (title, position) VALUES (?, ?)",
+                                             [(t, i) for i, t in enumerate(titles)])
+                    finally:
+                        conn.close()
+                    return True
+                except Exception:
+                    return False
+
+            def _pin_toggle(self, entry):
+                self._pin_toggle_key(entry[1])
+
+            def _pin_toggle_key(self, key):
+                """Pins or unpins: a program of Start > Programs (its title) or a desktop icon ("desktop:<name>")."""
+                titles = self._pins_load()
+                if key in titles:
+                    titles.remove(key)
+                else:
+                    titles.append(key)
+                self._pins_save(titles)
+                self._pins_show()
+
+            def _pin_label(self, key):
+                return key[len("desktop:"):] + "  (desktop)" if key.startswith("desktop:") else key
+
+            # ----- desktop icons: right-click Open / Pin to Taskbar ---------------------------------------------------
+            def _desktop_icon_at(self, event):
+                canvas = self.desktop_frame
+                current = canvas.find_withtag("current")
+                if not current:
+                    return None
+                return next((i for i in getattr(self, "desktop_items", [])
+                             if current[0] in (i.get("picture"), i.get("text"))), None)
+
+            def _desktop_icon_menu(self, event):
+                item = self._desktop_icon_at(event)
+                if item is not None:
+                    self._desktop_pin_menu(item, event.x_root, event.y_root)
+
+            def _desktop_pin_menu(self, item, x, y):
+                key = "desktop:" + item["name"]
+                pinned = key in self._pins_load()
+                self._context_menu([("Open", lambda: self._desktop_item_open(item), True), None,
+                                    ("Unpin from Taskbar" if pinned else "Pin to Taskbar",
+                                     lambda: self._pin_toggle_key(key), False)], x, y)
+
+            def _desktop_item_open(self, item):
+                """Opens a desktop icon as its double-click does (whatever the icon is bound to)."""
+                canvas = self.desktop_frame
+                try:
+                    script = canvas.tag_bind(item["picture"], "<Double-Button-1>")
+                    if script:
+                        fields = {"%#": "0", "%b": "1", "%f": "0", "%h": "0", "%k": "0", "%s": "0", "%t": "0",
+                                  "%w": "0", "%x": "0", "%y": "0", "%A": "{}", "%E": "0", "%K": "??", "%N": "0",
+                                  "%W": canvas._w, "%T": "4", "%X": "0", "%Y": "0", "%D": "0"}
+                        for field, value in fields.items():
+                            script = script.replace(field, value)
+                        script = script.replace("} break", "} {}")      # (outside a binding: no break)
+                        canvas.tk.eval(script)
+                        return
+                except tk.TclError:
+                    pass
+                self.handle_icon_click(item["name"], item["type"])
+
+
+            def _pins_show(self):
+                """The pinned programs next to Start: a click opens the program (or brings it to the front)."""
+                frame = getattr(self, "_pins_frame", None)
+                if frame is None:
+                    return
+                for child in frame.winfo_children():
+                    child.destroy()
+                admin, mail = self._program_flags()
+                entries = {e[1]: e for e in self.PROGRAMS}
+                shown = 0
+                desktop = {"desktop:" + i["name"]: i for i in getattr(self, "desktop_items", [])}
+                for title in self._pins_load():
+                    if title in desktop:                             # a desktop icon
+                        item = desktop[title]
+                        kind = item.get("kind", "window")
+                        if kind not in self.icons16:
+                            try:
+                                self.icons16[kind] = make_icon(kind, 1)
+                            except (NameError, KeyError, tk.TclError):
+                                kind = "window"
+                        image, command, name = self.icons16.get(kind, self.icons16["window"]), \
+                            (lambda i=item: self._desktop_item_open(i)), item["name"]
+                        menu = lambda ev, i=item: self._desktop_pin_menu(i, ev.x_root, ev.y_root)
+                    else:                                            # a program of Start > Programs
+                        entry = entries.get(title)
+                        if entry is None or (entry[0] == "Administrator" and not admin) or \
+                                (entry[4] == "emailvariable" and not mail):
+                            continue
+                        if self._program_target(entry[4], entry[6]) is None:
+                            continue
+                        image, command, name = self._program_icon(entry), (lambda e=entry: self.open_program(e)), title
+                        menu = lambda ev, e=entry: self._pin_menu(e, ev.x_root, ev.y_root)
+                    button = tk.Button(frame, image=image, width=22, height=20, bg=FACE, activebackground=FACE,
+                                       relief="flat", bd=1, highlightthickness=0, takefocus=0, command=command)
+                    button.pack(side="left", padx=(2 if shown == 0 else 0, 0))
+                    button._w95_tip_title = name
+                    button.bind("<Enter>", lambda e, b=button: (b.config(relief="raised"), self._taskbar_tip_later(b)))
+                    button.bind("<Leave>", lambda e, b=button: (b.config(relief="flat"), self._taskbar_tip_hide()))
+                    button.bind("<ButtonPress>", lambda *e: self._taskbar_tip_hide(), add="+")
+                    button.bind("<Button-3>", menu)
+                    shown += 1
+                if shown:                                            # (a groove between them and the windows)
+                    tk.Frame(frame, bg=SHADOW, width=1).pack(side="left", fill="y", padx=(4, 0), pady=2)
+                    tk.Frame(frame, bg=LIGHT, width=1).pack(side="left", fill="y", padx=(0, 3), pady=2)
+                self._taskbar_layout_later()
+
+            def _pin_menu(self, entry, x, y, before=None):
+                """Right-click on a program: Open, Pin to Taskbar / Unpin from Taskbar."""
+                pinned = entry[1] in self._pins_load()
+
+                def run(action):
+                    if before is not None:
+                        before()
+                    action()
+                self._context_menu([("Open", lambda: run(lambda: self.open_program(entry)), True), None,
+                                    ("Unpin from Taskbar" if pinned else "Pin to Taskbar",
+                                     lambda: run(lambda: self._pin_toggle(entry)), False)], x, y)
+
+            def _entry_of_window(self, window, title):
+                """The Start > Programs entry of a taskbar window (a tool, or a program of this desktop)."""
+                session = getattr(window, "_tool_session", None)
+                if session is not None:
+                    return next((e for e in self.PROGRAMS if e[4] == session.variable), None)
+                windows = {"open_sql_explorer": "SQL Explorer", "create_file_recovery": "Recover Tunnel",
+                           "create_excel_lite": "Excel Lite", "create_calendar": "Calendar"}
+                for entry in self.PROGRAMS:
+                    if entry[6] and title.startswith(windows.get(entry[6], "\0")):
+                        return entry
+                return None
+
+            def _taskbar_button_menu(self, button, event):
+                """Right-click on a window button: Pin to Taskbar / Unpin (a program of Start > Programs, or the
+                desktop icon the window was opened from)."""
+                for title, window, b in self.open_windows:
+                    if b is button:
+                        entry = self._entry_of_window(window, title)
+                        if entry is not None:
+                            self._pin_menu(entry, event.x_root, event.y_root)
+                            return
+                        names = sorted((i for i in getattr(self, "desktop_items", []) if title.startswith(i["name"])),
+                                       key=lambda i: -len(i["name"]))
+                        if names:
+                            self._desktop_pin_menu(names[0], event.x_root, event.y_root)
+                        return
+
+            def _taskbar_tip_later(self, button):
+                self._taskbar_tip_hide()
+                narrow = getattr(button, "_w95_tip_title", "") or getattr(button, "_w95_narrow", False)
+                if getattr(self, "_taskbar_icons_only", False) or narrow:
+                    self._taskbar_tip_job = self.rootW95dist.after(500, lambda: self._taskbar_tip_show(button))
+
+            def _taskbar_tip_show(self, button):
+                """The name of the program, above its button (yellow, as the tooltips of Windows 95)."""
+                self._taskbar_tip_job = None
+                try:
+                    if not button.winfo_exists():
+                        return
+                    title = next((t for t, w, b in self.open_windows if b is button), "") or \
+                        getattr(button, "_w95_tip_title", "")
+                    if not title:
+                        return
+                    tip = self._taskbar_tip = self._own_toplevel()
+                    tip.overrideredirect(True)
+                    tip.configure(bg=BLACK)
+                    try:
+                        tip.transient(self.rootW95dist)
+                    except tk.TclError:
+                        pass
+                    tk.Label(tip, text=title, font=FONT, bg="#ffffe1", fg=BLACK, padx=4, pady=1).pack(padx=1, pady=1)
+                    tip.update_idletasks()
+                    x = button.winfo_rootx()
+                    y = button.winfo_rooty() - tip.winfo_reqheight() - 2
+                    tip.geometry("+%d+%d" % (x, max(0, y)))
+                    tip.lift()
+                except tk.TclError:
+                    pass
+
+            def _taskbar_tip_hide(self):
+                job = getattr(self, "_taskbar_tip_job", None)
+                if job is not None:
+                    try:
+                        self.rootW95dist.after_cancel(job)
+                    except tk.TclError:
+                        pass
+                    self._taskbar_tip_job = None
+                tip = getattr(self, "_taskbar_tip", None)
+                self._taskbar_tip = None
+                if tip is not None:
+                    try:
+                        tip.destroy()
+                    except tk.TclError:
+                        pass
+
+            def _own_toplevel(self, master=None):
+                """A window of the desktop itself (a menu, a tooltip): placed by the desktop, not watched."""
+                self._creating_own = True
+                try:
+                    return tk.Toplevel(master or self.rootW95dist)
+                finally:
+                    self._creating_own = False
+
+            def _context_menu(self, items, x, y):
+                """A Windows 95 right-click menu at (x, y), kept inside Bitpack Desktop: above or to the left of
+                the mouse when there is no room. items: (label, command, bold) or None for a line."""
+                self._context_close()
+                pop = self._context_popup = self._own_toplevel()
+                pop.withdraw()
+                pop.overrideredirect(True)
+                pop.configure(bg=FACE, bd=2, relief="raised")
+                try:
+                    pop.transient(self.rootW95dist)
+                except tk.TclError:
+                    pass
+
+                def choose(command):
+                    self._context_close()
+                    self.rootW95dist.after(10, command)
+                for item in items:
+                    if item is None:
+                        tk.Frame(pop, bg=SHADOW, height=1).pack(fill="x", padx=2, pady=(3, 0))
+                        tk.Frame(pop, bg=LIGHT, height=1).pack(fill="x", padx=2, pady=(0, 3))
+                        continue
+                    label, command, bold = item
+                    row = tk.Label(pop, text="  " + label + "        ", font=FONT_B if bold else FONT, bg=FACE,
+                                   fg=BLACK, anchor="w", padx=6, pady=2)
+                    row.pack(fill="x")
+                    row.bind("<Enter>", lambda e, r=row: r.config(bg=NAVY, fg=LIGHT))
+                    row.bind("<Leave>", lambda e, r=row: r.config(bg=FACE, fg=BLACK))
+                    row.bind("<ButtonRelease-1>", lambda e, c=command: choose(c))
+                pop.update_idletasks()
+                w, h = pop.winfo_reqwidth(), pop.winfo_reqheight()
+                root = self.rootW95dist
+                left, top = root.winfo_rootx(), root.winfo_rooty()
+                right, bottom = left + root.winfo_width(), top + root.winfo_height()
+                if x + w > right:
+                    x = x - w
+                if y + h > bottom:
+                    y = y - h
+                x = max(left, min(x, right - w))
+                y = max(top, min(y, bottom - h))
+                pop.geometry("+%d+%d" % (x, y))
+                pop.deiconify()
+                pop.lift()
+                pop.focus_force()
+
+                def outside(event):
+                    px, py = pop.winfo_rootx(), pop.winfo_rooty()
+                    if not (px <= event.x_root < px + pop.winfo_width() and py <= event.y_root < py + pop.winfo_height()):
+                        self._context_close()
+                pop.bind("<ButtonPress>", outside, add="+")
+                pop.bind("<Escape>", lambda e: self._context_close())
+                try:
+                    pop.grab_set()                                   # a click anywhere else closes it
+                except tk.TclError:
+                    pass
+
+            def _context_close(self):
+                pop = getattr(self, "_context_popup", None)
+                self._context_popup = None
+                if pop is not None:
+                    try:
+                        pop.grab_release()
+                        pop.destroy()
+                    except tk.TclError:
+                        pass
+
+            def _program_flags(self):
+                """The app_flags the Start menu follows: exec_admin_sql (exec dbo_bitpack --admin) and m95ec (Mail)."""
+                import sqlite3
+                try:
+                    conn = sqlite3.connect(os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config",
+                                                        "dbo_bitpack.db"), timeout=3)
+                    try:
+                        rows = conn.execute("SELECT key, value FROM app_flags WHERE key IN "
+                                            "('exec_admin_sql', 'm95ec')").fetchall()
+                    finally:
+                        conn.close()
+                except Exception:
+                    rows = []
+                flags = dict(rows)
+                return flags.get("exec_admin_sql") == "1", flags.get("m95ec") == "True"
+
+            def _program_target(self, variable, method):
+                """What opens the tool: a method of this desktop or bitpack_tool_<variable>; None = not there yet."""
+                if method:
+                    return getattr(self, method, None)
+                tools = getattr(self, "bitpack_tools", None) or globals()
+                if variable in ("it_menu", "admin_menu"):         # the menus of it/copy and tudor/fosfataza
+                    main1 = tools.get("main1")
+                    if main1 is None:
+                        return None
+                    admin = variable == "admin_menu"
+
+                    def open_menu():
+                        """As after the login: show_validation, adminT (and c = 3 for the administrator), then main1."""
+                        saved = {key: tools.get(key) for key in ("show_validation", "adminT", "c")}
+                        tools["show_validation"], tools["adminT"] = True, admin
+                        if admin:
+                            tools["c"] = 3
+                        try:
+                            main1()
+                        finally:
+                            for key, value in saved.items():
+                                tools[key] = value
+                    return open_menu
+                return tools.get("bitpack_tool_" + variable)
+
+            def programs_catalog(self):
+                """[(group, icon, [(title, entry, ready), ...]), ...]: what Programs shows now (the flags may change)."""
+                admin, mail = self._program_flags()
+                groups = []
+                for group, kind in self.PROGRAM_GROUPS:
+                    entries = []
+                    for entry in self.PROGRAMS:
+                        g, title, user, _password, variable, _ext, method = entry
+                        if g != group or (variable == "emailvariable" and not mail):
+                            continue
+                        if group == "Administrator" and not admin:
+                            continue
+                        entries.append((title, entry, self._program_target(variable, method) is not None))
+                    if entries:
+                        groups.append((group, kind, sorted(entries, key=lambda e: e[0].lower())))
+                return groups
+
+            def programs_menu_open(self, row):
+                """Programs > the groups, to the right of the Start menu (Windows 95 menus drawn here: they stay
+                inside the desktop, open upwards when there is no room below, and scroll when they are taller than
+                the desktop)."""
+                self.programs_menu_close()
+                items = []
+                for group, kind, entries in self.programs_catalog():
+                    items.append({"text": group, "image": self.icons16[kind], "cascade": True, "enabled": True,
+                                  "open": lambda r, pop, e=entries: self._programs_tools(r, pop, e)})
+                if not items:
+                    items.append({"text": "(empty)", "enabled": False})
+                self._menu_popup(0, items, row)
+
+            def _programs_tools(self, row, parent_popup, entries):
+                items = []
+                for title, entry, ready in entries:
+                    items.append({"text": title, "enabled": ready, "image": self._program_icon(entry), "entry": entry,
+                                  "click": lambda e=entry: (self.programs_menu_close(), self.hide_start_menu(),
+                                                            self.rootW95dist.after(10, lambda: self.open_program(e)))})
+                self._menu_popup(1, items, row, parent_popup)
+
+            def _menu_command(self):
+                """One Tk command for every row of the Programs menus: '<command> <action> <level> <index>'."""
+                if getattr(self, "_menu_tcl", None) is None:
+                    self._menu_handlers = {}
+
+                    def dispatch(*args):
+                        try:
+                            action, level, index = args[0], int(args[1]), int(float(args[2]))
+                            handler = self._menu_handlers.get(level, {}).get(action)
+                            if handler is not None:
+                                if action == "context":              # (with the place of the mouse)
+                                    handler(index, int(float(args[3])), int(float(args[4])))
+                                else:
+                                    handler(index)
+                        except Exception:
+                            pass
+                    self._menu_dispatch = dispatch
+                    self._menu_tcl = self.rootW95dist.register(dispatch)
+                return self._menu_tcl
+
+            def programs_menu_close(self, level=0):
+                """Closes the Programs menus from this level on (0 = all of them)."""
+                popups = getattr(self, "_menu_popups", [])
+                while len(popups) > level:
+                    getattr(self, "_menu_handlers", {}).pop(len(popups) - 1, None)
+                    try:
+                        popups.pop().destroy()
+                    except tk.TclError:
+                        pass
+                if level == 0 and getattr(self, "_programs_colour", None) is not None:
+                    try:
+                        self._programs_colour(False)
+                    except tk.TclError:
+                        pass
+
+            def _menu_popup(self, level, items, row, parent_popup=None):
+                """One Windows 95 menu: next to `row`, inside the desktop, with a scrollbar when it is too tall."""
+                self.programs_menu_close(level)
+                marlett = "Marlett" in tkfont.families(self.rootW95dist)
+                pop = self._own_toplevel(self.start_menu)           # (a child of the Start menu: a click in it does
+                pop.withdraw()                                      #  not close the Start menu)
+                pop.overrideredirect(True)
+                pop.configure(bg=FACE, bd=2, relief="raised")
+                try:
+                    pop.transient(self.rootW95dist)
+                except tk.TclError:
+                    pass
+                self._menu_popups.append(pop)
+                body = tk.Frame(pop, bg=FACE)
+                body.pack(fill="both", expand=True)
+                canvas = tk.Canvas(body, bg=FACE, highlightthickness=0, bd=0)
+                canvas.pack(side="left", fill="both", expand=True)
+                inner = tk.Frame(canvas, bg=FACE)
+                canvas.create_window(0, 0, window=inner, anchor="nw")
+                state = {"active": None}
+                rows = []
+
+                def paint(widget_row, on):
+                    for widget in widget_row:
+                        try:
+                            enabled = getattr(widget_row[0], "_menu_enabled", True)
+                            widget.config(bg=NAVY if on else FACE,
+                                          fg=(LIGHT if on else BLACK) if enabled else (SHADOW if not on else FACE))
+                        except tk.TclError:
+                            pass
+
+                def enter(index):
+                    if state["active"] is not None and state["active"] != index:
+                        paint(rows[state["active"]], False)
+                    state["active"] = index
+                    paint(rows[index], True)
+                    item = items[index]
+                    self.programs_menu_close(level + 1)
+                    if item.get("cascade") and item.get("enabled", True):
+                        item["open"](rows[index][0], pop)
+
+                def leave(index):
+                    item = items[index]
+                    if not item.get("cascade") and state["active"] == index:
+                        paint(rows[index], False)
+                        state["active"] = None
+
+                def click(index):
+                    item = items[index]
+                    if item.get("enabled", True) and item.get("click"):
+                        item["click"]()
+
+                # The rows call one command of the desktop, made once (Tk bindings as text): opening and closing
+                # these menus at every move of the mouse made and dropped hundreds of Tk commands, and a dropped
+                # command name can come back for another function (Tk then called it without its event).
+                command = self._menu_command()
+                def context(index, x, y):
+                    entry = items[index].get("entry")
+                    if entry is not None and items[index].get("enabled", True):
+                        self._pin_menu(entry, x, y, before=lambda: (self.programs_menu_close(), self.hide_start_menu()))
+                self._menu_handlers[level] = {"enter": enter, "leave": leave, "click": click, "context": context}
+                for index, item in enumerate(items):
+                    label = tk.Label(inner, text="  " + item["text"] + ("      " if item.get("cascade") else "    "),
+                                     image=item.get("image") or "", compound="left", font=FONT, anchor="w",
+                                     bg=FACE, fg=BLACK if item.get("enabled", True) else SHADOW, padx=4, pady=2)
+                    label._menu_enabled = item.get("enabled", True)
+                    label.pack(fill="x")
+                    widget_row = [label]
+                    if item.get("cascade"):
+                        arrow = tk.Label(label, text="4" if marlett else ">",
+                                         font=("Marlett", 9) if marlett else FONT_B, bg=FACE, fg=BLACK)
+                        arrow.place(relx=1.0, rely=0.5, x=-4, anchor="e")
+                        widget_row.append(arrow)
+                    rows.append(widget_row)
+                    for widget in widget_row:
+                        for sequence, action in (("<Enter>", "enter"), ("<Leave>", "leave"),
+                                                 ("<ButtonRelease-1>", "click")):
+                            widget.bind(sequence, "%s %s %d %d" % (command, action, level, index))
+                        widget.bind("<Button-3>", "%s context %d %d %%X %%Y" % (command, level, index))
+                inner.update_idletasks()
+                width, height = inner.winfo_reqwidth(), inner.winfo_reqheight()
+                ax, ay, aw, ah = self._area_now()
+                room = ah - 4                                        # (the border of the menu)
+                if height > room:                                   # taller than the desktop: a scrollbar
+                    bar = tk.Scrollbar(body, orient="vertical", command=canvas.yview)
+                    bar.pack(side="right", fill="y")
+                    canvas.configure(yscrollcommand=bar.set)
+                    shown = room
+                    width_total = width + bar.winfo_reqwidth()
+
+                    def wheel(index):                                 # (index: the turn of the wheel)
+                        canvas.yview_scroll(-2 if index > 0 else 2, "units")
+                    self._menu_handlers[level]["wheel"] = wheel
+                    for widget in [canvas, inner] + [w for r in rows for w in r]:
+                        widget.bind("<MouseWheel>", "%s wheel %d %%D; break" % (command, level))
+                        widget.bind("<Button-4>", "%s wheel %d 1; break" % (command, level))
+                        widget.bind("<Button-5>", "%s wheel %d -1; break" % (command, level))
+                else:
+                    shown = height
+                    width_total = width
+                canvas.configure(width=width, height=shown, scrollregion=(0, 0, width, height),
+                                 yscrollincrement=max(1, rows[0][0].winfo_reqheight() // 2) if rows else 1)
+                total_w, total_h = width_total + 4, shown + 4
+                # to the right of the row (or to the left when there is no room), top at the row, moved up to fit
+                right = (parent_popup or row.winfo_toplevel())
+                x = right.winfo_rootx() + right.winfo_width() - 3
+                if x + total_w > ax + aw:
+                    x = max(ax, right.winfo_rootx() - total_w + 3)
+                y = row.winfo_rooty() - 3
+                y = max(ay, min(y, ay + ah - total_h))
+                pop.geometry("%dx%d+%d+%d" % (total_w, total_h, x, y))
+                pop.deiconify()
+                pop.lift()
+                return pop
+
+            # ----- opening a tool --------------------------------------------------------------------------------
+            def open_program(self, entry):
+                group, title, user, password, variable, extension, method = entry
+                if group == "Administrator" and not self._program_flags()[0]:
+                    return
+                target = self._program_target(variable, method)
+                if target is None:
+                    self.message(title, "%s is not in Bitpack Desktop yet." % title, "info")
+                    return
+                self._program_history(user, password, title)
+                if method:                                           # already a window of this desktop
+                    target()
+                    return
+                for session in list(getattr(self, "_tool_sessions", [])):   # already open: to the front
+                    if session.variable == variable and self._tool_alive(session):
+                        for root in session.roots:
+                            try:
+                                if root.winfo_exists():
+                                    root.deiconify()
+                                    root.lift()
+                                    root.focus_force()
+                                    return
+                            except tk.TclError:
+                                pass
+                self.run_tool(title, variable, target, extension)
+
+            def _program_history(self, user, password, title):
+                """The login history, as when the account is typed (app name: '<tool> (Bitpack Desktop)')."""
+                import sqlite3
+                try:
+                    conn = sqlite3.connect(os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config",
+                                                        "dbo_bitpack.db"), timeout=3)
+                    try:
+                        with conn:
+                            conn.execute("INSERT INTO login_history (username, password, var_value, app_name, "
+                                         "login_status) VALUES (?, ?, ?, ?, 'Success')",
+                                         (user.lower(), password, None, "%s (Bitpack Desktop)" % title))
+                    finally:
+                        conn.close()
+                except Exception:
+                    pass
+
+            # ----- the tool host: a tool runs in Bitpack Desktop, its tk.Tk() is a window of the desktop -----------
+            class ToolSession(object):
+                def __init__(self, title, variable, codes):
+                    self.title, self.variable, self.codes = title, variable, codes
+                    self.roots = []
+                    self.running = True                              # its function has not returned yet
+                    self.exited = False                              # closed by sys.exit / exit / quit()
+                    self.shown = []                                  # its windows with a desktop taskbar button
+
+            @staticmethod
+            def _codes_of(code):
+                """The code of a tool function and of every function / class inside it (to know whose code runs)."""
+                found, todo = set(), [code]
+                while todo:
+                    current = todo.pop()
+                    if current in found:
+                        continue
+                    found.add(current)
+                    todo.extend(c for c in current.co_consts if hasattr(c, "co_code"))
+                return found
+
+            def _tool_alive(self, session):
+                alive = []
+                for root in session.roots:
+                    try:
+                        if root.winfo_exists():
+                            alive.append(root)
+                    except tk.TclError:
+                        pass
+                session.roots = alive
+                return bool(alive) or session.running
+
+            def _tool_session_of_frame(self, frame):
+                """The tool whose code runs: the tool's own code, or - inside a Tk callback (a button, an after) -
+                the tool that owns the widget of the callback."""
+                sessions = [s for s in getattr(self, "_tool_sessions", []) if self._tool_alive(s)]
+                boundary = getattr(self, "_tool_callback_code", None)
+                while frame is not None and sessions:
+                    for session in reversed(sessions):
+                        if frame.f_code in session.codes:
+                            return session
+                    if frame.f_code is boundary:
+                        wrapper = frame.f_locals.get("self")
+                        return self._tool_session_of_widget(getattr(wrapper, "widget", None))
+                    frame = frame.f_back
+                return None
+
+            def _tool_session_of_widget(self, widget):
+                while widget is not None:
+                    session = getattr(widget, "_tool_session", None)
+                    if session is not None:
+                        return session
+                    widget = getattr(widget, "master", None)
+                return None
+
+            def _tool_close(self, session):
+                """Closes a tool: its tk.Tk() windows and every other window it opened (dialogs without a master ...)."""
+                session.exited = session.exited or not session.running
+                windows = [w for w in self._tool_windows() if getattr(w, "_tool_session", None) is session]
+                for window in windows + list(session.roots):
+                    try:
+                        window.destroy()
+                    except tk.TclError:
+                        pass
+
+            def _tool_install(self):
+                """Once: tk.Tk, mainloop, quit and sys.exit know the tools that run in the desktop."""
+                if getattr(self, "_tool_real", None) is not None:
+                    return
+                import builtins
+                import tkinter as tkmod
+                desk = self
+                real = self._tool_real = {"Tk": tkmod.Tk, "mainloop": tkmod.Misc.mainloop, "quit": tkmod.Misc.quit,
+                                          "module_mainloop": tkmod.mainloop, "exit": sys.exit,
+                                          "b_exit": getattr(builtins, "exit", None),
+                                          "b_quit": getattr(builtins, "quit", None),
+                                          "report": self.rootW95dist.report_callback_exception}
+                self._tool_sessions = []
+                self._tool_callback_code = tkmod.CallWrapper.__call__.__code__
+                real["Toplevel.__init__"] = tkmod.Toplevel.__init__
+
+                def toplevel_init(window, master=None, cnf={}, **kw):
+                    """A Toplevel a tool makes (a dialog, another window ...) belongs to the tool, also without a
+                    master, and stays inside the desktop."""
+                    real["Toplevel.__init__"](window, master, cnf, **kw)
+                    if getattr(desk, "_creating_own", False):         # a menu / tooltip of the desktop: it places
+                        window._desk_keep = False                    # itself (the watch moved it to the corner)
+                        window._tool_session = None
+                        return
+                    try:
+                        if getattr(window, "_tool_session", None) is None:
+                            session = desk._tool_session_of_widget(master) if master is not None else None
+                            window._tool_session = session or desk._tool_session_of_frame(sys._getframe(1))
+                        window._desk_keep = True                     # (every window: Help, About ... too)
+                        if window._tool_session is not None:
+                            desk._tool_own(window)
+                        else:
+                            desk._owned_by_parent(window, master)
+                        desk._tool_watch(window)
+                    except Exception:                                # never in the way of the window itself
+                        pass
+
+                real["geometry"], real["minsize"] = tkmod.Wm.wm_geometry, tkmod.Wm.wm_minsize
+
+                def wm_geometry(window, newGeometry=None):
+                    """The size and place a tool asks for, for any of its windows: inside the desktop."""
+                    if newGeometry is not None and getattr(window, "_desk_keep", False):
+                        newGeometry = desk._tool_fit_geometry(window, str(newGeometry))
+                    return real["geometry"](window, newGeometry)
+
+                def wm_minsize(window, width=None, height=None):
+                    """A minimum size larger than the desktop would push the window out of it."""
+                    if width is not None and getattr(window, "_desk_keep", False):
+                        try:
+                            _ax, _ay, aw, ah = desk._area_now()
+                            width = min(int(width), aw)
+                            height = None if height is None else min(int(height), ah)
+                        except (tkmod.TclError, ValueError):
+                            pass
+                    return real["minsize"](window, width, height)
+
+                class ToolTk(tkmod.Toplevel):
+                    """tk.Tk() of a tool opened from Start > Programs: a window of Bitpack Desktop."""
+
+                    def __new__(cls, *args, **kwargs):
+                        use_tk = kwargs.get("useTk", args[3] if len(args) > 3 else True)
+                        session = desk._tool_session_of_frame(sys._getframe(1)) if use_tk else None
+                        if session is None:
+                            return real["Tk"](*args, **kwargs)              # (not a tool: the real Tk)
+                        window = tkmod.Toplevel.__new__(cls)
+                        window._tool_session = session
+                        return window
+
+                    def __init__(self, screenName=None, baseName=None, className="Tk", useTk=True, sync=False,
+                                 use=None):
+                        real["Toplevel.__init__"](self, desk.rootW95dist)
+                        if self._tool_session is not None:
+                            self._tool_session.roots.append(self)
+                        self._tool_borderless = False
+                        self._tool_zoomed, self._tool_normal = False, None
+                        self._desk_keep = True
+                        desk._tool_own(self)
+                        desk._tool_watch(self)
+                        tag = "BitpackTool%d" % id(self)
+                        self.bindtags((tag,) + tuple(self.bindtags()))
+                        self.bind_class(tag, "<Destroy>", lambda *e: desk._tool_event(e[0] if e else None, self, desk._tool_root_gone))
+
+                    def mainloop(self, n=0):                         # waits until the window closes
+                        desk._tool_show(self)
+                        try:
+                            self.wait_window(self)
+                        except tkmod.TclError:
+                            pass
+                        session = self._tool_session
+                        if session is not None and session.exited:   # sys.exit: the rest of the tool does not run
+                            raise desk.ToolExit(None)
+
+                    def quit(self):
+                        self.destroy()
+
+                    def iconify(self):                               # minimize: to the desktop taskbar
+                        desk._tool_minimize(self)
+
+                    wm_iconify = iconify
+
+                    def geometry(self, newGeometry=None):
+                        """Every size and place a tool asks for stays inside the desktop (a Maximize that measures
+                        the screen gets the desktop between its title bar and its taskbar)."""
+                        if newGeometry is None:
+                            return tkmod.Toplevel.wm_geometry(self)
+                        return tkmod.Toplevel.wm_geometry(self, desk._tool_fit_geometry(self, str(newGeometry)))
+
+                    wm_geometry = geometry
+
+                    def state(self, newstate=None):
+                        if newstate is None:
+                            current = tkmod.Toplevel.wm_state(self)
+                            return "zoomed" if current == "normal" and self._tool_zoomed else current
+                        if newstate == "iconic":
+                            return self.iconify()
+                        if newstate == "zoomed":                     # maximized = the size of the desktop
+                            if not self._tool_zoomed:
+                                self._tool_normal = tkmod.Toplevel.wm_geometry(self)
+                            self._tool_zoomed = True
+                            ax, ay, aw, ah = desk._area_now()
+                            tkmod.Toplevel.wm_geometry(self, "%dx%d+%d+%d" % (aw, ah, ax, ay))
+                            if tkmod.Toplevel.wm_state(self) != "normal":
+                                self.deiconify()
+                            self.lift()
+                            return ""
+                        if newstate == "normal" and self._tool_zoomed:
+                            self._tool_zoomed = False
+                            if self._tool_normal:
+                                tkmod.Toplevel.wm_geometry(self, self._tool_normal)
+                        return tkmod.Toplevel.wm_state(self, newstate)
+
+                    wm_state = state
+
+                    def attributes(self, *args, **kwargs):
+                        """-fullscreen inside the desktop = maximized to the desktop; the rest as in Tk."""
+                        if args and str(args[0]) in ("-fullscreen", "-zoomed"):
+                            if len(args) == 1:
+                                return 1 if self._tool_zoomed else 0
+                            on = str(args[1]).strip().lower() in ("1", "true", "yes", "on")
+                            self.state("zoomed" if on else "normal")
+                            return "" if len(args) == 2 else tkmod.Toplevel.wm_attributes(self, *args[2:])
+                        return tkmod.Toplevel.wm_attributes(self, *args, **kwargs)
+
+                    wm_attributes = attributes
+
+                    def overrideredirect(self, boolean=None):
+                        """A tool with its own Windows 95 title bar stays without the Windows frame (its Minimize
+                        asks for the frame back only to minimize, which the desktop taskbar does). Straight to Tk:
+                        the taskbar helper window of the Bitpack layer is not made here (the desktop taskbar has the
+                        button; that helper window sent a window to the taskbar on its first Maximize)."""
+                        if boolean is None:
+                            return self.tk.getboolean(self.tk.call("wm", "overrideredirect", self._w))
+                        if not boolean and self._tool_borderless:
+                            return None
+                        if boolean:
+                            self._tool_borderless = True
+                        desk._tool_no_proxy(self)
+                        return self.tk.call("wm", "overrideredirect", self._w, 1 if boolean else 0)
+
+                    wm_overrideredirect = overrideredirect
+
+                    def title(self, string=None):
+                        result = tkmod.Toplevel.title(self, string)
+                        if string is not None:
+                            desk._tool_retitle(self, string)
+                        return result
+
+                    wm_title = title
+
+                    def report_callback_exception(self, *args):
+                        desk.rootW95dist.report_callback_exception(*args)
+
+                    def loadtk(self):
+                        return None
+
+                    def readprofile(self, baseName, className):
+                        return None
+
+                def misc_mainloop(widget, n=0):
+                    session = desk._tool_session_of_widget(widget)
+                    if session is None:
+                        return real["mainloop"](widget, n)
+                    root = widget.winfo_toplevel()
+                    if isinstance(root, ToolTk):
+                        return root.mainloop(n)
+                    return real["mainloop"](widget, n)
+
+                def misc_quit(widget):
+                    try:
+                        desktop = widget is desk.rootW95dist or widget.winfo_toplevel() is desk.rootW95dist
+                    except tkmod.TclError:
+                        desktop = False
+                    if desktop:                                      # X of Bitpack Desktop / Shut Down
+                        desk._tool_close_all()
+                        return real["quit"](widget)
+                    session = desk._tool_session_of_widget(widget) or desk._tool_session_of_frame(sys._getframe(1))
+                    if session is None:
+                        return real["quit"](widget)
+                    desk._tool_close(session)
+
+                def module_mainloop(n=0):
+                    session = desk._tool_session_of_frame(sys._getframe(1))
+                    if session is None:
+                        return real["module_mainloop"](n)
+                    for root in reversed(session.roots):
+                        try:
+                            if root.winfo_exists():
+                                return root.mainloop(n)
+                        except tkmod.TclError:
+                            pass
+
+                def tool_exit(code=None):
+                    session = desk._tool_session_of_frame(sys._getframe(1))
+                    if session is None:                              # Bitpack Desktop itself
+                        return real["exit"](code)
+                    session.exited = True
+                    desk._tool_close(session)
+                    raise desk.ToolExit(code)
+
+                def report(exc, value, tb):
+                    if isinstance(value, desk.ToolExit):
+                        return
+                    return real["report"](exc, value, tb)
+
+                tkmod.Toplevel.__init__ = toplevel_init
+                tkmod.Wm.wm_geometry = tkmod.Wm.geometry = wm_geometry
+                tkmod.Wm.wm_minsize = tkmod.Wm.minsize = wm_minsize
+                # Minimize of any tool window (not only its tk.Tk()): a window that belongs to the desktop (transient)
+                # cannot be iconified by Tk ("can't iconify ...: it is a transient"); it goes to the desktop taskbar
+                real["iconify"], real["state"] = tkmod.Wm.wm_iconify, tkmod.Wm.wm_state
+
+                def wm_iconify(window):
+                    if getattr(window, "_tool_session", None) is not None and getattr(window, "_desk_keep", False):
+                        desk._tool_minimize(window)
+                        return ""
+                    try:
+                        return real["iconify"](window)
+                    except tkmod.TclError as exc:
+                        if "transient" not in str(exc):
+                            raise
+                        desk._tool_minimize(window)
+                        return ""
+
+                def wm_state(window, newstate=None):
+                    if newstate == "iconic" and getattr(window, "_desk_keep", False):
+                        return wm_iconify(window)
+                    current = real["state"](window, newstate)
+                    if newstate is None and current == "withdrawn" and getattr(window, "_tool_minimized", False):
+                        return "iconic"                              # (minimized to the desktop taskbar)
+                    return current
+                tkmod.Wm.wm_iconify = tkmod.Wm.iconify = wm_iconify
+                tkmod.Wm.wm_state = tkmod.Wm.state = wm_state
+                real["iconphoto"] = tkmod.Wm.wm_iconphoto
+
+                def wm_iconphoto(window, default=False, *images):
+                    """The icon of a tool window: on its desktop taskbar button too. (A tool asking for the icon of
+                    every window - default=True - would change the icon of Bitpack Desktop: only its window here.)"""
+                    if getattr(window, "_desk_keep", False):
+                        result = real["iconphoto"](window, False, *images)
+                        desk._tool_set_icon(window, images)
+                        return result
+                    return real["iconphoto"](window, default, *images)
+                tkmod.Wm.wm_iconphoto = tkmod.Wm.iconphoto = wm_iconphoto
+                tkmod.Tk = ToolTk
+                # the desktop changes size or place (its title bar, F11): the tool windows go with it
+                frame = getattr(self, "desktop_frame", None) or self.rootW95dist
+                frame.bind("<Configure>", lambda *e: self._tool_follow_desktop(), add="+")
+                # the Maximize of a tool asks the Bitpack layer for the screen without the Windows taskbar (it measures
+                # it with a hidden maximized window): a tool in the desktop gets the desktop instead
+                holders = [globals()] + [vars(mod) for mod in list(sys.modules.values())
+                                         if mod is not None and "_w95dll_work_area" in getattr(mod, "__dict__", {})]
+                for holder in holders:
+                    real_area = holder.get("_w95dll_work_area")
+                    if real_area is None or getattr(real_area, "_bitpack_desktop", False):
+                        continue
+
+                    def work_area(real_area=real_area):
+                        if desk._tool_session_of_frame(sys._getframe(1)) is not None:
+                            ax, ay, aw, ah = desk._area_now()
+                            return ax, ay, ax + aw, ay + ah
+                        return real_area()
+                    work_area._bitpack_desktop = True
+                    holder["_w95dll_work_area"] = work_area
+                tkmod.Misc.mainloop = misc_mainloop
+                tkmod.Misc.quit = misc_quit
+                tkmod.mainloop = module_mainloop
+                sys.exit = tool_exit
+                builtins.exit = builtins.quit = tool_exit
+                self.rootW95dist.report_callback_exception = report
+                self._ToolTk = ToolTk
+
+            def run_tool(self, title, variable, function, extension=""):
+                """Runs a tool function in the desktop. Its windows get desktop taskbar buttons; sys.exit / quit /
+                an error close only the tool."""
+                import traceback
+                self._tool_install()
+                globals_of_tool = getattr(function, "__globals__", {})
+                patched_tk = None
+                if globals_of_tool.get("Tk") is self._tool_real["Tk"]:   # `from tkinter import Tk` at the top
+                    patched_tk = globals_of_tool["Tk"]
+                    globals_of_tool["Tk"] = self._ToolTk
+                session = self.ToolSession(title, variable, self._codes_of(function.__code__))
+                self._tool_sessions.append(session)
+                self.rootW95dist.config(cursor="watch")
+                self.rootW95dist.update_idletasks()
+                try:
+                    if extension:
+                        check = globals_of_tool.get("bitpack95_extension")
+                        if check is not None:
+                            def checked():
+                                check(extension)
+                            session.codes.add(checked.__code__)
+                            checked()
+                    self.rootW95dist.config(cursor="")
+                    function()
+                except self.ToolExit:
+                    pass
+                except Exception as exc:
+                    self._tool_close(session)
+                    detail = traceback.format_exc().strip().splitlines()
+                    self.message(title, "%s stopped with an error:\n%s: %s\n\n%s" % (
+                        title, type(exc).__name__, exc, "\n".join(detail[-3:])), "error")
+                finally:
+                    session.running = False
+                    if patched_tk is not None and globals_of_tool.get("Tk") is self._ToolTk:
+                        globals_of_tool["Tk"] = patched_tk
+                    try:
+                        self.rootW95dist.config(cursor="")
+                    except tk.TclError:
+                        pass
+                    self._tool_sessions = [s for s in self._tool_sessions if self._tool_alive(s)]
+
+            def _tool_show(self, root):
+                """At mainloop(): the tool window gets its desktop taskbar button (a hidden window does not)."""
+                if getattr(root, "_tool_on_taskbar", False):
+                    return
+                try:
+                    if not root.winfo_exists() or root.state() == "withdrawn":
+                        return
+                except tk.TclError:
+                    return
+                root._tool_on_taskbar = True
+                self._tool_no_proxy(root)
+                session = root._tool_session
+                if session is not None:
+                    session.shown.append(root)
+                title = root.title() or (session.title if session else "Program")
+                try:
+                    root.transient(self.rootW95dist)
+                except tk.TclError:
+                    pass
+                button = tk.Button(self.taskbar_windows_frame, text=" " + title[:22],
+                                   image=self._tool_icon_for(root, title),
+                                   compound="left", font=FONT, bg=FACE, fg=BLACK, activebackground=FACE,
+                                   relief="raised", bd=2, padx=4, pady=0, anchor="w", width=150,
+                                   highlightthickness=0, takefocus=0, command=lambda: self.taskbar_click(root))
+                button.pack(side="left", fill="y", padx=(0, 3))
+                self.open_windows.append((title, root, button))
+                self._taskbar_button_style(button)
+                self.fit_window(root)
+                self.set_active_window(root)
+                # add="+": the tool keeps its own bindings of these events
+                root.bind("<Unmap>", lambda *e: self.update_taskbar_button_state(root, "minimized")
+                          if getattr(e[0] if e else None, "widget", root) is root else None, add="+")
+                root.bind("<Map>", lambda *e: self.update_taskbar_button_state(root, "restored")
+                          if getattr(e[0] if e else None, "widget", root) is root else None, add="+")
+                root.bind("<FocusIn>", lambda *e: self.set_active_window(root), add="+")
+                for delay in (300, 1500):                            # its title bar is there by then
+                    self.rootW95dist.after(delay, lambda w=root: self._tool_learn_icon(w))
+                root.bind("<Configure>", lambda *e: self._tool_keep_later(root) if getattr(e[0] if e else None, "widget", root) is root else None,
+                          add="+")
+                root.lift()
+
+            def _tool_fit_geometry(self, window, text):
+                """'WxH+X+Y' (or a part of it) made to fit inside the desktop."""
+                import re
+                match = re.match(r"^\s*(?:(\d+)x(\d+))?(?:([+-])(-?\d+)([+-])(-?\d+))?\s*$", text)
+                if not match or not (match.group(1) or match.group(3)):
+                    return text
+                try:
+                    ax, ay, aw, ah = self._area_now()
+                except tk.TclError:
+                    return text
+                width = height = None
+                if match.group(1):
+                    width, height = min(int(match.group(1)), aw), min(int(match.group(2)), ah)
+                if not match.group(3):
+                    return "%dx%d" % (width, height)
+                if match.group(3) == "-" or match.group(5) == "-":           # (from the right / bottom edge)
+                    return ("%dx%d" % (width, height) if width else "") + match.group(3) + match.group(4) + \
+                        match.group(5) + match.group(6)
+                w = width if width is not None else max(1, window.winfo_width())
+                h = height if height is not None else max(1, window.winfo_height())
+                x = min(max(int(match.group(4)), ax), ax + aw - min(w, aw))
+                y = min(max(int(match.group(6)), ay), ay + ah - min(h, ah))
+                return ("%dx%d" % (width, height) if width is not None else "") + "+%d+%d" % (x, y)
+
+            def _tool_watch(self, window):
+                """A window of a tool is kept inside the desktop when it appears and after every move or resize
+                (through its own tag: a tool's root.bind("<Configure>", ...) cannot replace it)."""
+                tag = "BitpackToolWindow%d" % id(window)
+                try:
+                    if tag in window.bindtags():
+                        return
+                    window.bindtags((tag,) + tuple(window.bindtags()))
+                    window.bind_class(tag, "<Map>", lambda e=None, w=window: self._tool_event(e, w, self._tool_mapped))
+                    window.bind_class(tag, "<Configure>", lambda e=None, w=window:
+                                      self._tool_event(e, w, self._tool_keep_later))
+                    window.bind_class(tag, "<Destroy>", lambda e=None, w=window:
+                                      self._tool_event(e, w, self._tool_window_gone))
+                except tk.TclError:
+                    pass
+
+            def _tool_own(self, window):
+                """Every window of a tool is owned by the desktop: it stays in front of the desktop when Start is
+                pressed or the desktop goes full screen, and has no button of its own in the Windows taskbar. (Owned
+                by the desktop, not by the tool window: a tool that hides its first window and works in another one
+                would hide that one too.)"""
+                try:
+                    window.transient(self.rootW95dist)
+                except (tk.TclError, AttributeError):
+                    pass
+
+            def _tool_minimize(self, window):
+                """Minimize of a tool window: to its desktop taskbar button (a window without a button: hidden). Its
+                state then answers "iconic", as a minimized window does."""
+                try:
+                    if not window.winfo_viewable():
+                        return
+                    window._tool_minimized = True
+                    if any(w is window for _t, w, _b in self.open_windows):
+                        self.bring_window_to_front(window)
+                        if window.winfo_viewable():                  # (it was not the active one: hidden anyway)
+                            window.withdraw()
+                    else:
+                        window.withdraw()
+                except tk.TclError:
+                    pass
+
+            def _owned_by_parent(self, window, master):
+                """A window opened by a program of the desktop (About, Help, a message of Internet Explorer,
+                Excel Lite ...) belongs to that program's window: in front of it, and when it closes Windows gives
+                the activation back to that window (not to the desktop, which then covered the program)."""
+                try:
+                    if master is None:
+                        return
+                    owner = master.winfo_toplevel()
+                    if owner is self.rootW95dist or owner is window or not owner.winfo_viewable():
+                        return
+                    window.transient(owner)
+                    window._w95_owner = owner
+                except (tk.TclError, AttributeError):
+                    pass
+
+            def _owner_back(self, window):
+                """The window that opened a closed dialog comes back in front, active (as in Windows)."""
+                owner = getattr(window, "_w95_owner", None)
+                if owner is None:
+                    return
+                try:
+                    if not owner.winfo_exists():
+                        return
+                    if not owner.winfo_viewable():                   # (hidden while its dialog closed)
+                        owner.deiconify()
+                        try:
+                            self.update_taskbar_button_state(owner, "restored")
+                        except (tk.TclError, AttributeError):
+                            pass
+                    owner.lift()
+                    owner.focus_force()
+                    self.set_active_window(owner)
+                except (tk.TclError, AttributeError):
+                    pass
+
+            def _tool_mapped(self, window):
+                """A window of a tool appears. The window of the tool gets its desktop taskbar button: the tk.Tk()
+                window, or - when the tool keeps that one hidden and works in another window - the first window
+                it shows."""
+                window._tool_minimized = False                       # (shown again: no longer minimized)
+                session = getattr(window, "_tool_session", None)
+                if session is not None and not session.exited:
+                    shown = [w for w in session.shown if self._exists(w)]
+                    session.shown = shown
+                    if isinstance(window, getattr(self, "_ToolTk", ())) or not shown:
+                        self._tool_show(window)
+                self._tool_keep_later(window)
+
+            @staticmethod
+            def _exists(window):
+                try:
+                    return bool(window.winfo_exists())
+                except tk.TclError:
+                    return False
+
+            def _tool_event(self, event, window, action):
+                """The handlers of the desktop on a tool window: only for that window, and never in the way of the
+                tool (an error here is not shown; Tk may also call a handler without its event)."""
+                try:
+                    if event is not None and getattr(event, "widget", window) is not window:
+                        return
+                    action(window)
+                except Exception:
+                    pass
+
+            def _tool_keep_later(self, window):
+                """Brings a window back inside the desktop a moment later (a move asked inside <Configure> is
+                lost). Scheduled on the desktop itself, not on the window: a window closed in between (a dialog,
+                a password box) leaves no 'invalid command name' behind."""
+                pending = self.__dict__.setdefault("_tool_keep_pending", set())
+                key = str(window)
+                if key in pending:
+                    return
+                pending.add(key)
+
+                def run():
+                    pending.discard(key)
+                    try:
+                        if window.winfo_exists() and window.winfo_viewable():
+                            self._keep_inside(window)
+                    except tk.TclError:
+                        pass
+                try:
+                    self.rootW95dist.after(15, run)
+                except tk.TclError:
+                    pending.discard(key)
+
+            def _tool_windows(self):
+                """Every window of the tools now open."""
+                found, todo = [], [self.rootW95dist]
+                while todo:
+                    widget = todo.pop()
+                    for child in widget.winfo_children():
+                        if isinstance(child, tk.Toplevel):
+                            if getattr(child, "_tool_session", None) is not None:
+                                found.append(child)
+                            todo.append(child)
+                return found
+
+            def _tool_follow_desktop(self):
+                job = getattr(self, "_tool_follow_job", None)
+                if job is not None:
+                    return
+
+                def run():
+                    self._tool_follow_job = None
+                    for window in self._tool_windows():
+                        try:
+                            if getattr(window, "_tool_zoomed", False) and window.winfo_viewable():
+                                window.state("zoomed")              # maximized: the new size of the desktop
+                            else:
+                                self._tool_keep_later(window)
+                        except tk.TclError:
+                            pass
+                self._tool_follow_job = self.rootW95dist.after(30, run)
+
+            def _tool_close_all(self):
+                """Bitpack Desktop closes: every tool window first (their waiting loops end, so the desktop ends)."""
+                for session in list(getattr(self, "_tool_sessions", [])):
+                    session.exited = True
+                    self._tool_close(session)
+
+            def _tool_no_proxy(self, root):
+                """No taskbar helper window of the Bitpack layer for a tool in the desktop."""
+                proxy = getattr(root, "_w95_taskbar", None)
+                if proxy is not None:
+                    root._w95_taskbar = None
+                    try:
+                        proxy.destroy()
+                    except tk.TclError:
+                        pass
+
+            def _icon_copy(self, image):
+                """A 16 x 16 copy of an image (a name or a PhotoImage) that belongs to the desktop: it stays when the
+                tool that made the image closes."""
+                try:
+                    name = str(image)
+                    width = int(self.rootW95dist.tk.call("image", "width", name))
+                    copy = tk.PhotoImage(master=self.rootW95dist)
+                    if width > 16 and width % 16 == 0:
+                        copy.tk.call(copy.name, "copy", name, "-subsample", width // 16)
+                    else:
+                        copy.tk.call(copy.name, "copy", name)
+                    return copy
+                except (tk.TclError, ValueError):
+                    return None
+
+            def _tool_set_icon(self, window, images):
+                """The icon a tool gave its window (iconphoto): kept, and shown on its taskbar button."""
+                try:
+                    images = [i for i in images if i is not None]
+                    if not images:
+                        return
+                    image = min(images, key=lambda i: abs(int(self.rootW95dist.tk.call("image", "width", str(i))) - 16))
+                    copy = self._icon_copy(image)
+                    if copy is not None:
+                        window._bitpack_icon16 = copy
+                        self._tool_icon_shown(window)
+                except (tk.TclError, AttributeError, ValueError):
+                    pass
+
+            def _tool_detect_icon(self, window):
+                """The small icon a window shows at the left of its own Windows 95 title bar: an image of 12-20 px
+                in the top strip of the window. None when it has none (or it is not on the screen yet)."""
+                try:
+                    if not window.winfo_viewable():
+                        return None
+                    top, left = window.winfo_rooty(), window.winfo_rootx()
+                except tk.TclError:
+                    return None
+                todo, looked = [window], 0
+                while todo and looked < 500:
+                    widget = todo.pop(0)
+                    looked += 1
+                    try:
+                        children = widget.winfo_children()
+                    except tk.TclError:
+                        continue
+                    for child in children:
+                        try:
+                            kind = child.winfo_class()
+                            if kind in ("Toplevel", "Menu"):
+                                continue
+                            if child.winfo_rooty() - top > 34:       # below the title bar: not looked into
+                                continue
+                            if kind in ("Label", "Button"):
+                                image = str(child.cget("image") or "")
+                                if image and child.winfo_rootx() - left <= 60:
+                                    width = int(child.tk.call("image", "width", image))
+                                    height = int(child.tk.call("image", "height", image))
+                                    if 12 <= width <= 20 and 12 <= height <= 20:
+                                        return image
+                            todo.append(child)
+                        except (tk.TclError, ValueError):
+                            continue
+                return None
+
+            def _tool_learn_icon(self, window):
+                """The icon of a tool window: on its taskbar button, and remembered for Start > Programs."""
+                if not self._exists(window):
+                    return
+                icon = getattr(window, "_bitpack_icon16", None)
+                session = getattr(window, "_tool_session", None)
+                art = self._program_art(session.variable) if session is not None else None
+                if art is not None and (icon is None or icon is art):
+                    icon = art                                       # (written in its code: first choice)
+                    # a w95_tool_icon icon takes the place of the old drawing in its title bar
+                    self._tool_bar_icon(window, icon, session.variable in self.PROGRAM_ICON_WRITTEN)
+                    window._bitpack_icon16 = icon
+                if icon is None:
+                    found = self._tool_detect_icon(window)
+                    icon = self._icon_copy(found) if found else None
+                    if icon is None:                                 # none on a label: the icon from its code
+                        session = getattr(window, "_tool_session", None)
+                        icon = self._program_art(session.variable) if session is not None else None
+                        if icon is None:
+                            return
+                        self._tool_bar_icon(window, icon)           # (in its title bar too, if it has none)
+                    window._bitpack_icon16 = icon
+                self._tool_icon_shown(window)
+                session = getattr(window, "_tool_session", None)
+                if session is not None:
+                    self._program_icon_save(session.variable, session.title, icon)
+
+            def _tool_bar_icon(self, window, image, replace=False):
+                """Puts the icon at the left of the window's own Windows 95 title bar. An icon already there stays,
+                unless replace=True (an icon written for the tool): then the new one takes its place."""
+                try:
+                    top = window.winfo_rooty()
+                    todo = [window]
+                    while todo:
+                        widget = todo.pop(0)
+                        for child in widget.winfo_children():
+                            kind = child.winfo_class()
+                            if kind in ("Toplevel", "Menu") or child.winfo_rooty() - top > 8:
+                                continue
+                            if kind == "Frame" and str(child.cget("bg")).lower() in ("#000080", "navy"):
+                                slaves = child.pack_slaves()
+                                old = next((p for p in slaves if p.winfo_class() == "Canvas" or
+                                            (p.winfo_class() == "Label" and str(p.cget("image")))), None)
+                                if old is not None and old.winfo_x() > 40:
+                                    old = None
+                                if old is not None:
+                                    if getattr(old, "_w95_tool_icon", False) or (replace and old.winfo_class() == "Label"):
+                                        if str(old.cget("image")) != str(image):
+                                            old.configure(image=image)
+                                        return
+                                    if not replace:
+                                        return
+                                    label = tk.Label(child, image=image, bg=child.cget("bg"), bd=0)
+                                    label._w95_tool_icon = True
+                                    label.pack(side="left", padx=(3, 0), before=old)
+                                    old.pack_forget()
+                                    return
+                                if slaves:
+                                    label = tk.Label(child, image=image, bg=child.cget("bg"), bd=0)
+                                    label._w95_tool_icon = True
+                                    label.pack(side="left", padx=(3, 0), before=slaves[0])
+                                return
+                            todo.append(child)
+                except tk.TclError:
+                    pass
+
+            def _tool_icon_shown(self, window):
+                """The taskbar buttons of the tool of this window get its icon."""
+                session = getattr(window, "_tool_session", None)
+                for title, win, button in self.open_windows:
+                    if win is window or (session is not None and getattr(win, "_tool_session", None) is session):
+                        try:
+                            button.config(image=self._tool_icon_for(win, title))
+                        except tk.TclError:
+                            pass
+
+            # ----- the icons of Start > Programs -----------------------------------------------------------------
+            def _program_icon_save(self, variable, title, icon):
+                """The icon seen in the title bar of a tool: for Start > Programs while the desktop runs."""
+                if getattr(self, "_program_icons", None) is None:
+                    self._program_icons = {}
+                self._program_icons.setdefault(variable, icon)
+
+            def _program_art(self, variable):
+                """The icon of a tool drawn from PROGRAM_ICON_ART (made once)."""
+                cache = self.__dict__.setdefault("_program_art_images", {})
+                if variable not in cache:
+                    art = self.PROGRAM_ICON_ART.get(variable)
+                    image = None
+                    if art:
+                        try:
+                            image = tk.PhotoImage(master=self.rootW95dist, width=16, height=16)
+                            for x0, y0, x1, y1, colour in art:
+                                image.put(colour, to=(x0, y0, x1, y1))
+                        except tk.TclError:
+                            image = None
+                    cache[variable] = image
+                return cache[variable]
+
+            def _program_icon(self, entry):
+                """The icon of a tool in Start > Programs."""
+                group, title, user, password, variable, extension, method = entry
+                if method and method in self.METHOD_ICONS:
+                    return self.icons16.get(self.METHOD_ICONS[method])
+                art = self._program_art(variable)
+                if art is not None:                                  # drawn from the tool's own code
+                    return art
+                learned = (getattr(self, "_program_icons", None) or {}).get(variable)
+                if learned is not None:                              # seen in its title bar (this run)
+                    return learned
+                return self.icons16.get(self.PROGRAM_ICONS.get(title, "window"))
+
+            def _tool_icon_for(self, window, title):
+                """The icon of a tool window on the taskbar: its own, or the one the tool gave another of its
+                windows (a hidden tk.Tk(), say), or the icon the desktop has for that title."""
+                own = getattr(window, "_bitpack_icon16", None)
+                if own is not None:
+                    return own
+                session = getattr(window, "_tool_session", None)
+                if session is not None:
+                    for other in list(session.roots) + list(session.shown):
+                        icon = getattr(other, "_bitpack_icon16", None)
+                        if icon is not None:
+                            return icon
+                    art = self._program_art(session.variable)        # (from the tool's code)
+                    if art is not None:
+                        return art
+                    learned = (getattr(self, "_program_icons", None) or {}).get(session.variable)
+                    if learned is not None:
+                        return learned
+                return self._task_icon(title)
+
+            def _tool_retitle(self, root, title):
+                for i, (old, window, button) in enumerate(self.open_windows):
+                    if window is root:
+                        self.open_windows[i] = (title, window, button)
+                        try:
+                            button.config(text=" " + title[:22], image=self._tool_icon_for(root, title))
+                            self._taskbar_button_style(button)
+                        except tk.TclError:
+                            pass
+
+            def _tool_window_gone(self, window):
+                if getattr(window, "_w95_owner", None) is not None:
+                    self.rootW95dist.after_idle(lambda w=window: self._owner_back(w))
+                self._tool_root_gone(window)
+
+            def _tool_root_gone(self, root):
+                """A tool window was closed (by the tool or by sys.exit): its taskbar button goes too."""
+                for i, (title, window, button) in enumerate(list(self.open_windows)):
+                    if window is root:
+                        try:
+                            button.destroy()
+                        except tk.TclError:
+                            pass
+                        self.open_windows.pop(i)
+                        break
+                getattr(self, "_maximized", {}).pop(str(root), None)
+            # ----- end of Start > Programs -----
+
             
             def create_about_window(self):
                 if self._focus_existing("About Window"):         # already open: brought to the front
@@ -74942,10 +80472,12 @@ if w95var == 1998 or w95var1 == 1997:
                         # ----- window frame ------------------------------------------------------------------------
                         def _make_icon(self):
                             icon = tk.PhotoImage(width=16, height=16)
-                            for x0, y0, x1, y1, colour in ((3, 1, 13, 2, BLACK), (2, 2, 14, 15, BLACK), (3, 15, 13, 16, BLACK),
-                                                           (3, 3, 13, 15, "#ffd000"), (3, 2, 13, 4, "#fff080"),
-                                                           (3, 6, 13, 7, "#c09000"), (3, 9, 13, 10, "#c09000"),
-                                                           (3, 12, 13, 13, "#c09000")):
+                            for x0, y0, x1, y1, colour in (
+                                    (2, 0, 10, 1, '#000000'), (1, 1, 11, 12, '#000000'), (2, 12, 10, 13, '#000000'), (2, 2, 10, 12, '#ffd000'),
+                                    (2, 1, 10, 3, '#fff080'), (2, 5, 10, 6, '#c09000'), (2, 8, 10, 9, '#c09000'), (3, 3, 5, 4, '#ffffff'),
+                                    (6, 7, 16, 16, '#000000'), (7, 8, 15, 15, '#000080'), (7, 8, 15, 10, '#4060e0'), (13, 8, 14, 9, '#c0c0c0'),
+                                    (8, 11, 9, 12, '#00ff00'), (9, 12, 10, 13, '#00ff00'), (8, 13, 9, 14, '#00ff00'), (11, 13, 14, 14, '#ffffff'),
+                                ):
                                 icon.put(colour, to=(x0, y0, x1, y1))
                             self.icon = icon
 
@@ -82839,7 +88371,7 @@ if w95var == 1998 or w95var1 == 1997:
                     
             def create_paint_app(self):
                 paint_window = tk.Toplevel(self.rootW95dist)
-                paint_window.title("Paint")
+                paint_window.title("Paint Lite")
                 paint_window.overrideredirect(True)
                 paint_window.geometry("800x600+200+50")
                 paint_window.configure(bg="#c0c0c0")
@@ -82847,7 +88379,7 @@ if w95var == 1998 or w95var1 == 1997:
                 # Add Windows 95 style title bar
                 title_bar = tk.Frame(paint_window, bg="#000080", height=25)
                 title_bar.pack(fill="x", side="top")
-                title_label = tk.Label(title_bar, text="Paint", fg="white", bg="#000080",
+                title_label = tk.Label(title_bar, text="Paint Lite", fg="white", bg="#000080",
                                       font=("MS Sans Serif", 8, "bold"))
                 title_label.pack(side="left", padx=5, pady=2)
                 
@@ -82855,7 +88387,7 @@ if w95var == 1998 or w95var1 == 1997:
                 close_button = tk.Button(title_bar, text="×", bg="#c0c0c0", fg="black",
                                         font=("Arial", 8, "bold"), width=2, height=1,
                                         relief="raised", bd=1,
-                                        command=lambda: self.close_window("Paint", paint_window))
+                                        command=lambda: self.close_window("Paint Lite", paint_window))
                 close_button.pack(side="right", padx=2, pady=1)
                 
                 self.make_window_draggable(paint_window, title_bar)
@@ -82883,7 +88415,7 @@ if w95var == 1998 or w95var1 == 1997:
                 menu_bar.add_cascade(label="Help", menu=help_menu)
                 help_menu.add_command(label="Help Topics", command=lambda: self.show_help("Paint"))
                 help_menu.add_separator()
-                help_menu.add_command(label="About Paint", command=lambda: messagebox.showinfo("About Paint", "\nVersion 1.0\n\nA retro-style paint application."))
+                help_menu.add_command(label="About Paint Lite", command=lambda: messagebox.showinfo("About Paint Lite", "\nVersion 1.0\n\nA simple paint application."))
                 
                 # Toolbar frame
                 toolbar_frame = tk.Frame(paint_window, bg="#c0c0c0", relief="raised", bd=2, height=50)
@@ -82997,7 +88529,7 @@ if w95var == 1998 or w95var1 == 1997:
                             
                 file_menu.add_command(label="Save", command=save_drawing)
                 file_menu.add_separator()
-                file_menu.add_command(label="Exit", command=lambda: self.close_window("Paint", paint_window))
+                file_menu.add_command(label="Exit", command=lambda: self.close_window("Paint Lite", paint_window))
                 
                 # Edit menu commands
                 edit_menu.add_command(label="Undo", command=lambda: status_label.config(text="Undo not implemented"))
@@ -83006,8 +88538,8 @@ if w95var == 1998 or w95var1 == 1997:
                 edit_menu.add_command(label="Paste", command=lambda: status_label.config(text="Paste not implemented"))
                 
                 # Add to taskbar
-                self.add_window_to_taskbar("Paint", paint_window)
-                paint_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Paint", paint_window))
+                self.add_window_to_taskbar("Paint Lite", paint_window)
+                paint_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Paint Lite", paint_window))
             
             def select_paint_tool(self, tool):
                 self.paint_tool = tool
@@ -84081,8 +89613,11 @@ if w95var == 1998 or w95var1 == 1997:
             desktop.run()
 
     run_instance_checker()
+# (Bitpack Desktop is called further down: see BITPACK DESKTOP)
+
     
-if sqllvar == 22222:
+def bitpack_tool_sqllvar():
+    """The tool of: sqllvar == 22222"""
     import tkinter as tk
     from tkinter import ttk, messagebox, filedialog
     import sqlite3
@@ -84169,10 +89704,12 @@ if sqllvar == 22222:
             # ----- window frame ------------------------------------------------------------------------
             def _make_icon(self):
                 icon = tk.PhotoImage(width=16, height=16)
-                for x0, y0, x1, y1, colour in ((3, 1, 13, 2, BLACK), (2, 2, 14, 15, BLACK), (3, 15, 13, 16, BLACK),
-                                               (3, 3, 13, 15, "#ffd000"), (3, 2, 13, 4, "#fff080"),
-                                               (3, 6, 13, 7, "#c09000"), (3, 9, 13, 10, "#c09000"),
-                                               (3, 12, 13, 13, "#c09000")):
+                for x0, y0, x1, y1, colour in (
+                        (2, 0, 10, 1, '#000000'), (1, 1, 11, 12, '#000000'), (2, 12, 10, 13, '#000000'), (2, 2, 10, 12, '#ffd000'),
+                        (2, 1, 10, 3, '#fff080'), (2, 5, 10, 6, '#c09000'), (2, 8, 10, 9, '#c09000'), (3, 3, 5, 4, '#ffffff'),
+                        (6, 7, 16, 16, '#000000'), (7, 8, 15, 15, '#000080'), (7, 8, 15, 10, '#4060e0'), (13, 8, 14, 9, '#c0c0c0'),
+                        (8, 11, 9, 12, '#00ff00'), (9, 12, 10, 13, '#00ff00'), (8, 13, 9, 14, '#00ff00'), (11, 13, 14, 14, '#ffffff'),
+                    ):
                     icon.put(colour, to=(x0, y0, x1, y1))
                 self.icon = icon
 
@@ -84720,8 +90257,12 @@ if sqllvar == 22222:
         return app
 
     sql_explorer_95()
+if sqllvar == 22222:
+    bitpack_tool_sqllvar()
 
-if diagramvar == 2345432:
+
+def bitpack_tool_diagramvar():
+    """The tool of: diagramvar == 2345432"""
     import os
     #os.environ['PYGAME_HIDE_SUPPORT_PROMPT'] = '1'
     #import pygame
@@ -87428,9 +92969,29 @@ if diagramvar == 2345432:
         return app
 
     diagram_editor_95()
+if diagramvar == 2345432:
+    bitpack_tool_diagramvar()
+
 
         
-if termadm == 6745:
+def bitpack_tool_termadm():
+    """The tool of: termadm == 6745"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 3, 6, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 5, 5, '#ffd000'), (5, 4, 7, 5, '#000000'),
+        (0, 5, 1, 6, '#000000'), (1, 5, 6, 6, '#ffd000'), (6, 5, 15, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+        (1, 6, 9, 7, '#ffd000'), (9, 6, 12, 7, '#000000'), (12, 6, 14, 7, '#ffd000'), (14, 6, 15, 7, '#000000'),
+        (0, 7, 1, 8, '#000000'), (1, 7, 8, 8, '#ffd000'), (8, 7, 9, 8, '#000000'), (9, 7, 12, 8, '#c0e0ff'),
+        (12, 7, 13, 8, '#000000'), (13, 7, 14, 8, '#ffd000'), (14, 7, 15, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+        (1, 8, 7, 9, '#ffd000'), (7, 8, 8, 9, '#000000'), (8, 8, 13, 9, '#c0e0ff'), (13, 8, 15, 9, '#000000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffd000'), (7, 9, 8, 10, '#000000'), (8, 9, 13, 10, '#c0e0ff'),
+        (13, 9, 15, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 7, 11, '#ffd000'), (7, 10, 8, 11, '#000000'),
+        (8, 10, 13, 11, '#c0e0ff'), (13, 10, 15, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 8, 12, '#ffd000'),
+        (8, 11, 9, 12, '#000000'), (9, 11, 12, 12, '#c0e0ff'), (12, 11, 13, 12, '#000000'), (13, 11, 14, 12, '#804000'),
+        (14, 11, 15, 12, '#000000'), (0, 12, 1, 13, '#000000'), (1, 12, 9, 13, '#ffd000'), (9, 12, 12, 13, '#000000'),
+        (12, 12, 15, 13, '#804000'), (0, 13, 1, 14, '#000000'), (1, 13, 12, 14, '#ffd000'), (12, 13, 16, 14, '#804000'),
+        (0, 14, 13, 15, '#000000'), (13, 14, 16, 15, '#804000'), (14, 15, 16, 16, '#804000'),
+    ))
     bitpack95_validation("6745")
     bitpack95_extension("0x00065")
 
@@ -88744,8 +94305,12 @@ if termadm == 6745:
 
     if __name__ == "__main__":
         system_explorer_95()
+if termadm == 6745:
+    bitpack_tool_termadm()
+
         
-if commandervar == 88888888:
+def bitpack_tool_commandervar():
+    """The tool of: commandervar == 88888888"""
     import os
     import shutil
     import tkinter as tk
@@ -90125,8 +95690,12 @@ if commandervar == 88888888:
         return app
 
     commander_95()
+if commandervar == 88888888:
+    bitpack_tool_commandervar()
+
     
-if calendarvar == 999000:
+def bitpack_tool_calendarvar():
+    """The tool of: calendarvar == 999000"""
     import tkinter as tk
     from tkinter import simpledialog, messagebox
     import datetime
@@ -90858,8 +96427,12 @@ if calendarvar == 999000:
         return app
 
     calendar_95()
+if calendarvar == 999000:
+    bitpack_tool_calendarvar()
+
         
-if allmonitorvar == 999001:
+def bitpack_tool_allmonitorvar():
+    """The tool of: allmonitorvar == 999001"""
     bitpack95_validation("999001")
 
     import os
@@ -91593,8 +97166,33 @@ if allmonitorvar == 999001:
 
     if __name__ == "__main__":
         main()
+if allmonitorvar == 999001:
+    bitpack_tool_allmonitorvar()
+
         
-if assemblyvar == 333333333:
+def bitpack_tool_assemblyvar():
+    """The tool of: assemblyvar == 333333333"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (4, 1, 5, 2, '#c0c0c0'), (6, 1, 7, 2, '#c0c0c0'), (8, 1, 9, 2, '#c0c0c0'), (10, 1, 11, 2, '#c0c0c0'),
+        (4, 2, 5, 3, '#c0c0c0'), (6, 2, 7, 3, '#c0c0c0'), (8, 2, 9, 3, '#c0c0c0'), (10, 2, 11, 3, '#c0c0c0'),
+        (3, 3, 13, 4, '#000000'), (1, 4, 3, 5, '#c0c0c0'), (3, 4, 4, 5, '#000000'), (4, 4, 12, 5, '#404040'),
+        (12, 4, 13, 5, '#000000'), (13, 4, 15, 5, '#c0c0c0'), (3, 5, 4, 6, '#000000'), (4, 5, 5, 6, '#404040'),
+        (5, 5, 11, 6, '#000000'), (11, 5, 12, 6, '#404040'), (12, 5, 13, 6, '#000000'), (1, 6, 3, 7, '#c0c0c0'),
+        (3, 6, 4, 7, '#000000'), (4, 6, 5, 7, '#404040'), (5, 6, 6, 7, '#000000'), (6, 6, 10, 7, '#00c000'),
+        (10, 6, 11, 7, '#000000'), (11, 6, 12, 7, '#404040'), (12, 6, 13, 7, '#000000'), (13, 6, 15, 7, '#c0c0c0'),
+        (3, 7, 4, 8, '#000000'), (4, 7, 5, 8, '#404040'), (5, 7, 6, 8, '#000000'), (6, 7, 10, 8, '#00c000'),
+        (10, 7, 11, 8, '#000000'), (11, 7, 12, 8, '#404040'), (12, 7, 13, 8, '#000000'), (1, 8, 3, 9, '#c0c0c0'),
+        (3, 8, 4, 9, '#000000'), (4, 8, 5, 9, '#404040'), (5, 8, 6, 9, '#000000'), (6, 8, 10, 9, '#00c000'),
+        (10, 8, 11, 9, '#000000'), (11, 8, 12, 9, '#404040'), (12, 8, 13, 9, '#000000'), (13, 8, 15, 9, '#c0c0c0'),
+        (3, 9, 4, 10, '#000000'), (4, 9, 5, 10, '#404040'), (5, 9, 6, 10, '#000000'), (6, 9, 10, 10, '#00c000'),
+        (10, 9, 11, 10, '#000000'), (11, 9, 12, 10, '#404040'), (12, 9, 13, 10, '#000000'), (1, 10, 3, 11, '#c0c0c0'),
+        (3, 10, 4, 11, '#000000'), (4, 10, 5, 11, '#404040'), (5, 10, 11, 11, '#000000'), (11, 10, 12, 11, '#404040'),
+        (12, 10, 13, 11, '#000000'), (13, 10, 15, 11, '#c0c0c0'), (3, 11, 4, 12, '#000000'), (4, 11, 12, 12, '#404040'),
+        (12, 11, 13, 12, '#000000'), (3, 12, 13, 13, '#000000'), (4, 13, 5, 14, '#c0c0c0'), (6, 13, 7, 14, '#c0c0c0'),
+        (8, 13, 9, 14, '#c0c0c0'), (10, 13, 11, 14, '#c0c0c0'), (4, 14, 5, 15, '#c0c0c0'), (6, 14, 7, 15, '#c0c0c0'),
+        (8, 14, 9, 15, '#c0c0c0'), (10, 14, 11, 15, '#c0c0c0'),
+    ))
     bitpack95_validation("333333333")
     bitpack95_extension("0x00065")
 
@@ -92829,8 +98427,12 @@ if assemblyvar == 333333333:
 
     if __name__ == "__main__":
         registry_debugger_95()
+if assemblyvar == 333333333:
+    bitpack_tool_assemblyvar()
 
-if proc_varr == 67766776:
+
+def bitpack_tool_proc_varr():
+    """The tool of: proc_varr == 67766776"""
     bitpack95_validation("67766776")
 
     import os
@@ -93283,8 +98885,12 @@ if proc_varr == 67766776:
         rootprcv = tk.Tk()
         app = SystemMonitor(rootprcv)
         rootprcv.mainloop()
+if proc_varr == 67766776:
+    bitpack_tool_proc_varr()
+
         
-if kbbbvar == 5189:
+def bitpack_tool_kbbbvar():
+    """The tool of: kbbbvar == 5189"""
     bitpack95_validation("5189")
 
     import os
@@ -94031,7 +99637,7 @@ if kbbbvar == 5189:
     class Win95KnowledgeBase:
         def __init__(self, rootKBBB):
             self.rootKBBB = rootKBBB
-            self.rootKBBB.title("Retro Knowledge Base")
+            self.rootKBBB.title("Knowledge Base")
             self.rootKBBB.configure(bg=KB_FACE)
             x = max(0, (rootKBBB.winfo_screenwidth() - 860) // 2)
             y = max(0, (rootKBBB.winfo_screenheight() - 620) // 2)
@@ -94091,7 +99697,7 @@ if kbbbvar == 5189:
             icon.create_line(6, 5, 11, 5, fill=KB_BLACK)
             icon.create_line(6, 8, 11, 8, fill=KB_BLACK)
             icon.pack(side=tk.LEFT, padx=(2, 3))
-            title = tk.Label(bar, text="Retro Knowledge Base", bg=KB_NAVY, fg=KB_LIGHT, font=KB_FONT_B, anchor="w")
+            title = tk.Label(bar, text="Knowledge Base", bg=KB_NAVY, fg=KB_LIGHT, font=KB_FONT_B, anchor="w")
             title.pack(side=tk.LEFT, fill=tk.X, expand=True)
             self.caption_parts = (bar, title, icon)
             self.caption_button(bar, "close", self.exit_app).pack(side=tk.RIGHT, padx=(2, 2))
@@ -94990,7 +100596,7 @@ if kbbbvar == 5189:
         def show_about(self):
             self.message(
                 "About Knowledge Base",
-                "Retro Knowledge Base v1.2\n\nA knowledge / procedure management system. Procedures are kept in the "
+                "Knowledge Base v1.2\n\nA knowledge / procedure management system. Procedures are kept in the "
                 "Bitpack database; a * in the list marks the ones with unsaved changes.",
             )
 
@@ -94999,8 +100605,34 @@ if kbbbvar == 5189:
         rootKBBB = tk.Tk()
         app = Win95KnowledgeBase(rootKBBB)
         rootKBBB.mainloop()
+if kbbbvar == 5189:
+    bitpack_tool_kbbbvar()
+
         
-if xmleditorvar == 111444555:
+def bitpack_tool_xmleditorvar():
+    """The tool of: xmleditorvar == 111444555"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 9, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 9, 2, '#ffffff'), (9, 1, 10, 2, '#000000'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 10, 3, '#ffffff'), (10, 2, 11, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+        (1, 3, 11, 4, '#ffffff'), (11, 3, 12, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 2, 5, '#ffffff'),
+        (2, 4, 7, 5, '#808080'), (7, 4, 11, 5, '#ffffff'), (11, 4, 12, 5, '#000000'), (0, 5, 1, 6, '#000000'),
+        (1, 5, 11, 6, '#ffffff'), (11, 5, 12, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 2, 7, '#ffffff'),
+        (2, 6, 7, 7, '#808080'), (7, 6, 9, 7, '#ffffff'), (9, 6, 10, 7, '#000000'), (10, 6, 12, 7, '#c0c0c0'),
+        (12, 6, 13, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#000000'),
+        (9, 7, 13, 8, '#c0c0c0'), (13, 7, 15, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 2, 9, '#ffffff'),
+        (2, 8, 7, 9, '#808080'), (7, 8, 8, 9, '#000000'), (8, 8, 14, 9, '#c0c0c0'), (14, 8, 15, 9, '#000000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#ffffff'), (6, 9, 7, 10, '#000000'), (7, 9, 10, 10, '#c0c0c0'),
+        (10, 9, 12, 10, '#404040'), (12, 9, 15, 10, '#c0c0c0'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'),
+        (1, 10, 6, 11, '#ffffff'), (6, 10, 9, 11, '#c0c0c0'), (9, 10, 13, 11, '#404040'), (13, 10, 16, 11, '#c0c0c0'),
+        (0, 11, 1, 12, '#000000'), (1, 11, 6, 12, '#ffffff'), (6, 11, 9, 12, '#c0c0c0'), (9, 11, 13, 12, '#404040'),
+        (13, 11, 16, 12, '#c0c0c0'), (0, 12, 1, 13, '#000000'), (1, 12, 6, 13, '#ffffff'), (6, 12, 7, 13, '#000000'),
+        (7, 12, 10, 13, '#c0c0c0'), (10, 12, 12, 13, '#404040'), (12, 12, 15, 13, '#c0c0c0'), (15, 12, 16, 13, '#000000'),
+        (0, 13, 1, 14, '#000000'), (1, 13, 7, 14, '#ffffff'), (7, 13, 8, 14, '#000000'), (8, 13, 14, 14, '#c0c0c0'),
+        (14, 13, 15, 14, '#000000'), (0, 14, 1, 15, '#000000'), (1, 14, 7, 15, '#ffffff'), (7, 14, 9, 15, '#000000'),
+        (9, 14, 13, 15, '#c0c0c0'), (13, 14, 15, 15, '#000000'), (0, 15, 10, 16, '#000000'), (10, 15, 12, 16, '#c0c0c0'),
+        (12, 15, 13, 16, '#000000'),
+    ))
     bitpack95_validation("111444555")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -96203,8 +101835,12 @@ if xmleditorvar == 111444555:
 
     if __name__ == "__main__":
         configuration_editor_95()
+if xmleditorvar == 111444555:
+    bitpack_tool_xmleditorvar()
+
         
-if MDvar == 777666111:
+def bitpack_tool_MDvar():
+    """The tool of: MDvar == 777666111"""
     bitpack95_validation("777666111")
 
     def markdown_viewer_95():
@@ -97555,8 +103191,12 @@ if MDvar == 777666111:
         return app
 
     markdown_viewer_95()
+if MDvar == 777666111:
+    bitpack_tool_MDvar()
+
     
-if archVar == 777666012:
+def bitpack_tool_archVar():
+    """The tool of: archVar == 777666012"""
     bitpack95_validation("777666012")
 
     def file_archeologist_95():
@@ -98912,8 +104552,12 @@ if archVar == 777666012:
         return app
 
     file_archeologist_95()
+if archVar == 777666012:
+    bitpack_tool_archVar()
+
     
-if expensevar == 777666013:
+def bitpack_tool_expensevar():
+    """The tool of: expensevar == 777666013"""
     bitpack95_validation("777666013")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -100024,8 +105668,12 @@ if expensevar == 777666013:
         sys.exit(0)                                               # as before: the tool ends Bitpack when it closes
 
     expense_tracker_95()
+if expensevar == 777666013:
+    bitpack_tool_expensevar()
+
     
-if scrpVar == 777666014:
+def bitpack_tool_scrpVar():
+    """The tool of: scrpVar == 777666014"""
     from datetime import datetime
     bitpack95_validation("777666014")
 
@@ -100889,8 +106537,12 @@ if scrpVar == 777666014:
         return app
 
     script_runner_95()
+if scrpVar == 777666014:
+    bitpack_tool_scrpVar()
+
     
-if recoveryVarr == 777666090:
+def bitpack_tool_recoveryVarr():
+    """The tool of: recoveryVarr == 777666090"""
     bitpack95_validation("777666090")
 
     def recover_tunnel_95(master=None, desk=None):
@@ -102016,8 +107668,12 @@ if recoveryVarr == 777666090:
         return app
 
     recover_tunnel_95()
+if recoveryVarr == 777666090:
+    bitpack_tool_recoveryVarr()
+
     
-if fishervar == 777666091:
+def bitpack_tool_fishervar():
+    """The tool of: fishervar == 777666091"""
     import time
     import struct
     from pathlib import Path
@@ -102733,8 +108389,30 @@ if fishervar == 777666091:
         return app
 
     file_fisher_95()
+if fishervar == 777666091:
+    bitpack_tool_fishervar()
+
         
-if muapdash == 777666092:
+def bitpack_tool_muapdash():
+    """The tool of: muapdash == 777666092"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (5, 2, 11, 3, '#000000'), (3, 3, 5, 4, '#000000'), (5, 3, 11, 4, '#c0c0c0'), (11, 3, 13, 4, '#000000'),
+        (2, 4, 4, 5, '#000000'), (4, 4, 6, 5, '#c0c0c0'), (6, 4, 10, 5, '#ffffff'), (10, 4, 12, 5, '#c0c0c0'),
+        (12, 4, 14, 5, '#000000'), (1, 5, 3, 6, '#000000'), (3, 5, 4, 6, '#c0c0c0'), (4, 5, 7, 6, '#ffffff'),
+        (7, 5, 8, 6, '#ffd000'), (8, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#c0c0c0'), (13, 5, 15, 6, '#000000'),
+        (1, 6, 2, 7, '#000000'), (2, 6, 3, 7, '#c0c0c0'), (3, 6, 10, 7, '#ffffff'), (10, 6, 12, 7, '#e00000'),
+        (12, 6, 13, 7, '#ffffff'), (13, 6, 14, 7, '#c0c0c0'), (14, 6, 15, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 3, 8, '#c0c0c0'), (3, 7, 4, 8, '#ffffff'), (4, 7, 5, 8, '#00c000'), (5, 7, 10, 8, '#ffffff'),
+        (10, 7, 12, 8, '#e00000'), (12, 7, 13, 8, '#ffffff'), (13, 7, 15, 8, '#c0c0c0'), (15, 7, 16, 8, '#000000'),
+        (0, 8, 1, 9, '#000000'), (1, 8, 2, 9, '#c0c0c0'), (2, 8, 9, 9, '#ffffff'), (9, 8, 11, 9, '#e00000'),
+        (11, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#c0c0c0'), (15, 8, 16, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+        (1, 9, 2, 10, '#c0c0c0'), (2, 9, 3, 10, '#ffffff'), (3, 9, 4, 10, '#00c000'), (4, 9, 9, 10, '#ffffff'),
+        (9, 9, 10, 10, '#e00000'), (10, 9, 12, 10, '#ffffff'), (12, 9, 13, 10, '#e00000'), (13, 9, 14, 10, '#ffffff'),
+        (14, 9, 15, 10, '#c0c0c0'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 2, 11, '#c0c0c0'),
+        (2, 10, 7, 11, '#ffffff'), (7, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#c0c0c0'),
+        (15, 10, 16, 11, '#000000'), (0, 11, 16, 12, '#000000'), (2, 13, 14, 14, '#000000'), (2, 14, 14, 15, '#000000'),
+    ))
     bitpack95_validation("777666092")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -104707,8 +110385,12 @@ if muapdash == 777666092:
 
     if __name__ == "__main__":
         bitpack_dashboard_95()
+if muapdash == 777666092:
+    bitpack_tool_muapdash()
+
         
-if mindmapvar == 7776660999:
+def bitpack_tool_mindmapvar():
+    """The tool of: mindmapvar == 7776660999"""
     from tkinter import colorchooser
     bitpack95_validation("7776660999")
     
@@ -107187,8 +112869,12 @@ if mindmapvar == 7776660999:
         return app
 
     mind_map_95()
+if mindmapvar == 7776660999:
+    bitpack_tool_mindmapvar()
+
         
-if multifilevar == 77766609999:
+def bitpack_tool_multifilevar():
+    """The tool of: multifilevar == 77766609999"""
     from tkinter import ttk, filedialog, messagebox, scrolledtext, simpledialog, colorchooser
     import csv
     import xml.etree.ElementTree as ET
@@ -109934,8 +115620,12 @@ if multifilevar == 77766609999:
         return app
 
     multi_format_editor_95()
+if multifilevar == 77766609999:
+    bitpack_tool_multifilevar()
 
-if trafficvar == 333344440099:
+
+def bitpack_tool_trafficvar():
+    """The tool of: trafficvar == 333344440099"""
     import time
     import psutil
     import socket
@@ -110885,8 +116575,35 @@ if trafficvar == 333344440099:
         return app
 
     traffic_visualizer_95()
+if trafficvar == 333344440099:
+    bitpack_tool_trafficvar()
+
         
-if dosboxvar == 3333444400999:
+def bitpack_tool_dosboxvar():
+    """The tool of: dosboxvar == 3333444400999"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 1, 16, 2, '#c0c0c0'), (0, 2, 1, 3, '#c0c0c0'), (1, 2, 15, 3, '#808080'), (15, 2, 16, 3, '#c0c0c0'),
+        (0, 3, 1, 4, '#c0c0c0'), (1, 3, 2, 4, '#808080'), (2, 3, 14, 4, '#000000'), (14, 3, 15, 4, '#808080'),
+        (15, 3, 16, 4, '#c0c0c0'), (0, 4, 1, 5, '#c0c0c0'), (1, 4, 2, 5, '#808080'), (2, 4, 4, 5, '#000000'),
+        (4, 4, 5, 5, '#c0c0c0'), (5, 4, 8, 5, '#000000'), (8, 4, 9, 5, '#c0c0c0'), (9, 4, 14, 5, '#000000'),
+        (14, 4, 15, 5, '#808080'), (15, 4, 16, 5, '#c0c0c0'), (0, 5, 1, 6, '#c0c0c0'), (1, 5, 2, 6, '#808080'),
+        (2, 5, 3, 6, '#000000'), (3, 5, 4, 6, '#c0c0c0'), (4, 5, 6, 6, '#000000'), (6, 5, 7, 6, '#c0c0c0'),
+        (7, 5, 9, 6, '#000000'), (9, 5, 10, 6, '#c0c0c0'), (10, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#808080'),
+        (15, 5, 16, 6, '#c0c0c0'), (0, 6, 1, 7, '#c0c0c0'), (1, 6, 2, 7, '#808080'), (2, 6, 3, 7, '#000000'),
+        (3, 6, 4, 7, '#c0c0c0'), (4, 6, 10, 7, '#000000'), (10, 6, 11, 7, '#c0c0c0'), (11, 6, 14, 7, '#000000'),
+        (14, 6, 15, 7, '#808080'), (15, 6, 16, 7, '#c0c0c0'), (0, 7, 1, 8, '#c0c0c0'), (1, 7, 2, 8, '#808080'),
+        (2, 7, 3, 8, '#000000'), (3, 7, 4, 8, '#c0c0c0'), (4, 7, 6, 8, '#000000'), (6, 7, 7, 8, '#c0c0c0'),
+        (7, 7, 9, 8, '#000000'), (9, 7, 10, 8, '#c0c0c0'), (10, 7, 14, 8, '#000000'), (14, 7, 15, 8, '#808080'),
+        (15, 7, 16, 8, '#c0c0c0'), (0, 8, 1, 9, '#c0c0c0'), (1, 8, 2, 9, '#808080'), (2, 8, 4, 9, '#000000'),
+        (4, 8, 5, 9, '#c0c0c0'), (5, 8, 8, 9, '#000000'), (8, 8, 9, 9, '#c0c0c0'), (9, 8, 11, 9, '#000000'),
+        (11, 8, 14, 9, '#00ff00'), (14, 8, 15, 9, '#808080'), (15, 8, 16, 9, '#c0c0c0'), (0, 9, 1, 10, '#c0c0c0'),
+        (1, 9, 2, 10, '#808080'), (2, 9, 14, 10, '#000000'), (14, 9, 15, 10, '#808080'), (15, 9, 16, 10, '#c0c0c0'),
+        (0, 10, 1, 11, '#c0c0c0'), (1, 10, 2, 11, '#808080'), (2, 10, 14, 11, '#000000'), (14, 10, 15, 11, '#808080'),
+        (15, 10, 16, 11, '#c0c0c0'), (0, 11, 1, 12, '#c0c0c0'), (1, 11, 2, 12, '#808080'), (2, 11, 14, 12, '#000000'),
+        (14, 11, 15, 12, '#808080'), (15, 11, 16, 12, '#c0c0c0'), (0, 12, 1, 13, '#c0c0c0'), (1, 12, 15, 13, '#808080'),
+        (15, 12, 16, 13, '#c0c0c0'), (0, 13, 16, 14, '#c0c0c0'), (5, 14, 11, 15, '#c0c0c0'), (3, 15, 13, 16, '#808080'),
+    ))
     bitpack95_validation("3333444400999")
     bitpack95_extension("0x00065")
 
@@ -113379,8 +119096,27 @@ if dosboxvar == 3333444400999:
 
     if __name__ == "__main__":
         dosbox_terminal_95()
+if dosboxvar == 3333444400999:
+    bitpack_tool_dosboxvar()
+
         
-if vscodevar == 999955550000:
+def bitpack_tool_vscodevar():
+    """The tool of: vscodevar == 999955550000"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 13, 3, '#000080'), (13, 2, 14, 3, '#c0c0c0'),
+        (14, 2, 15, 3, '#000080'), (15, 2, 16, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 15, 4, '#000080'),
+        (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#000000'),
+        (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+        (1, 6, 2, 7, '#ffffff'), (2, 6, 8, 7, '#0000ff'), (8, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'),
+        (0, 7, 1, 8, '#000000'), (1, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+        (1, 8, 4, 9, '#ffffff'), (4, 8, 12, 9, '#c0a000'), (12, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 15, 10, '#ffffff'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'),
+        (1, 10, 4, 11, '#ffffff'), (4, 10, 10, 11, '#00c000'), (10, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'),
+        (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+        (1, 12, 2, 13, '#ffffff'), (2, 12, 7, 13, '#0000ff'), (7, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'),
+        (0, 13, 1, 14, '#000000'), (1, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+    ))
     import re
     import io
     from datetime import datetime
@@ -115938,8 +121674,12 @@ if vscodevar == 999955550000:
 
     if __name__ == "__main__":
         code_editor_95()
+if vscodevar == 999955550000:
+    bitpack_tool_vscodevar()
+
         
-if pdfviewervar == 3333444400997676:
+def bitpack_tool_pdfviewervar():
+    """The tool of: pdfviewervar == 3333444400997676"""
     bitpack95_validation("3333444400997676")
 
     import os
@@ -117927,8 +123667,12 @@ if pdfviewervar == 3333444400997676:
 
     if __name__ == "__main__":
         main()
+if pdfviewervar == 3333444400997676:
+    bitpack_tool_pdfviewervar()
 
-if clipboardVAR == 333344440099767667:
+
+def bitpack_tool_clipboardVAR():
+    """The tool of: clipboardVAR == 333344440099767667"""
     bitpack95_validation("333344440099767667")
 
     def clipboard_history_95():
@@ -118758,8 +124502,12 @@ if clipboardVAR == 333344440099767667:
         return app
 
     clipboard_history_95()
+if clipboardVAR == 333344440099767667:
+    bitpack_tool_clipboardVAR()
+
     
-if filefinderVARR == 5555544443330:
+def bitpack_tool_filefinderVARR():
+    """The tool of: filefinderVARR == 5555544443330"""
     bitpack95_validation("5555544443330")
 
     def quick_file_finder_95():
@@ -119759,8 +125507,25 @@ if filefinderVARR == 5555544443330:
         return app
 
     quick_file_finder_95()
+if filefinderVARR == 5555544443330:
+    bitpack_tool_filefinderVARR()
+
     
-if topologyVAR == 555554444333000:
+def bitpack_tool_topologyVAR():
+    """The tool of: topologyVAR == 555554444333000"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 1, 7, 2, '#000000'), (9, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 6, 3, '#00c0c0'),
+        (6, 2, 7, 3, '#000000'), (9, 2, 10, 3, '#000000'), (10, 2, 15, 3, '#00c0c0'), (15, 2, 16, 3, '#000000'),
+        (0, 3, 1, 4, '#000000'), (1, 3, 6, 4, '#00c0c0'), (6, 3, 7, 4, '#000000'), (9, 3, 10, 4, '#000000'),
+        (10, 3, 15, 4, '#00c0c0'), (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 6, 5, '#008080'),
+        (6, 4, 10, 5, '#000000'), (10, 4, 15, 5, '#008080'), (15, 4, 16, 5, '#000000'), (0, 5, 7, 6, '#000000'),
+        (9, 5, 16, 6, '#000000'), (4, 6, 5, 7, '#000000'), (10, 6, 12, 7, '#000000'), (5, 7, 6, 8, '#000000'),
+        (10, 7, 11, 8, '#000000'), (5, 8, 7, 9, '#000000'), (9, 8, 11, 9, '#000000'), (6, 9, 7, 10, '#000000'),
+        (9, 9, 10, 10, '#000000'), (5, 10, 12, 11, '#000000'), (5, 11, 6, 12, '#000000'), (6, 11, 11, 12, '#00c0c0'),
+        (11, 11, 12, 12, '#000000'), (5, 12, 6, 13, '#000000'), (6, 12, 11, 13, '#00c0c0'), (11, 12, 12, 13, '#000000'),
+        (5, 13, 6, 14, '#000000'), (6, 13, 11, 14, '#008080'), (11, 13, 12, 14, '#000000'), (5, 14, 12, 15, '#000000'),
+    ))
     bitpack95_validation("555554444333000")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -122895,8 +128660,12 @@ if topologyVAR == 555554444333000:
 
     if __name__ == "__main__":
         network_topology_95()
+if topologyVAR == 555554444333000:
+    bitpack_tool_topologyVAR()
+
         
-if disktoolutilityvar == 99999999995555555555:
+def bitpack_tool_disktoolutilityvar():
+    """The tool of: disktoolutilityvar == 99999999995555555555"""
     #dpi_report("4. disk tool")
     from random import randint
     from colorsys import hsv_to_rgb
@@ -125078,10 +130847,14 @@ if disktoolutilityvar == 99999999995555555555:
 
     if __name__ == "__main__":
         DiskVisualizer95()
+if disktoolutilityvar == 99999999995555555555:
+    bitpack_tool_disktoolutilityvar()
+
 
 
         
-if calculatorvarrr == 11111111111111111111:
+def bitpack_tool_calculatorvarrr():
+    """The tool of: calculatorvarrr == 11111111111111111111"""
     import math
     import tkinter.messagebox
     bitpack95_validation("11111111111111111111")
@@ -125812,8 +131585,12 @@ if calculatorvarrr == 11111111111111111111:
         return app
 
     calculator_95()
+if calculatorvarrr == 11111111111111111111:
+    bitpack_tool_calculatorvarrr()
+
                     
-if todovar == 8888888888888888888888888888888888888888:
+def bitpack_tool_todovar():
+    """The tool of: todovar == 8888888888888888888888888888888888888888"""
     bitpack95_validation("8888888888888888888888888888888888888888")
     
     def todo_manager_95():
@@ -126676,8 +132453,12 @@ if todovar == 8888888888888888888888888888888888888888:
         return app
 
     todo_manager_95()
+if todovar == 8888888888888888888888888888888888888888:
+    bitpack_tool_todovar()
+
         
-if pdftoexcelvar == 666666666666666666666:
+def bitpack_tool_pdftoexcelvar():
+    """The tool of: pdftoexcelvar == 666666666666666666666"""
     #import PyPDF2
     import re
     from pathlib import Path
@@ -127547,8 +133328,37 @@ if pdftoexcelvar == 666666666666666666666:
         return app
 
     pdf_to_excel_95()
+if pdftoexcelvar == 666666666666666666666:
+    bitpack_tool_pdftoexcelvar()
+
         
-if csvconvvar == 666666666666666666666666666666666666666666:
+def bitpack_tool_csvconvvar():
+    """The tool of: csvconvvar == 666666666666666666666666666666666666666666"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (1, 0, 12, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 12, 2, '#ffffff'), (12, 1, 13, 2, '#000000'),
+        (1, 2, 2, 3, '#000000'), (2, 2, 13, 3, '#ffffff'), (13, 2, 14, 3, '#000000'), (1, 3, 2, 4, '#000000'),
+        (2, 3, 14, 4, '#ffffff'), (14, 3, 15, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 3, 5, '#ffffff'),
+        (3, 4, 12, 5, '#008000'), (12, 4, 14, 5, '#ffffff'), (14, 4, 15, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+        (2, 5, 3, 6, '#ffffff'), (3, 5, 4, 6, '#008000'), (4, 5, 6, 6, '#00c000'), (6, 5, 7, 6, '#008000'),
+        (7, 5, 9, 6, '#ffffff'), (9, 5, 10, 6, '#008000'), (10, 5, 11, 6, '#ffffff'), (11, 5, 12, 6, '#008000'),
+        (12, 5, 14, 6, '#ffffff'), (14, 5, 15, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 3, 7, '#ffffff'),
+        (3, 6, 12, 7, '#008000'), (12, 6, 14, 7, '#ffffff'), (14, 6, 15, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+        (2, 7, 3, 8, '#ffffff'), (3, 7, 4, 8, '#008000'), (4, 7, 6, 8, '#ffffff'), (6, 7, 7, 8, '#008000'),
+        (7, 7, 9, 8, '#ffffff'), (9, 7, 10, 8, '#008000'), (10, 7, 11, 8, '#ffffff'), (11, 7, 12, 8, '#008000'),
+        (12, 7, 14, 8, '#ffffff'), (14, 7, 15, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'),
+        (3, 8, 12, 9, '#008000'), (12, 8, 14, 9, '#ffffff'), (14, 8, 15, 9, '#000000'), (1, 9, 2, 10, '#000000'),
+        (2, 9, 3, 10, '#ffffff'), (3, 9, 4, 10, '#008000'), (4, 9, 6, 10, '#ffffff'), (6, 9, 7, 10, '#008000'),
+        (7, 9, 9, 10, '#ffffff'), (9, 9, 10, 10, '#008000'), (10, 9, 11, 10, '#ffffff'), (11, 9, 12, 10, '#008000'),
+        (12, 9, 14, 10, '#ffffff'), (14, 9, 15, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 3, 11, '#ffffff'),
+        (3, 10, 12, 11, '#008000'), (12, 10, 14, 11, '#ffffff'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+        (2, 11, 3, 12, '#ffffff'), (3, 11, 4, 12, '#008000'), (4, 11, 6, 12, '#ffffff'), (6, 11, 7, 12, '#008000'),
+        (7, 11, 9, 12, '#ffffff'), (9, 11, 10, 12, '#008000'), (10, 11, 11, 12, '#ffffff'), (11, 11, 12, 12, '#008000'),
+        (12, 11, 14, 12, '#ffffff'), (14, 11, 15, 12, '#000000'), (1, 12, 2, 13, '#000000'), (2, 12, 3, 13, '#ffffff'),
+        (3, 12, 12, 13, '#008000'), (12, 12, 14, 13, '#ffffff'), (14, 12, 15, 13, '#000000'), (1, 13, 2, 14, '#000000'),
+        (2, 13, 14, 14, '#ffffff'), (14, 13, 15, 14, '#000000'), (1, 14, 2, 15, '#000000'), (2, 14, 14, 15, '#ffffff'),
+        (14, 14, 15, 15, '#000000'), (1, 15, 2, 16, '#000000'), (2, 15, 14, 16, '#ffffff'), (14, 15, 15, 16, '#000000'),
+    ))
     import csv
     bitpack95_validation("666666666666666666666666666666666666666666")
 
@@ -128660,8 +134470,12 @@ if csvconvvar == 666666666666666666666666666666666666666666:
         return app
 
     csv_reader_95()
+if csvconvvar == 666666666666666666666666666666666666666666:
+    bitpack_tool_csvconvvar()
+
         
-if docupdfvar == 666666666666666666666666666666666666666666666666666666666666666:
+def bitpack_tool_docupdfvar():
+    """The tool of: docupdfvar == 666666666666666666666666666666666666666666666666666666666666666"""
     bitpack95_validation("666666666666666666666666666666666666666666666666666666666666666")
         
     def document_to_pdf_95():
@@ -129629,8 +135443,12 @@ if docupdfvar == 666666666666666666666666666666666666666666666666666666666666666
         return app
 
     document_to_pdf_95()
+if docupdfvar == 666666666666666666666666666666666666666666666666666666666666666:
+    bitpack_tool_docupdfvar()
+
         
-if emailvariable == 11002200:
+def bitpack_tool_emailvariable():
+    """The tool of: emailvariable == 11002200"""
     bitpack95_validation("11002200")
     bitpack95_extension("0x00087")
 
@@ -132779,8 +138597,12 @@ if emailvariable == 11002200:
 
         if __name__ == "__main__":
             mainoutlook()
+if emailvariable == 11002200:
+    bitpack_tool_emailvariable()
+
             
-if manageextensionsvar == 1100220022:
+def bitpack_tool_manageextensionsvar():
+    """The tool of: manageextensionsvar == 1100220022"""
     bitpack95_validation("1100220022")
     
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -134110,8 +139932,12 @@ if manageextensionsvar == 1100220022:
         return app
 
     extension_manager_95()
+if manageextensionsvar == 1100220022:
+    bitpack_tool_manageextensionsvar()
+
         
-if clpvar == 112200220033000111:
+def bitpack_tool_clpvar():
+    """The tool of: clpvar == 112200220033000111"""
     bitpack95_validation("112200220033000111")
 
     def color_picker_95():
@@ -134914,8 +140740,12 @@ if clpvar == 112200220033000111:
         return app
 
     color_picker_95()
+if clpvar == 112200220033000111:
+    bitpack_tool_clpvar()
+
     
-if convcalcvar == 11100011100011100011100023:
+def bitpack_tool_convcalcvar():
+    """The tool of: convcalcvar == 11100011100011100011100023"""
     import re
     import hashlib
     import base64
@@ -135853,8 +141683,12 @@ if convcalcvar == 11100011100011100011100023:
         return app
 
     universal_converter_95()
+if convcalcvar == 11100011100011100011100023:
+    bitpack_tool_convcalcvar()
+
         
-if programmercalcvar == 1110001110001110001110002322:
+def bitpack_tool_programmercalcvar():
+    """The tool of: programmercalcvar == 1110001110001110001110002322"""
     bitpack95_validation("1110001110001110001110002322")
 
     def programmer_calculator_95():
@@ -136536,8 +142370,12 @@ if programmercalcvar == 1110001110001110001110002322:
         return app
 
     programmer_calculator_95()
+if programmercalcvar == 1110001110001110001110002322:
+    bitpack_tool_programmercalcvar()
+
         
-if projmanvar == 111000111000111000111000232222:
+def bitpack_tool_projmanvar():
+    """The tool of: projmanvar == 111000111000111000111000232222"""
     from tkinter import simpledialog
     from datetime import datetime
     import calendar
@@ -138368,8 +144206,12 @@ if projmanvar == 111000111000111000111000232222:
         return app
 
     project_manager_95()
+if projmanvar == 111000111000111000111000232222:
+    bitpack_tool_projmanvar()
 
-if regtestvar == 11100011100011100011100023222200:        
+
+def bitpack_tool_regtestvar():
+    """The tool of: regtestvar == 11100011100011100011100023222200"""
     import re
     bitpack95_validation("11100011100011100011100023222200")
 
@@ -139428,8 +145270,12 @@ if regtestvar == 11100011100011100011100023222200:
         return app
 
     regex_tester_95()
+if regtestvar == 11100011100011100011100023222200:
+    bitpack_tool_regtestvar()
+
         
-if graphcalcvar == 1110001110001110001110002322220099:
+def bitpack_tool_graphcalcvar():
+    """The tool of: graphcalcvar == 1110001110001110001110002322220099"""
     bitpack95_validation("1110001110001110001110002322220099")
 
     def graphing_calculator_95():
@@ -140782,8 +146628,12 @@ exp(-x^2)*sin(5x)      Modulated Gaussian
         return app
 
     graphing_calculator_95()
+if graphcalcvar == 1110001110001110001110002322220099:
+    bitpack_tool_graphcalcvar()
+
         
-if codemergervar == 98099999999999999999999999999999999999999999999999999:
+def bitpack_tool_codemergervar():
+    """The tool of: codemergervar == 98099999999999999999999999999999999999999999999999999"""
     bitpack95_validation("98099999999999999999999999999999999999999999999999999")
 
     def code_merger_95():
@@ -141714,8 +147564,12 @@ if codemergervar == 98099999999999999999999999999999999999999999999999999:
         return app
 
     code_merger_95()
+if codemergervar == 98099999999999999999999999999999999999999999999999999:
+    bitpack_tool_codemergervar()
+
         
-if xlcvarrrr == 55555555555555555555555555555555555555555555555555555555555555555555555:
+def bitpack_tool_xlcvarrrr():
+    """The tool of: xlcvarrrr == 55555555555555555555555555555555555555555555555555555555555555555555555"""
     import re
 
     try:
@@ -145144,8 +150998,29 @@ if xlcvarrrr == 5555555555555555555555555555555555555555555555555555555555555555
         return app
 
     excel_lite_95()
+if xlcvarrrr == 55555555555555555555555555555555555555555555555555555555555555555555555:
+    bitpack_tool_xlcvarrrr()
+
         
-if dbmainvarrrr == 77777777777777777777777777777777777777777777777888812:
+def bitpack_tool_dbmainvarrrr():
+    """The tool of: dbmainvarrrr == 77777777777777777777777777777777777777777777777888812"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (2, 0, 10, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 10, 2, '#fff080'), (10, 1, 11, 2, '#000000'),
+        (1, 2, 2, 3, '#000000'), (2, 2, 10, 3, '#fff080'), (10, 2, 11, 3, '#000000'), (1, 3, 2, 4, '#000000'),
+        (2, 3, 10, 4, '#ffd000'), (10, 3, 11, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 10, 5, '#ffd000'),
+        (10, 4, 11, 5, '#000000'), (1, 5, 2, 6, '#000000'), (2, 5, 10, 6, '#c09000'), (10, 5, 11, 6, '#000000'),
+        (1, 6, 2, 7, '#000000'), (2, 6, 10, 7, '#ffd000'), (10, 6, 11, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+        (2, 7, 10, 8, '#ffd000'), (10, 7, 11, 8, '#000000'), (1, 8, 2, 9, '#000000'), (2, 8, 7, 9, '#c09000'),
+        (7, 8, 16, 9, '#000000'), (1, 9, 2, 10, '#000000'), (2, 9, 7, 10, '#ffd000'), (7, 9, 8, 10, '#000000'),
+        (8, 9, 15, 10, '#000080'), (15, 9, 16, 10, '#000000'), (1, 10, 2, 11, '#000000'), (2, 10, 7, 11, '#ffd000'),
+        (7, 10, 8, 11, '#000000'), (8, 10, 15, 11, '#000080'), (15, 10, 16, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+        (2, 11, 7, 12, '#ffd000'), (7, 11, 8, 12, '#000000'), (8, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'),
+        (1, 12, 8, 13, '#000000'), (8, 12, 15, 13, '#808080'), (15, 12, 16, 13, '#000000'), (7, 13, 8, 14, '#000000'),
+        (8, 13, 11, 14, '#ffffff'), (11, 13, 12, 14, '#808080'), (12, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#000000'),
+        (7, 14, 8, 15, '#000000'), (8, 14, 15, 15, '#808080'), (15, 14, 16, 15, '#000000'), (7, 15, 11, 16, '#000000'),
+        (11, 15, 12, 16, '#808080'), (12, 15, 16, 16, '#000000'),
+    ))
     import tkinter as tk
     from tkinter import messagebox, filedialog, scrolledtext, ttk, simpledialog
     import sqlite3
@@ -148020,8 +153895,12 @@ if dbmainvarrrr == 77777777777777777777777777777777777777777777777888812:
         return app
 
     sql_manager_95()
+if dbmainvarrrr == 77777777777777777777777777777777777777777777777888812:
+    bitpack_tool_dbmainvarrrr()
+
         
-if codeanaliservisvar == 43434343434344444444444433333333333434343:
+def bitpack_tool_codeanaliservisvar():
+    """The tool of: codeanaliservisvar == 43434343434344444444444433333333333434343"""
     import tkinter as tk
     from tkinter import filedialog, scrolledtext, messagebox
     import ast
@@ -149150,8 +155029,12 @@ if codeanaliservisvar == 43434343434344444444444433333333333434343:
 
     if __name__ == "__main__":
         main()
+if codeanaliservisvar == 43434343434344444444444433333333333434343:
+    bitpack_tool_codeanaliservisvar()
 
-if pdfeditorVARvar == 434343434343444444444444333333333334343435:
+
+def bitpack_tool_pdfeditorVARvar():
+    """The tool of: pdfeditorVARvar == 434343434343444444444444333333333334343435"""
     bitpack95_validation("434343434343444444444444333333333334343435")
     """
     PDF Editor 95
@@ -153923,8 +159806,12 @@ if pdfeditorVARvar == 434343434343444444444444333333333334343435:
 
     if __name__ == "__main__":
         main()
+if pdfeditorVARvar == 434343434343444444444444333333333334343435:
+    bitpack_tool_pdfeditorVARvar()
+
         
-if wordtoPDFFFVAR == 449000000000000000000000000000000000000000000000000:
+def bitpack_tool_wordtoPDFFFVAR():
+    """The tool of: wordtoPDFFFVAR == 449000000000000000000000000000000000000000000000000"""
     import tkinter as tk
     from tkinter import filedialog, messagebox
     import os
@@ -155075,8 +160962,12 @@ if wordtoPDFFFVAR == 449000000000000000000000000000000000000000000000000:
         return app
 
     word_to_pdf_95()
+if wordtoPDFFFVAR == 449000000000000000000000000000000000000000000000000:
+    bitpack_tool_wordtoPDFFFVAR()
+
         
-if timelinevar == 555550009088888866666666666666666666666666666:
+def bitpack_tool_timelinevar():
+    """The tool of: timelinevar == 555550009088888866666666666666666666666666666"""
     bitpack95_validation("555550009088888866666666666666666666666666666")
 
     def file_timeline_95():
@@ -156079,8 +161970,12 @@ if timelinevar == 555550009088888866666666666666666666666666666:
         return app
 
     file_timeline_95()
+if timelinevar == 555550009088888866666666666666666666666666666:
+    bitpack_tool_timelinevar()
 
-if forensicvar == 5555500090888888666666666666666666666666666667:
+
+def bitpack_tool_forensicvar():
+    """The tool of: forensicvar == 5555500090888888666666666666666666666666666667"""
     bitpack95_validation("5555500090888888666666666666666666666666666667")
 
     def forensic_timeline_95():
@@ -157203,8 +163098,12 @@ if forensicvar == 5555500090888888666666666666666666666666666667:
         return app
 
     forensic_timeline_95()
+if forensicvar == 5555500090888888666666666666666666666666666667:
+    bitpack_tool_forensicvar()
+
     
-if timetrackerVARRR == 55555000908888886666666666666666666666666666678:
+def bitpack_tool_timetrackerVARRR():
+    """The tool of: timetrackerVARRR == 55555000908888886666666666666666666666666666678"""
     bitpack95_validation("55555000908888886666666666666666666666666666678")
 
     def time_tracker_95():
@@ -158006,8 +163905,12 @@ if timetrackerVARRR == 55555000908888886666666666666666666666666666678:
         return app
 
     time_tracker_95()
+if timetrackerVARRR == 55555000908888886666666666666666666666666666678:
+    bitpack_tool_timetrackerVARRR()
+
     
-if dbcompVARRR == 555550009088888866666666666666666666666666666789:
+def bitpack_tool_dbcompVARRR():
+    """The tool of: dbcompVARRR == 555550009088888866666666666666666666666666666789"""
     bitpack95_validation("555550009088888866666666666666666666666666666789")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -159771,8 +165674,12 @@ if dbcompVARRR == 555550009088888866666666666666666666666666666789:
         return app
 
     sql_compare_95()
+if dbcompVARRR == 555550009088888866666666666666666666666666666789:
+    bitpack_tool_dbcompVARRR()
 
-if decisiontreeVAR == 5555500090888888666666666666666666666666666667890:
+
+def bitpack_tool_decisiontreeVAR():
+    """The tool of: decisiontreeVAR == 5555500090888888666666666666666666666666666667890"""
     import tkinter as tk
     from tkinter import messagebox, simpledialog
     bitpack95_validation("5555500090888888666666666666666666666666666667890")
@@ -161773,8 +167680,12 @@ if decisiontreeVAR == 5555500090888888666666666666666666666666666667890:
         return app
 
     decision_tree_95()
+if decisiontreeVAR == 5555500090888888666666666666666666666666666667890:
+    bitpack_tool_decisiontreeVAR()
+
         
-if MO95VAR == 55555000908888886666666666666666666666666666678900:
+def bitpack_tool_MO95VAR():
+    """The tool of: MO95VAR == 55555000908888886666666666666666666666666666678900"""
     import tkinter as tk
     from tkinter import messagebox, filedialog, simpledialog, colorchooser, font as tkfont
     import xml.etree.ElementTree as ET
@@ -164432,8 +170343,12 @@ if MO95VAR == 55555000908888886666666666666666666666666666678900:
         rootmo95 = tk.Tk()
         app = MO95Office(rootmo95)
         rootmo95.mainloop()
+if MO95VAR == 55555000908888886666666666666666666666666666678900:
+    bitpack_tool_MO95VAR()
+
          
-if verscontrVAR == 3333333333333333333333333333333333333300000000000000000000000011111111:
+def bitpack_tool_verscontrVAR():
+    """The tool of: verscontrVAR == 3333333333333333333333333333333333333300000000000000000000000011111111"""
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox, scrolledtext
     import os
@@ -166937,8 +172852,12 @@ if verscontrVAR == 3333333333333333333333333333333333333300000000000000000000000
         return app
 
     version_control_95()
+if verscontrVAR == 3333333333333333333333333333333333333300000000000000000000000011111111:
+    bitpack_tool_verscontrVAR()
+
         
-if plotterVAR == 33333333333333333333333333333333333333000000000000000000000000111111112:
+def bitpack_tool_plotterVAR():
+    """The tool of: plotterVAR == 33333333333333333333333333333333333333000000000000000000000000111111112"""
     bitpack95_validation("33333333333333333333333333333333333333000000000000000000000000111111112")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -168284,8 +174203,24 @@ if plotterVAR == 333333333333333333333333333333333333330000000000000000000000001
         return app
 
     data_plotter_95()
+if plotterVAR == 33333333333333333333333333333333333333000000000000000000000000111111112:
+    bitpack_tool_plotterVAR()
+
     
-if sqldiagramvaR == 777777777777777777777733333333333333333300000000000020202020:
+def bitpack_tool_sqldiagramvaR():
+    """The tool of: sqldiagramvaR == 777777777777777777777733333333333333333300000000000020202020"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (5, 0, 11, 1, '#000000'), (5, 1, 6, 2, '#000000'), (6, 1, 10, 2, '#ffd000'), (10, 1, 11, 2, '#000000'),
+        (5, 2, 6, 3, '#000000'), (6, 2, 10, 3, '#ffd000'), (10, 2, 11, 3, '#000000'), (5, 3, 11, 4, '#000000'),
+        (8, 4, 9, 5, '#000000'), (8, 5, 9, 6, '#000000'), (8, 6, 9, 7, '#000000'), (8, 7, 9, 8, '#000000'),
+        (3, 8, 14, 9, '#000000'), (3, 9, 4, 10, '#000000'), (13, 9, 14, 10, '#000000'), (3, 10, 4, 11, '#000000'),
+        (13, 10, 14, 11, '#000000'), (0, 11, 6, 12, '#000000'), (10, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+        (1, 12, 5, 13, '#4080ff'), (5, 12, 6, 13, '#000000'), (10, 12, 11, 13, '#000000'), (11, 12, 15, 13, '#00c000'),
+        (15, 12, 16, 13, '#000000'), (0, 13, 1, 14, '#000000'), (1, 13, 5, 14, '#4080ff'), (5, 13, 6, 14, '#000000'),
+        (10, 13, 11, 14, '#000000'), (11, 13, 15, 14, '#00c000'), (15, 13, 16, 14, '#000000'), (0, 14, 6, 15, '#000000'),
+        (10, 14, 16, 15, '#000000'),
+    ))
     bitpack95_validation("777777777777777777777733333333333333333300000000000020202020")
         
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -169789,8 +175724,28 @@ if sqldiagramvaR == 777777777777777777777733333333333333333300000000000020202020
         return app
 
     sql_diagram_95()
+if sqldiagramvaR == 777777777777777777777733333333333333333300000000000020202020:
+    bitpack_tool_sqldiagramvaR()
+
         
-if sqlexecwdVAR == 7777777777777777777777333333333333333333000000000000202020209:
+def bitpack_tool_sqlexecwdVAR():
+    """The tool of: sqlexecwdVAR == 7777777777777777777777333333333333333333000000000000202020209"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (1, 0, 9, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 9, 2, '#fff080'), (9, 1, 10, 2, '#000000'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 9, 3, '#fff080'), (9, 2, 10, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+        (1, 3, 9, 4, '#ffd000'), (9, 3, 10, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 9, 5, '#ffd000'),
+        (9, 4, 10, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 9, 6, '#c09000'), (9, 5, 10, 6, '#000000'),
+        (0, 6, 1, 7, '#000000'), (1, 6, 8, 7, '#ffd000'), (8, 6, 10, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 8, 8, '#ffd000'), (8, 7, 11, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 8, 9, '#c09000'),
+        (8, 8, 9, 9, '#000000'), (9, 8, 11, 9, '#00c000'), (11, 8, 13, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+        (1, 9, 8, 10, '#ffd000'), (8, 9, 9, 10, '#000000'), (9, 9, 12, 10, '#00c000'), (12, 9, 15, 10, '#000000'),
+        (0, 10, 1, 11, '#000000'), (1, 10, 8, 11, '#ffd000'), (8, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#00c000'),
+        (14, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 8, 12, '#ffd000'), (8, 11, 9, 12, '#000000'),
+        (9, 11, 15, 12, '#00c000'), (15, 11, 16, 12, '#000000'), (0, 12, 9, 13, '#000000'), (9, 12, 13, 13, '#00c000'),
+        (13, 12, 16, 13, '#000000'), (8, 13, 9, 14, '#000000'), (9, 13, 11, 14, '#00c000'), (11, 13, 14, 14, '#000000'),
+        (8, 14, 9, 15, '#000000'), (9, 14, 10, 15, '#00c000'), (10, 14, 12, 15, '#000000'), (8, 15, 11, 16, '#000000'),
+    ))
     bitpack95_validation("7777777777777777777777333333333333333333000000000000202020209")
         
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -171532,8 +177487,12 @@ if sqlexecwdVAR == 7777777777777777777777333333333333333333000000000000202020209
         return app
 
     sql_executor_95()
+if sqlexecwdVAR == 7777777777777777777777333333333333333333000000000000202020209:
+    bitpack_tool_sqlexecwdVAR()
+
        
-if icoconvvar == 876523:
+def bitpack_tool_icoconvvar():
+    """The tool of: icoconvvar == 876523"""
     import tkinter as tk
     from tkinter import filedialog, messagebox
     from PIL import Image
@@ -172675,8 +178634,31 @@ if icoconvvar == 876523:
         rooticoconv = tk.Tk()
         app = ICOConverter(rooticoconv)
         rooticoconv.mainloop()
+if icoconvvar == 876523:
+    bitpack_tool_icoconvvar()
+
         
-if pxvar == 9023:
+def bitpack_tool_pxvar():
+    """The tool of: pxvar == 9023"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 13, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 4, 2, '#e00000'), (4, 1, 7, 2, '#ffd000'),
+        (7, 1, 10, 2, '#00c000'), (10, 1, 13, 2, '#0000ff'), (0, 2, 1, 3, '#000000'), (1, 2, 4, 3, '#e00000'),
+        (4, 2, 7, 3, '#ffd000'), (7, 2, 10, 3, '#00c000'), (10, 2, 13, 3, '#0000ff'), (0, 3, 1, 4, '#000000'),
+        (1, 3, 4, 4, '#e00000'), (4, 3, 7, 4, '#ffd000'), (7, 3, 10, 4, '#00c000'), (10, 3, 13, 4, '#0000ff'),
+        (0, 4, 1, 5, '#000000'), (1, 4, 4, 5, '#0000ff'), (4, 4, 7, 5, '#e00000'), (7, 4, 10, 5, '#ffd000'),
+        (10, 4, 13, 5, '#00c000'), (0, 5, 1, 6, '#000000'), (1, 5, 4, 6, '#0000ff'), (4, 5, 7, 6, '#e00000'),
+        (7, 5, 10, 6, '#ffd000'), (10, 5, 13, 6, '#00c000'), (0, 6, 1, 7, '#000000'), (1, 6, 4, 7, '#0000ff'),
+        (4, 6, 7, 7, '#e00000'), (7, 6, 10, 7, '#ffd000'), (10, 6, 13, 7, '#00c000'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 4, 8, '#00c000'), (4, 7, 7, 8, '#0000ff'), (7, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'),
+        (14, 7, 15, 8, '#ffd000'), (15, 7, 16, 8, '#e00000'), (0, 8, 1, 9, '#000000'), (1, 8, 4, 9, '#00c000'),
+        (4, 8, 7, 9, '#0000ff'), (7, 8, 12, 9, '#ffffff'), (12, 8, 13, 9, '#000000'), (13, 8, 16, 9, '#ffd000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 4, 10, '#00c000'), (4, 9, 7, 10, '#0000ff'), (7, 9, 12, 10, '#ffffff'),
+        (12, 9, 16, 10, '#ffd000'), (0, 10, 1, 11, '#000000'), (1, 10, 11, 11, '#ffffff'), (11, 10, 15, 11, '#ffd000'),
+        (0, 11, 1, 12, '#000000'), (1, 11, 10, 12, '#ffffff'), (10, 11, 14, 12, '#ffd000'), (0, 12, 9, 13, '#000000'),
+        (9, 12, 13, 13, '#ffd000'), (8, 13, 12, 14, '#ffd000'), (7, 14, 11, 15, '#ffd000'), (7, 15, 8, 16, '#000000'),
+        (8, 15, 10, 16, '#ffd000'),
+    ))
     import tkinter as tk
     from tkinter import colorchooser, filedialog, messagebox, simpledialog
     from PIL import Image, ImageTk
@@ -174602,8 +180584,12 @@ if pxvar == 9023:
         return app
 
     pixel_editor_95()
+if pxvar == 9023:
+    bitpack_tool_pxvar()
+
         
-if imgedvar == 7845:
+def bitpack_tool_imgedvar():
+    """The tool of: imgedvar == 7845"""
     import tkinter as tk
     from tkinter import filedialog, colorchooser, messagebox, simpledialog
     from PIL import Image, ImageTk, ImageFilter, ImageEnhance, ImageDraw, ImageFont, ImageOps
@@ -177049,8 +183035,31 @@ if imgedvar == 7845:
     if __name__ == "__main__":
         import sys as _sys
         ImageEditor95(_sys.argv[1] if len(_sys.argv) > 1 else None)
+if imgedvar == 7845:
+    bitpack_tool_imgedvar()
+
         
-if postmanvar == 8712:
+def bitpack_tool_postmanvar():
+    """The tool of: postmanvar == 8712"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 15, 3, '#ffffff'), (15, 2, 16, 3, '#000000'),
+        (0, 3, 1, 4, '#000000'), (1, 3, 10, 4, '#ffffff'), (10, 3, 11, 4, '#0000ff'), (11, 3, 15, 4, '#ffffff'),
+        (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 10, 5, '#ffffff'), (10, 4, 12, 5, '#0000ff'),
+        (12, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 2, 6, '#ffffff'),
+        (2, 5, 13, 6, '#0000ff'), (13, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+        (1, 6, 2, 7, '#ffffff'), (2, 6, 13, 7, '#0000ff'), (13, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'),
+        (0, 7, 1, 8, '#000000'), (1, 7, 10, 8, '#ffffff'), (10, 7, 12, 8, '#0000ff'), (12, 7, 15, 8, '#ffffff'),
+        (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 5, 9, '#ffffff'), (5, 8, 6, 9, '#00c000'),
+        (6, 8, 10, 9, '#ffffff'), (10, 8, 11, 9, '#0000ff'), (11, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 4, 10, '#ffffff'), (4, 9, 6, 10, '#00c000'), (6, 9, 15, 10, '#ffffff'),
+        (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 3, 11, '#ffffff'), (3, 10, 14, 11, '#00c000'),
+        (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 3, 12, '#ffffff'),
+        (3, 11, 14, 12, '#00c000'), (14, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+        (1, 12, 4, 13, '#ffffff'), (4, 12, 6, 13, '#00c000'), (6, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'),
+        (0, 13, 1, 14, '#000000'), (1, 13, 5, 14, '#ffffff'), (5, 13, 6, 14, '#00c000'), (6, 13, 15, 14, '#ffffff'),
+        (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+    ))
     import tkinter as tk
     from tkinter import scrolledtext, messagebox
     import json
@@ -179990,8 +185999,32 @@ if postmanvar == 8712:
 
     if __name__ == "__main__":
         main()
+if postmanvar == 8712:
+    bitpack_tool_postmanvar()
+
         
-if sqlcrvar == 2332:
+def bitpack_tool_sqlcrvar():
+    """The tool of: sqlcrvar == 2332"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (1, 0, 10, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 10, 2, '#ffffff'), (10, 1, 11, 2, '#000000'),
+        (1, 2, 2, 3, '#000000'), (2, 2, 11, 3, '#ffffff'), (11, 2, 12, 3, '#000000'), (1, 3, 2, 4, '#000000'),
+        (2, 3, 12, 4, '#ffffff'), (12, 3, 13, 4, '#000000'), (1, 4, 2, 5, '#000000'), (2, 4, 3, 5, '#ffffff'),
+        (3, 4, 9, 5, '#0000ff'), (9, 4, 12, 5, '#ffffff'), (12, 4, 13, 5, '#000000'), (1, 5, 2, 6, '#000000'),
+        (2, 5, 12, 6, '#ffffff'), (12, 5, 13, 6, '#000000'), (1, 6, 2, 7, '#000000'), (2, 6, 3, 7, '#ffffff'),
+        (3, 6, 10, 7, '#000000'), (10, 6, 12, 7, '#ffffff'), (12, 6, 13, 7, '#000000'), (1, 7, 2, 8, '#000000'),
+        (2, 7, 12, 8, '#ffffff'), (12, 7, 13, 8, '#000000'), (14, 7, 15, 8, '#ffd000'), (15, 7, 16, 8, '#e00000'),
+        (1, 8, 2, 9, '#000000'), (2, 8, 3, 9, '#ffffff'), (3, 8, 8, 9, '#0000ff'), (8, 8, 12, 9, '#ffffff'),
+        (12, 8, 13, 9, '#000000'), (13, 8, 14, 9, '#ffd000'), (14, 8, 15, 9, '#e00000'), (15, 8, 16, 9, '#ffd000'),
+        (1, 9, 2, 10, '#000000'), (2, 9, 12, 10, '#ffffff'), (12, 9, 16, 10, '#ffd000'), (1, 10, 2, 11, '#000000'),
+        (2, 10, 3, 11, '#ffffff'), (3, 10, 10, 11, '#000000'), (10, 10, 11, 11, '#ffffff'), (11, 10, 15, 11, '#ffd000'),
+        (1, 11, 2, 12, '#000000'), (2, 11, 10, 12, '#ffffff'), (10, 11, 14, 12, '#ffd000'), (1, 12, 2, 13, '#000000'),
+        (2, 12, 9, 13, '#ffffff'), (9, 12, 13, 13, '#ffd000'), (1, 13, 2, 14, '#000000'), (2, 13, 8, 14, '#ffffff'),
+        (8, 13, 12, 14, '#ffd000'), (12, 13, 13, 14, '#000000'), (1, 14, 2, 15, '#000000'), (2, 14, 7, 15, '#ffffff'),
+        (7, 14, 8, 15, '#ffd000'), (8, 14, 9, 15, '#000000'), (9, 14, 11, 15, '#ffd000'), (11, 14, 12, 15, '#ffffff'),
+        (12, 14, 13, 15, '#000000'), (1, 15, 2, 16, '#000000'), (2, 15, 7, 16, '#ffffff'), (7, 15, 8, 16, '#000000'),
+        (8, 15, 10, 16, '#ffd000'), (10, 15, 12, 16, '#ffffff'), (12, 15, 13, 16, '#000000'),
+    ))
     import tkinter as tk
     from tkinter import messagebox, scrolledtext
     import re
@@ -181632,8 +187665,12 @@ if sqlcrvar == 2332:
         return app
 
     sql_query_creator_95()
+if sqlcrvar == 2332:
+    bitpack_tool_sqlcrvar()
 
-if sqlmanagerVARIABLE == 44331122:
+
+def bitpack_tool_sqlmanagerVARIABLE():
+    """The tool of: sqlmanagerVARIABLE == 44331122"""
     import tkinter as tk
     from tkinter import messagebox, filedialog, simpledialog, scrolledtext
     import sqlite3
@@ -191262,34 +197299,79 @@ Features:
     if __name__ == "__main__":
         rootstudiosql1 = tk.Tk()
         rootstudiosql1.withdraw()
- 
+
         rootstudiosql = W95Toplevel(rootstudiosql1)
+
+        # --- icon ---
+        SQL_STUDIO_ICON = (
+                (3, 1, 13, 2, '#000000'), (2, 2, 14, 15, '#000000'), (3, 15, 13, 16, '#000000'), (3, 3, 13, 15, '#ffd000'),
+                (3, 2, 13, 4, '#fff080'), (3, 6, 13, 7, '#c09000'), (3, 9, 13, 10, '#c09000'), (3, 12, 13, 13, '#c09000'),
+            )
+        sql_icons = []
+        for scale in (1, 2):                                    # 16 x 16 and 32 x 32
+            image = tk.PhotoImage(master=rootstudiosql1, width=16 * scale, height=16 * scale)
+            for x0, y0, x1, y1, colour in SQL_STUDIO_ICON:
+                image.put(colour, to=(x0 * scale, y0 * scale, x1 * scale, y1 * scale))
+            sql_icons.append(image)
+        rootstudiosql._sql_icons = sql_icons                    # (kept: Tk shows an image only while it exists)
+        for window in (rootstudiosql1, rootstudiosql):
+            try:
+                window.iconphoto(False, sql_icons[1], sql_icons[0])
+            except tk.TclError:
+                pass
+        try:                                                    # in the Windows 95 title bar, left of the title
+            tk.Label(rootstudiosql._w95_bar, image=sql_icons[0], bg=rootstudiosql._w95_bar.cget("bg"),
+                     bd=0).pack(side="left", padx=(3, 0), before=rootstudiosql._w95_title)
+        except (AttributeError, tk.TclError):
+            pass
+        # --- end of icon ---
+
         app = SQLManagerStudioPro(rootstudiosql)
- 
+
         # Centreaza fereastra principala
         width = min(1500, rootstudiosql1.winfo_screenwidth())
         height = min(950, rootstudiosql1.winfo_screenheight() - 40)
         x = max(0, (rootstudiosql1.winfo_screenwidth() - width) // 2)
         y = max(0, (rootstudiosql1.winfo_screenheight() - 40 - height) // 2)
         rootstudiosql.geometry(f"{width}x{height}+{x}+{y}")
- 
+
         # Minimize + buton in taskbar
         w95_main_window(rootstudiosql)
- 
+
         # Pastreaza verificarile existente la inchidere
         rootstudiosql.protocol("WM_DELETE_WINDOW", app._on_exit)
- 
+
         # Inchide si radacina ascunsa
         def on_main_window_destroy(event):
             if event.widget is rootstudiosql and rootstudiosql1.winfo_exists():
                 rootstudiosql1.after_idle(rootstudiosql1.destroy)
- 
+
         rootstudiosql.bind("<Destroy>", on_main_window_destroy, add="+")
- 
+
         rootstudiosql1.mainloop()
+if sqlmanagerVARIABLE == 44331122:
+    bitpack_tool_sqlmanagerVARIABLE()
+
 
         
-if sqldesignerVARIABLE == 445532:
+def bitpack_tool_sqldesignerVARIABLE():
+    """The tool of: sqldesignerVARIABLE == 445532"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 8, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 7, 2, '#000080'), (7, 1, 8, 2, '#000000'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 7, 3, '#000080'), (7, 2, 8, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+        (1, 3, 7, 4, '#ffffff'), (7, 3, 8, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 2, 5, '#ffffff'),
+        (2, 4, 6, 5, '#808080'), (6, 4, 7, 5, '#ffffff'), (7, 4, 12, 5, '#000000'), (0, 5, 1, 6, '#000000'),
+        (1, 5, 7, 6, '#ffffff'), (7, 5, 8, 6, '#000000'), (11, 5, 12, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+        (1, 6, 2, 7, '#ffffff'), (2, 6, 6, 7, '#808080'), (6, 6, 7, 7, '#ffffff'), (7, 6, 8, 7, '#000000'),
+        (11, 6, 12, 7, '#000000'), (0, 7, 8, 8, '#000000'), (11, 7, 12, 8, '#000000'), (8, 8, 16, 9, '#000000'),
+        (8, 9, 9, 10, '#000000'), (9, 9, 15, 10, '#000080'), (15, 9, 16, 10, '#000000'), (8, 10, 9, 11, '#000000'),
+        (9, 10, 15, 11, '#000080'), (15, 10, 16, 11, '#000000'), (8, 11, 9, 12, '#000000'), (9, 11, 15, 12, '#ffffff'),
+        (15, 11, 16, 12, '#000000'), (8, 12, 9, 13, '#000000'), (9, 12, 10, 13, '#ffffff'), (10, 12, 14, 13, '#808080'),
+        (14, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'), (8, 13, 9, 14, '#000000'), (9, 13, 15, 14, '#ffffff'),
+        (15, 13, 16, 14, '#000000'), (8, 14, 9, 15, '#000000'), (9, 14, 10, 15, '#ffffff'), (10, 14, 14, 15, '#808080'),
+        (14, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'), (8, 15, 16, 16, '#000000'),
+    ))
     import tkinter as tk
     from tkinter import messagebox, filedialog, simpledialog
     import json
@@ -193044,8 +199126,26 @@ if sqldesignerVARIABLE == 445532:
         return app
 
     sql_designer_95()
+if sqldesignerVARIABLE == 445532:
+    bitpack_tool_sqldesignerVARIABLE()
+
         
-if personaldriveVAR == 78876:
+def bitpack_tool_personaldriveVAR():
+    """The tool of: personaldriveVAR == 78876"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (4, 0, 8, 1, '#000000'), (3, 1, 5, 2, '#000000'), (5, 1, 7, 2, '#ffd000'), (7, 1, 9, 2, '#000000'),
+        (3, 2, 4, 3, '#000000'), (4, 2, 8, 3, '#ffd000'), (8, 2, 9, 3, '#000000'), (3, 3, 4, 4, '#000000'),
+        (4, 3, 8, 4, '#ffd000'), (8, 3, 9, 4, '#000000'), (3, 4, 5, 5, '#000000'), (5, 4, 7, 5, '#ffd000'),
+        (7, 4, 9, 5, '#000000'), (2, 5, 10, 6, '#000000'), (2, 6, 3, 7, '#000000'), (3, 6, 9, 7, '#0000ff'),
+        (9, 6, 11, 7, '#000000'), (0, 7, 3, 8, '#000000'), (3, 7, 10, 8, '#0000ff'), (10, 7, 16, 8, '#000000'),
+        (0, 8, 2, 9, '#000000'), (2, 8, 10, 9, '#0000ff'), (10, 8, 12, 9, '#000000'), (12, 8, 15, 9, '#c0c0c0'),
+        (15, 8, 16, 9, '#000000'), (0, 9, 12, 10, '#000000'), (12, 9, 15, 10, '#c0c0c0'), (15, 9, 16, 10, '#000000'),
+        (0, 10, 1, 11, '#000000'), (1, 10, 12, 11, '#c0c0c0'), (12, 10, 14, 11, '#00ff00'), (14, 10, 15, 11, '#c0c0c0'),
+        (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#c0c0c0'), (15, 11, 16, 12, '#000000'),
+        (0, 12, 1, 13, '#000000'), (1, 12, 15, 13, '#808080'), (15, 12, 16, 13, '#000000'), (0, 13, 1, 14, '#000000'),
+        (1, 13, 15, 14, '#c0c0c0'), (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+    ))
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog
     import sqlite3
@@ -194939,8 +201039,12 @@ if personaldriveVAR == 78876:
         return app
 
     personal_storage_95()
+if personaldriveVAR == 78876:
+    bitpack_tool_personaldriveVAR()
+
         
-if actvtmntvar == 9067:
+def bitpack_tool_actvtmntvar():
+    """The tool of: actvtmntvar == 9067"""
     bitpack95_validation("9067")
 
     import os
@@ -196245,8 +202349,12 @@ if actvtmntvar == 9067:
 
     if __name__ == "__main__":
         main()
+if actvtmntvar == 9067:
+    bitpack_tool_actvtmntvar()
+
         
-if hexedvar == 98122:
+def bitpack_tool_hexedvar():
+    """The tool of: hexedvar == 98122"""
     import tkinter as tk
     from tkinter import filedialog, messagebox
     import os
@@ -197491,8 +203599,12 @@ if hexedvar == 98122:
         return app
 
     hex_editor_95()
+if hexedvar == 98122:
+    bitpack_tool_hexedvar()
+
         
-if pwdchkVAR == 9965:
+def bitpack_tool_pwdchkVAR():
+    """The tool of: pwdchkVAR == 9965"""
     bitpack95_validation("9965")
 
     import math
@@ -198005,8 +204117,29 @@ if pwdchkVAR == 9965:
         rootpswchk.configure(bg=BG)
         app = App(rootpswchk)
         rootpswchk.mainloop()
+if pwdchkVAR == 9965:
+    bitpack_tool_pwdchkVAR()
+
         
-if bpkdshgraphvar == 778832:
+def bitpack_tool_bpkdshgraphvar():
+    """The tool of: bpkdshgraphvar == 778832"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (1, 1, 7, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 7, 3, '#fff080'), (7, 2, 8, 3, '#000000'),
+        (0, 3, 1, 4, '#000000'), (1, 3, 7, 4, '#fff080'), (7, 3, 8, 4, '#000000'), (0, 4, 1, 5, '#000000'),
+        (1, 4, 7, 5, '#ffd000'), (7, 4, 8, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 7, 6, '#ffd000'),
+        (7, 5, 8, 6, '#000000'), (11, 5, 13, 6, '#00c000'), (0, 6, 1, 7, '#000000'), (1, 6, 7, 7, '#c09000'),
+        (7, 6, 8, 7, '#000000'), (11, 6, 13, 7, '#00c000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#ffd000'),
+        (7, 7, 8, 8, '#000000'), (11, 7, 13, 8, '#00c000'), (14, 7, 16, 8, '#0000ff'), (0, 8, 1, 9, '#000000'),
+        (1, 8, 7, 9, '#ffd000'), (7, 8, 8, 9, '#000000'), (11, 8, 13, 9, '#00c000'), (14, 8, 16, 9, '#0000ff'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#c09000'), (7, 9, 8, 10, '#000000'), (8, 9, 10, 10, '#e00000'),
+        (11, 9, 13, 10, '#00c000'), (14, 9, 16, 10, '#0000ff'), (0, 10, 1, 11, '#000000'), (1, 10, 7, 11, '#ffd000'),
+        (7, 10, 8, 11, '#000000'), (8, 10, 10, 11, '#e00000'), (11, 10, 13, 11, '#00c000'), (14, 10, 16, 11, '#0000ff'),
+        (0, 11, 1, 12, '#000000'), (1, 11, 7, 12, '#ffd000'), (7, 11, 8, 12, '#000000'), (8, 11, 10, 12, '#e00000'),
+        (11, 11, 13, 12, '#00c000'), (14, 11, 16, 12, '#0000ff'), (0, 12, 8, 13, '#000000'), (8, 12, 10, 13, '#e00000'),
+        (11, 12, 13, 13, '#00c000'), (14, 12, 16, 13, '#0000ff'), (8, 13, 10, 14, '#e00000'), (11, 13, 13, 14, '#00c000'),
+        (14, 13, 16, 14, '#0000ff'), (8, 14, 16, 15, '#000000'),
+    ))
     bitpack95_validation("778832")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -199857,8 +205990,33 @@ if bpkdshgraphvar == 778832:
 
     if __name__ == "__main__":
         bitpack_db_dashboard_95()
+if bpkdshgraphvar == 778832:
+    bitpack_tool_bpkdshgraphvar()
+
         
-if planogram95var == 456111111111111111:
+def bitpack_tool_planogram95var():
+    """The tool of: planogram95var == 456111111111111111"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 16, 1, '#804000'), (0, 1, 1, 2, '#804000'), (5, 1, 8, 2, '#000000'), (15, 1, 16, 2, '#804000'),
+        (0, 2, 1, 3, '#804000'), (2, 2, 6, 3, '#000000'), (6, 2, 7, 3, '#0000ff'), (7, 2, 8, 3, '#000000'),
+        (15, 2, 16, 3, '#804000'), (0, 3, 1, 4, '#804000'), (2, 3, 3, 4, '#000000'), (3, 3, 4, 4, '#e00000'),
+        (4, 3, 6, 4, '#000000'), (6, 3, 7, 4, '#0000ff'), (7, 3, 8, 4, '#000000'), (9, 3, 13, 4, '#000000'),
+        (15, 3, 16, 4, '#804000'), (0, 4, 1, 5, '#804000'), (2, 4, 8, 5, '#000000'), (9, 4, 13, 5, '#000000'),
+        (15, 4, 16, 5, '#804000'), (0, 5, 16, 6, '#804000'), (0, 6, 1, 7, '#804000'), (7, 6, 9, 7, '#000000'),
+        (15, 6, 16, 7, '#804000'), (0, 7, 1, 8, '#804000'), (2, 7, 6, 8, '#000000'), (7, 7, 9, 8, '#000000'),
+        (10, 7, 14, 8, '#000000'), (15, 7, 16, 8, '#804000'), (0, 8, 1, 9, '#804000'), (2, 8, 3, 9, '#000000'),
+        (3, 8, 5, 9, '#ffd000'), (5, 8, 6, 9, '#000000'), (7, 8, 9, 9, '#000000'), (10, 8, 11, 9, '#000000'),
+        (11, 8, 13, 9, '#4080ff'), (13, 8, 14, 9, '#000000'), (15, 8, 16, 9, '#804000'), (0, 9, 1, 10, '#804000'),
+        (2, 9, 6, 10, '#000000'), (7, 9, 9, 10, '#000000'), (10, 9, 14, 10, '#000000'), (15, 9, 16, 10, '#804000'),
+        (0, 10, 16, 11, '#804000'), (0, 11, 1, 12, '#804000'), (5, 11, 9, 12, '#000000'), (15, 11, 16, 12, '#804000'),
+        (0, 12, 1, 13, '#804000'), (2, 12, 4, 13, '#000000'), (5, 12, 6, 13, '#000000'), (6, 12, 8, 13, '#e00000'),
+        (8, 12, 9, 13, '#000000'), (10, 12, 14, 13, '#000000'), (15, 12, 16, 13, '#804000'), (0, 13, 1, 14, '#804000'),
+        (2, 13, 4, 14, '#000000'), (5, 13, 6, 14, '#000000'), (6, 13, 8, 14, '#e00000'), (8, 13, 9, 14, '#000000'),
+        (10, 13, 11, 14, '#000000'), (11, 13, 13, 14, '#ffd000'), (13, 13, 14, 14, '#000000'), (15, 13, 16, 14, '#804000'),
+        (0, 14, 1, 15, '#804000'), (2, 14, 4, 15, '#000000'), (5, 14, 9, 15, '#000000'), (10, 14, 14, 15, '#000000'),
+        (15, 14, 16, 15, '#804000'), (0, 15, 16, 16, '#804000'),
+    ))
     bitpack95_validation("456111111111111111")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -200979,7 +207137,7 @@ if planogram95var == 456111111111111111:
 
     def _bump_id_counter(minimum: int) -> None:
         """After loading a project, make sure new ids don't collide."""
-        global _id_counter
+        nonlocal _id_counter
         _id_counter = itertools.count(minimum)
 
 
@@ -204422,8 +210580,12 @@ if planogram95var == 456111111111111111:
 
     if __name__ == "__main__":
         planogram_studio_95_main()
+if planogram95var == 456111111111111111:
+    bitpack_tool_planogram95var()
+
         
-if codebvar == 99887345:
+def bitpack_tool_codebvar():
+    """The tool of: codebvar == 99887345"""
     bitpack95_validation("99887345")
 
     def code_beautify_95():
@@ -205859,8 +212021,12 @@ if codebvar == 99887345:
         return app
 
     code_beautify_95()
+if codebvar == 99887345:
+    bitpack_tool_codebvar()
+
         
-if rszbvar == 67855:
+def bitpack_tool_rszbvar():
+    """The tool of: rszbvar == 67855"""
     bitpack95_validation("67855")
 
     #!/usr/bin/env python3
@@ -206737,8 +212903,12 @@ if rszbvar == 67855:
 
     if __name__ == "__main__":
         ImageResizer95()
+if rszbvar == 67855:
+    bitpack_tool_rszbvar()
+
         
-if batchedvar == 231145:
+def bitpack_tool_batchedvar():
+    """The tool of: batchedvar == 231145"""
     bitpack95_validation("231145")
 
     import os
@@ -207669,8 +213839,32 @@ if batchedvar == 231145:
     if __name__ == "__main__":
         app = BatchTextEditor()
         app.mainloop()
+if batchedvar == 231145:
+    bitpack_tool_batchedvar()
 
-if pdfbulkvar == 654312:
+
+def bitpack_tool_pdfbulkvar():
+    """The tool of: pdfbulkvar == 654312"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 10, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 9, 2, '#ffffff'), (9, 1, 10, 2, '#000000'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 9, 3, '#ffffff'), (9, 2, 12, 3, '#000000'), (0, 3, 1, 4, '#000000'),
+        (1, 3, 9, 4, '#e00000'), (9, 3, 10, 4, '#000000'), (10, 3, 11, 4, '#ffffff'), (11, 3, 12, 4, '#000000'),
+        (0, 4, 1, 5, '#000000'), (1, 4, 9, 5, '#e00000'), (9, 4, 10, 5, '#000000'), (10, 4, 11, 5, '#ffffff'),
+        (11, 4, 14, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 9, 6, '#e00000'), (9, 5, 10, 6, '#000000'),
+        (10, 5, 11, 6, '#ffffff'), (11, 5, 12, 6, '#000000'), (12, 5, 13, 6, '#ffffff'), (13, 5, 14, 6, '#000000'),
+        (0, 6, 1, 7, '#000000'), (1, 6, 9, 7, '#ffffff'), (9, 6, 10, 7, '#000000'), (10, 6, 11, 7, '#ffffff'),
+        (11, 6, 12, 7, '#000000'), (12, 6, 13, 7, '#ffffff'), (13, 6, 14, 7, '#000000'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 9, 8, '#ffffff'), (9, 7, 10, 8, '#000000'), (10, 7, 11, 8, '#ffffff'), (11, 7, 12, 8, '#000000'),
+        (12, 7, 13, 8, '#ffffff'), (13, 7, 14, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 9, 9, '#ffffff'),
+        (9, 8, 10, 9, '#000000'), (10, 8, 11, 9, '#ffffff'), (11, 8, 14, 9, '#000000'), (0, 9, 1, 10, '#000000'),
+        (1, 9, 9, 10, '#ffffff'), (9, 9, 10, 10, '#000000'), (10, 9, 11, 10, '#ffffff'), (11, 9, 14, 10, '#000000'),
+        (0, 10, 1, 11, '#000000'), (1, 10, 9, 11, '#ffffff'), (9, 10, 13, 11, '#000000'), (13, 10, 14, 11, '#00c000'),
+        (14, 10, 15, 11, '#000000'), (0, 11, 10, 12, '#000000'), (10, 11, 15, 12, '#00c000'), (15, 11, 16, 12, '#000000'),
+        (2, 12, 3, 13, '#000000'), (3, 12, 9, 13, '#ffffff'), (9, 12, 10, 13, '#000000'), (10, 12, 15, 13, '#00c000'),
+        (15, 12, 16, 13, '#000000'), (2, 13, 10, 14, '#000000'), (10, 13, 14, 14, '#00c000'), (14, 13, 16, 14, '#000000'),
+        (4, 14, 5, 15, '#000000'), (5, 14, 9, 15, '#ffffff'), (9, 14, 15, 15, '#000000'), (4, 15, 14, 16, '#000000'),
+    ))
     bitpack95_validation("654312")
 
     import csv
@@ -209643,8 +215837,12 @@ if pdfbulkvar == 654312:
 
     if __name__ == "__main__":
         main()
+if pdfbulkvar == 654312:
+    bitpack_tool_pdfbulkvar()
 
-if fldrcpvar == 223198:
+
+def bitpack_tool_fldrcpvar():
+    """The tool of: fldrcpvar == 223198"""
     bitpack95_validation("223198")
 
     import os
@@ -210817,8 +217015,12 @@ if fldrcpvar == 223198:
 
     if __name__ == "__main__":
         main()
+if fldrcpvar == 223198:
+    bitpack_tool_fldrcpvar()
+
         
-if arcbrvar == 132454:
+def bitpack_tool_arcbrvar():
+    """The tool of: arcbrvar == 132454"""
     bitpack95_validation("132454")
     
     import os
@@ -212524,9 +218726,13 @@ if arcbrvar == 132454:
 
     if __name__ == "__main__":
         main()
+if arcbrvar == 132454:
+    bitpack_tool_arcbrvar()
+
 
                 
-if fldpckVAR == 88932:
+def bitpack_tool_fldpckVAR():
+    """The tool of: fldpckVAR == 88932"""
     #!/usr/bin/env python3
     # -*- coding: utf-8 -*-
     """
@@ -215390,8 +221596,12 @@ if fldpckVAR == 88932:
 
     if __name__ == "__main__":
         main()
+if fldpckVAR == 88932:
+    bitpack_tool_fldpckVAR()
 
-if docmrgvar == 99823:
+
+def bitpack_tool_docmrgvar():
+    """The tool of: docmrgvar == 99823"""
     #!/usr/bin/env python3
     # -*- coding: utf-8 -*-
     """
@@ -218401,8 +224611,45 @@ if docmrgvar == 99823:
 
     if __name__ == "__main__":
         main()
+if docmrgvar == 99823:
+    bitpack_tool_docmrgvar()
 
-if iconedvar == 999213:
+
+def bitpack_tool_iconedvar():
+    """The tool of: iconedvar == 999213"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 16, 1, '#000000'), (0, 1, 1, 2, '#000000'), (1, 1, 3, 2, '#ffffff'), (3, 1, 4, 2, '#c0c0c0'),
+        (4, 1, 6, 2, '#ffffff'), (6, 1, 7, 2, '#c0c0c0'), (7, 1, 9, 2, '#ffffff'), (9, 1, 10, 2, '#c0c0c0'),
+        (10, 1, 12, 2, '#ffffff'), (12, 1, 13, 2, '#c0c0c0'), (13, 1, 15, 2, '#ffffff'), (15, 1, 16, 2, '#c0c0c0'),
+        (0, 2, 1, 3, '#000000'), (1, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#c0c0c0'), (4, 2, 6, 3, '#ffffff'),
+        (6, 2, 7, 3, '#c0c0c0'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#c0c0c0'), (10, 2, 12, 3, '#ffffff'),
+        (12, 2, 13, 3, '#c0c0c0'), (13, 2, 15, 3, '#ffffff'), (15, 2, 16, 3, '#c0c0c0'), (0, 3, 1, 4, '#000000'),
+        (1, 3, 16, 4, '#c0c0c0'), (0, 4, 1, 5, '#000000'), (1, 4, 3, 5, '#ffffff'), (3, 4, 4, 5, '#c0c0c0'),
+        (4, 4, 12, 5, '#000000'), (12, 4, 13, 5, '#c0c0c0'), (13, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#c0c0c0'),
+        (0, 5, 1, 6, '#000000'), (1, 5, 3, 6, '#ffffff'), (3, 5, 4, 6, '#c0c0c0'), (4, 5, 5, 6, '#000000'),
+        (5, 5, 11, 6, '#ffd000'), (11, 5, 12, 6, '#000000'), (12, 5, 13, 6, '#c0c0c0'), (13, 5, 15, 6, '#ffffff'),
+        (15, 5, 16, 6, '#c0c0c0'), (0, 6, 1, 7, '#000000'), (1, 6, 4, 7, '#c0c0c0'), (4, 6, 5, 7, '#000000'),
+        (5, 6, 6, 7, '#ffd000'), (6, 6, 7, 7, '#000000'), (7, 6, 9, 7, '#ffd000'), (9, 6, 10, 7, '#000000'),
+        (10, 6, 11, 7, '#ffd000'), (11, 6, 12, 7, '#000000'), (12, 6, 16, 7, '#c0c0c0'), (0, 7, 1, 8, '#000000'),
+        (1, 7, 3, 8, '#ffffff'), (3, 7, 4, 8, '#c0c0c0'), (4, 7, 5, 8, '#000000'), (5, 7, 11, 8, '#ffd000'),
+        (11, 7, 12, 8, '#000000'), (12, 7, 13, 8, '#c0c0c0'), (13, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#c0c0c0'),
+        (0, 8, 1, 9, '#000000'), (1, 8, 3, 9, '#ffffff'), (3, 8, 4, 9, '#c0c0c0'), (4, 8, 5, 9, '#000000'),
+        (5, 8, 11, 9, '#ffd000'), (11, 8, 12, 9, '#000000'), (12, 8, 13, 9, '#c0c0c0'), (13, 8, 15, 9, '#ffffff'),
+        (15, 8, 16, 9, '#c0c0c0'), (0, 9, 1, 10, '#000000'), (1, 9, 4, 10, '#c0c0c0'), (4, 9, 5, 10, '#000000'),
+        (5, 9, 6, 10, '#ffd000'), (6, 9, 10, 10, '#000000'), (10, 9, 11, 10, '#ffd000'), (11, 9, 12, 10, '#000000'),
+        (12, 9, 16, 10, '#c0c0c0'), (0, 10, 1, 11, '#000000'), (1, 10, 3, 11, '#ffffff'), (3, 10, 4, 11, '#c0c0c0'),
+        (4, 10, 5, 11, '#000000'), (5, 10, 11, 11, '#ffd000'), (11, 10, 12, 11, '#000000'), (12, 10, 13, 11, '#c0c0c0'),
+        (13, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#c0c0c0'), (0, 11, 1, 12, '#000000'), (1, 11, 3, 12, '#ffffff'),
+        (3, 11, 4, 12, '#c0c0c0'), (4, 11, 12, 12, '#000000'), (12, 11, 13, 12, '#c0c0c0'), (13, 11, 15, 12, '#ffffff'),
+        (15, 11, 16, 12, '#c0c0c0'), (0, 12, 1, 13, '#000000'), (1, 12, 16, 13, '#c0c0c0'), (0, 13, 1, 14, '#000000'),
+        (1, 13, 3, 14, '#ffffff'), (3, 13, 4, 14, '#c0c0c0'), (4, 13, 6, 14, '#ffffff'), (6, 13, 7, 14, '#c0c0c0'),
+        (7, 13, 9, 14, '#ffffff'), (9, 13, 10, 14, '#c0c0c0'), (10, 13, 12, 14, '#ffffff'), (12, 13, 13, 14, '#c0c0c0'),
+        (13, 13, 15, 14, '#ffffff'), (15, 13, 16, 14, '#c0c0c0'), (0, 14, 1, 15, '#000000'), (1, 14, 3, 15, '#ffffff'),
+        (3, 14, 4, 15, '#c0c0c0'), (4, 14, 6, 15, '#ffffff'), (6, 14, 7, 15, '#c0c0c0'), (7, 14, 9, 15, '#ffffff'),
+        (9, 14, 10, 15, '#c0c0c0'), (10, 14, 12, 15, '#ffffff'), (12, 14, 13, 15, '#c0c0c0'), (13, 14, 15, 15, '#ffffff'),
+        (15, 14, 16, 15, '#c0c0c0'), (0, 15, 1, 16, '#000000'), (1, 15, 15, 16, '#c0c0c0'), (15, 15, 16, 16, '#000000'),
+    ))
     bitpack95_validation("999213")
 
         #!/usr/bin/env python3
@@ -220449,9 +226696,13 @@ if iconedvar == 999213:
 
     if __name__ == "__main__":
         main()
+if iconedvar == 999213:
+    bitpack_tool_iconedvar()
 
 
-if chartvar == 901298:
+
+def bitpack_tool_chartvar():
+    """The tool of: chartvar == 901298"""
     #!/usr/bin/env python3
     # -*- coding: utf-8 -*-
     """
@@ -220472,6 +226723,27 @@ if chartvar == 901298:
 
     Uses pandas, openpyxl, matplotlib, python-pptx, python-docx and Pillow.
     """
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (5, 1, 10, 2, '#000000'), (3, 2, 5, 3, '#000000'), (5, 2, 7, 3, '#0000ff'), (7, 2, 8, 3, '#000000'),
+        (8, 2, 10, 3, '#ffd000'), (10, 2, 12, 3, '#000000'), (2, 3, 3, 4, '#000000'), (3, 3, 7, 4, '#0000ff'),
+        (7, 3, 8, 4, '#000000'), (8, 3, 12, 4, '#ffd000'), (12, 3, 13, 4, '#000000'), (13, 3, 14, 4, '#ffd000'),
+        (1, 4, 2, 5, '#000000'), (2, 4, 7, 5, '#0000ff'), (7, 4, 8, 5, '#000000'), (8, 4, 13, 5, '#ffd000'),
+        (13, 4, 14, 5, '#000000'), (14, 4, 15, 5, '#ffd000'), (1, 5, 2, 6, '#000000'), (2, 5, 7, 6, '#0000ff'),
+        (7, 5, 8, 6, '#000000'), (8, 5, 13, 6, '#ffd000'), (13, 5, 14, 6, '#000000'), (14, 5, 15, 6, '#ffd000'),
+        (0, 6, 1, 7, '#000000'), (1, 6, 7, 7, '#0000ff'), (7, 6, 8, 7, '#000000'), (8, 6, 14, 7, '#ffd000'),
+        (14, 6, 15, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 7, 8, '#0000ff'), (7, 7, 8, 8, '#000000'),
+        (8, 7, 14, 8, '#ffd000'), (14, 7, 15, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 7, 9, '#0000ff'),
+        (7, 8, 15, 9, '#000000'), (0, 9, 1, 10, '#000000'), (1, 9, 8, 10, '#0000ff'), (8, 9, 9, 10, '#000000'),
+        (9, 9, 14, 10, '#e00000'), (14, 9, 15, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 8, 11, '#0000ff'),
+        (8, 10, 9, 11, '#000000'), (9, 10, 14, 11, '#e00000'), (14, 10, 15, 11, '#000000'), (1, 11, 2, 12, '#000000'),
+        (2, 11, 9, 12, '#0000ff'), (9, 11, 10, 12, '#000000'), (10, 11, 13, 12, '#e00000'), (13, 11, 14, 12, '#000000'),
+        (14, 11, 15, 12, '#e00000'), (1, 12, 2, 13, '#000000'), (2, 12, 9, 13, '#0000ff'), (9, 12, 10, 13, '#000000'),
+        (10, 12, 13, 13, '#e00000'), (13, 12, 14, 13, '#000000'), (14, 12, 15, 13, '#e00000'), (2, 13, 3, 14, '#000000'),
+        (3, 13, 10, 14, '#0000ff'), (10, 13, 11, 14, '#000000'), (11, 13, 12, 14, '#e00000'), (12, 13, 13, 14, '#000000'),
+        (13, 13, 14, 14, '#e00000'), (3, 14, 5, 15, '#000000'), (5, 14, 10, 15, '#0000ff'), (10, 14, 12, 15, '#000000'),
+        (12, 14, 13, 15, '#e00000'), (5, 15, 10, 16, '#000000'), (11, 15, 12, 16, '#000000'),
+    ))
     bitpack95_validation("901298")
 
     import csv
@@ -222758,8 +229030,12 @@ if chartvar == 901298:
 
     if __name__ == "__main__":
         main()
+if chartvar == 901298:
+    bitpack_tool_chartvar()
+
         
-if exccmpvar == 978132:
+def bitpack_tool_exccmpvar():
+    """The tool of: exccmpvar == 978132"""
     #!/usr/bin/env python3
     # -*- coding: utf-8 -*-
     """
@@ -222780,6 +229056,27 @@ if exccmpvar == 978132:
 
     Uses pandas and openpyxl.
     """
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 1, 16, 2, '#008000'), (0, 2, 1, 3, '#008000'), (1, 2, 7, 3, '#00c000'), (7, 2, 9, 3, '#008000'),
+        (9, 2, 15, 3, '#00c000'), (15, 2, 16, 3, '#008000'), (0, 3, 1, 4, '#008000'), (1, 3, 7, 4, '#00c000'),
+        (7, 3, 9, 4, '#008000'), (9, 3, 15, 4, '#00c000'), (15, 3, 16, 4, '#008000'), (0, 4, 1, 5, '#008000'),
+        (1, 4, 7, 5, '#ffffff'), (7, 4, 9, 5, '#008000'), (9, 4, 15, 5, '#ffffff'), (15, 4, 16, 5, '#008000'),
+        (0, 5, 1, 6, '#008000'), (1, 5, 7, 6, '#ffffff'), (7, 5, 9, 6, '#008000'), (9, 5, 15, 6, '#ffffff'),
+        (15, 5, 16, 6, '#008000'), (0, 6, 1, 7, '#008000'), (1, 6, 2, 7, '#ffffff'), (2, 6, 6, 7, '#808080'),
+        (6, 6, 7, 7, '#ffffff'), (7, 6, 9, 7, '#008000'), (9, 6, 10, 7, '#ffffff'), (10, 6, 14, 7, '#808080'),
+        (14, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#008000'), (0, 7, 1, 8, '#008000'), (1, 7, 7, 8, '#ffffff'),
+        (7, 7, 9, 8, '#008000'), (9, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#008000'), (0, 8, 1, 9, '#008000'),
+        (1, 8, 2, 9, '#ffffff'), (2, 8, 6, 9, '#808080'), (6, 8, 7, 9, '#ffffff'), (7, 8, 9, 9, '#008000'),
+        (9, 8, 10, 9, '#ffffff'), (10, 8, 14, 9, '#e00000'), (14, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#008000'),
+        (0, 9, 1, 10, '#008000'), (1, 9, 7, 10, '#ffffff'), (7, 9, 9, 10, '#008000'), (9, 9, 15, 10, '#ffffff'),
+        (15, 9, 16, 10, '#008000'), (0, 10, 1, 11, '#008000'), (1, 10, 2, 11, '#ffffff'), (2, 10, 6, 11, '#808080'),
+        (6, 10, 7, 11, '#ffffff'), (7, 10, 9, 11, '#008000'), (9, 10, 10, 11, '#ffffff'), (10, 10, 14, 11, '#808080'),
+        (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#008000'), (0, 11, 1, 12, '#008000'), (1, 11, 7, 12, '#ffffff'),
+        (7, 11, 9, 12, '#008000'), (9, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#008000'), (0, 12, 16, 13, '#008000'),
+        (6, 13, 7, 14, '#000000'), (10, 13, 11, 14, '#000000'), (5, 14, 11, 15, '#000000'), (6, 15, 7, 16, '#000000'),
+        (10, 15, 11, 16, '#000000'),
+    ))
     bitpack95_validation("978132")
     bitpack95_extension("0x01118")
 
@@ -225211,9 +231508,13 @@ if exccmpvar == 978132:
 
     if __name__ == "__main__":
         main()
+if exccmpvar == 978132:
+    bitpack_tool_exccmpvar()
 
 
-if stickyvar == 9879:
+
+def bitpack_tool_stickyvar():
+    """The tool of: stickyvar == 9879"""
     bitpack95_validation("9879")
     bitpack95_extension("0x00152")
 
@@ -226583,8 +232884,12 @@ if stickyvar == 9879:
 
     if __name__ == "__main__":
         main()
+if stickyvar == 9879:
+    bitpack_tool_stickyvar()
 
-if repbldvar == 88923:
+
+def bitpack_tool_repbldvar():
+    """The tool of: repbldvar == 88923"""
     bitpack95_validation("88923")
     bitpack95_extension("0x00176")
 
@@ -229510,8 +235815,12 @@ if repbldvar == 88923:
 
     if __name__ == "__main__":
         main()
+if repbldvar == 88923:
+    bitpack_tool_repbldvar()
+
         
-if stprcdvar == 67768:
+def bitpack_tool_stprcdvar():
+    """The tool of: stprcdvar == 67768"""
     bitpack95_validation("67768")
     bitpack95_extension("0x00226")
     
@@ -231964,8 +238273,33 @@ if stprcdvar == 67768:
 
     if __name__ == "__main__":
         main()
+if stprcdvar == 67768:
+    bitpack_tool_stprcdvar()
+
         
-if videoVAR == 3342109:
+def bitpack_tool_videoVAR():
+    """The tool of: videoVAR == 3342109"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#000000'),
+        (4, 2, 6, 3, '#ffffff'), (6, 2, 7, 3, '#000000'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#000000'),
+        (10, 2, 12, 3, '#ffffff'), (12, 2, 13, 3, '#000000'), (13, 2, 15, 3, '#ffffff'), (15, 2, 16, 3, '#000000'),
+        (0, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#4060a0'), (15, 4, 16, 5, '#000000'),
+        (0, 5, 1, 6, '#000000'), (1, 5, 6, 6, '#4060a0'), (6, 5, 8, 6, '#ffffff'), (8, 5, 15, 6, '#4060a0'),
+        (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 6, 7, '#4060a0'), (6, 6, 10, 7, '#ffffff'),
+        (10, 6, 15, 7, '#4060a0'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 6, 8, '#4060a0'),
+        (6, 7, 7, 8, '#ffffff'), (7, 7, 9, 8, '#e00000'), (9, 7, 11, 8, '#ffffff'), (11, 7, 15, 8, '#4060a0'),
+        (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'), (1, 8, 6, 9, '#4060a0'), (6, 8, 7, 9, '#ffffff'),
+        (7, 8, 10, 9, '#e00000'), (10, 8, 12, 9, '#ffffff'), (12, 8, 15, 9, '#4060a0'), (15, 8, 16, 9, '#000000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#4060a0'), (6, 9, 7, 10, '#ffffff'), (7, 9, 8, 10, '#e00000'),
+        (8, 9, 10, 10, '#ffffff'), (10, 9, 15, 10, '#4060a0'), (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'),
+        (1, 10, 6, 11, '#4060a0'), (6, 10, 9, 11, '#ffffff'), (9, 10, 15, 11, '#4060a0'), (15, 10, 16, 11, '#000000'),
+        (0, 11, 1, 12, '#000000'), (1, 11, 6, 12, '#4060a0'), (6, 11, 7, 12, '#ffffff'), (7, 11, 15, 12, '#4060a0'),
+        (15, 11, 16, 12, '#000000'), (0, 12, 16, 13, '#000000'), (0, 13, 1, 14, '#000000'), (1, 13, 3, 14, '#ffffff'),
+        (3, 13, 4, 14, '#000000'), (4, 13, 6, 14, '#ffffff'), (6, 13, 7, 14, '#000000'), (7, 13, 9, 14, '#ffffff'),
+        (9, 13, 10, 14, '#000000'), (10, 13, 12, 14, '#ffffff'), (12, 13, 13, 14, '#000000'), (13, 13, 15, 14, '#ffffff'),
+        (15, 13, 16, 14, '#000000'), (0, 14, 16, 15, '#000000'),
+    ))
     bitpack95_validation("3342109")
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
     # WINDOWS 95 DIALOGS - they take the place of the Windows message boxes, input boxes and colour dialog
@@ -236471,8 +242805,31 @@ if videoVAR == 3342109:
 
     if __name__ == "__main__":
         video_editor_95_main()
+if videoVAR == 3342109:
+    bitpack_tool_videoVAR()
+
         
-if shiftplvar == 333432:
+def bitpack_tool_shiftplvar():
+    """The tool of: shiftplvar == 333432"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (3, 0, 5, 1, '#000000'), (11, 0, 13, 1, '#000000'), (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'),
+        (1, 2, 3, 3, '#e00000'), (3, 2, 5, 3, '#000000'), (5, 2, 11, 3, '#e00000'), (11, 2, 13, 3, '#000000'),
+        (13, 2, 15, 3, '#e00000'), (15, 2, 16, 3, '#000000'), (0, 3, 1, 4, '#000000'), (1, 3, 15, 4, '#e00000'),
+        (15, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 15, 5, '#e00000'), (15, 4, 16, 5, '#000000'),
+        (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffffff'), (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'),
+        (1, 6, 15, 7, '#ffffff'), (15, 6, 16, 7, '#000000'), (0, 7, 1, 8, '#000000'), (1, 7, 2, 8, '#ffffff'),
+        (2, 7, 9, 8, '#0000ff'), (9, 7, 15, 8, '#ffffff'), (15, 7, 16, 8, '#000000'), (0, 8, 1, 9, '#000000'),
+        (1, 8, 2, 9, '#ffffff'), (2, 8, 9, 9, '#0000ff'), (9, 8, 15, 9, '#ffffff'), (15, 8, 16, 9, '#000000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 6, 10, '#ffffff'), (6, 9, 14, 10, '#00c000'), (14, 9, 15, 10, '#ffffff'),
+        (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 6, 11, '#ffffff'), (6, 10, 14, 11, '#00c000'),
+        (14, 10, 15, 11, '#ffffff'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 2, 12, '#ffffff'),
+        (2, 11, 7, 12, '#ff8000'), (7, 11, 15, 12, '#ffffff'), (15, 11, 16, 12, '#000000'), (0, 12, 1, 13, '#000000'),
+        (1, 12, 2, 13, '#ffffff'), (2, 12, 7, 13, '#ff8000'), (7, 12, 15, 13, '#ffffff'), (15, 12, 16, 13, '#000000'),
+        (0, 13, 1, 14, '#000000'), (1, 13, 8, 14, '#ffffff'), (8, 13, 14, 14, '#0000ff'), (14, 13, 15, 14, '#ffffff'),
+        (15, 13, 16, 14, '#000000'), (0, 14, 1, 15, '#000000'), (1, 14, 8, 15, '#ffffff'), (8, 14, 14, 15, '#0000ff'),
+        (14, 14, 15, 15, '#ffffff'), (15, 14, 16, 15, '#000000'), (0, 15, 16, 16, '#000000'),
+    ))
     bitpack95_validation("333432")
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
     # WINDOWS 95 DIALOGS - they take the place of the Windows message boxes, input boxes and colour dialog
@@ -239523,8 +245880,24 @@ if shiftplvar == 333432:
 
     if __name__ == "__main__":
         shift_planner_95_main()
+if shiftplvar == 333432:
+    bitpack_tool_shiftplvar()
 
-if tichetvar == 8796:
+
+def bitpack_tool_tichetvar():
+    """The tool of: tichetvar == 8796"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 5, 5, '#ffd000'), (5, 4, 6, 5, '#000000'),
+        (6, 4, 15, 5, '#ffd000'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffd000'),
+        (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 5, 7, '#ffd000'), (5, 6, 6, 7, '#000000'),
+        (6, 6, 7, 7, '#ffd000'), (7, 6, 14, 7, '#800000'), (14, 6, 15, 7, '#ffd000'), (15, 6, 16, 7, '#000000'),
+        (1, 7, 15, 8, '#ffd000'), (1, 8, 5, 9, '#ffd000'), (5, 8, 6, 9, '#000000'), (6, 8, 15, 9, '#ffd000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffd000'), (7, 9, 12, 10, '#800000'), (12, 9, 15, 10, '#ffd000'),
+        (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 5, 11, '#ffd000'), (5, 10, 6, 11, '#000000'),
+        (6, 10, 15, 11, '#ffd000'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#ffd000'),
+        (15, 11, 16, 12, '#000000'), (0, 12, 16, 13, '#000000'),
+    ))
     bitpack95_validation("8796")
     
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -243431,8 +249804,27 @@ if tichetvar == 8796:
 
     if __name__ == "__main__":
         ticket_desk_95_main()
+if tichetvar == 8796:
+    bitpack_tool_tichetvar()
+
         
-if netmonvar == 7302618:
+def bitpack_tool_netmonvar():
+    """The tool of: netmonvar == 7302618"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 0, 16, 1, '#000000'), (0, 1, 16, 2, '#000000'), (0, 2, 5, 3, '#000000'), (5, 2, 7, 3, '#00ff00'),
+        (7, 2, 16, 3, '#000000'), (0, 3, 5, 4, '#000000'), (5, 3, 7, 4, '#00ff00'), (7, 3, 16, 4, '#000000'),
+        (0, 4, 4, 5, '#000000'), (4, 4, 8, 5, '#00ff00'), (8, 4, 9, 5, '#000000'), (9, 4, 11, 5, '#00ff00'),
+        (11, 4, 16, 5, '#000000'), (0, 5, 4, 6, '#000000'), (4, 5, 5, 6, '#00ff00'), (5, 5, 7, 6, '#000000'),
+        (7, 5, 8, 6, '#00ff00'), (8, 5, 9, 6, '#000000'), (9, 5, 12, 6, '#00ff00'), (12, 5, 16, 6, '#000000'),
+        (0, 6, 1, 7, '#000000'), (1, 6, 5, 7, '#00ff00'), (5, 6, 7, 7, '#000000'), (7, 6, 8, 7, '#00ff00'),
+        (8, 6, 9, 7, '#000000'), (9, 6, 10, 7, '#00ff00'), (10, 6, 11, 7, '#000000'), (11, 6, 15, 7, '#00ff00'),
+        (15, 6, 16, 7, '#000000'), (0, 7, 7, 8, '#000000'), (7, 7, 10, 8, '#00ff00'), (10, 7, 16, 8, '#000000'),
+        (0, 8, 7, 9, '#000000'), (7, 8, 9, 9, '#00ff00'), (9, 8, 16, 9, '#000000'), (0, 9, 8, 10, '#000000'),
+        (8, 9, 9, 10, '#00ff00'), (9, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 15, 11, '#c0c0c0'),
+        (15, 10, 16, 11, '#000000'), (0, 11, 16, 12, '#000000'), (7, 12, 9, 13, '#000000'), (7, 13, 9, 14, '#000000'),
+        (2, 14, 14, 15, '#000000'), (2, 15, 4, 16, '#000000'), (12, 15, 14, 16, '#000000'),
+    ))
     bitpack95_validation("7302618")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -245997,3 +252389,10 @@ if netmonvar == 7302618:
         return app
 
     network_monitor_95()
+if netmonvar == 7302618:
+    bitpack_tool_netmonvar()
+
+
+# ----- BITPACK DESKTOP: after the tool blocks, main1 / main2 and the menus, so Start > Programs finds them -----
+if w95var == 1998 or w95var1 == 1997:
+    bitpack_tool_w95var()
