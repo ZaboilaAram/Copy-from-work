@@ -4267,6 +4267,12 @@ def _w95tb_attach(root):
     def bring_root(event=None):                                     # the taskbar button was pressed
         if event is not None and event.widget is not proxy:
             return
+        try:
+            if event is not None and event.type == tkinter.EventType.FocusIn and \
+                    str(proxy.state()) == "iconic":
+                return                              # (Windows activated the minimized taskbar button, not a click)
+        except tkinter.TclError:
+            return
         guarded(lambda: (root.deiconify(), root.lift(), root.focus_force()))
 
     def hide_root(event):                                           # minimized from the taskbar
@@ -4355,6 +4361,53 @@ def _w95tb_detach(root):
         pass
 
 
+# ----- a program whose own window is a Toplevel (its Tk window kept hidden): a taskbar button too ---------------
+import tkinter as _w95tb_tkinter
+_W95TB_REAL_TK = _w95tb_tkinter.Tk                 # (taken now: Bitpack Desktop later puts ToolTk in its place)
+
+
+def _w95tb_main(window):
+    """A program's own window in the taskbar: a Tk window, or a Toplevel that got its taskbar window."""
+    return isinstance(window, _W95TB_REAL_TK) or getattr(window, "_w95_taskbar", None) is not None
+
+
+def _w95tb_watch(window):
+    """A borderless Toplevel gets a taskbar button when it shows, if it is the program's own window: owned by no
+    other window (not transient), its Tk window hidden, and of a window's size (not a tooltip or a menu)."""
+    import tkinter
+    if isinstance(window, _W95TB_REAL_TK) or getattr(window, "_w95tb_watched", False):
+        return
+    window._w95tb_watched = True
+    tag = "W95TaskbarWatch%d" % id(window)
+
+    def check(event=None):
+        if event is not None and getattr(event, "widget", window) is not window:
+            return
+        try:
+            if not window.winfo_exists() or not window.winfo_viewable() or _w95tb_alive(window) is not None:
+                return
+            if not _w95tb_borderless(window) or str(window.tk.call("wm", "transient", window._w)):
+                return
+            if window._root().winfo_viewable():
+                return
+            width, height = window.winfo_width(), window.winfo_height()
+            if width <= 1:                           # (not laid out yet: looked at again in a moment)
+                _w95tb_later(window, check)
+                return
+            if width < 200 or height < 120:
+                return
+        except Exception:
+            return
+        _w95tb_attach(window)
+    try:
+        window.bind_class(tag, "<Map>", check)
+        window.bindtags((tag,) + tuple(window.bindtags()))
+    except tkinter.TclError:
+        return
+    _w95tb_later(window, check)                      # (already on the screen: no Map event comes)
+
+
+
 def w95_install_no_dlls():
     import tkinter
     if getattr(_w95dll_ctypes, "_w95dll_installed", False):             # (pasted twice: installed once)
@@ -4376,19 +4429,24 @@ def w95_install_no_dlls():
     real_children = tkinter.Misc.winfo_children
 
     def override(self, boolean=None):
-        if boolean is not None and not boolean and isinstance(self, tkinter.Tk) and _w95tb_borderless(self):
+        if boolean is not None and not boolean and _w95tb_main(self) and _w95tb_borderless(self):
             # a window with the Windows 95 title bar keeps it: minimize goes through the taskbar window
             if _w95tb_alive(self) is None:
                 _w95tb_attach(self)
             if _w95tb_alive(self) is not None:
                 return ""
         result = real_override(self, boolean)
-        if boolean is not None and isinstance(self, tkinter.Tk):
+        if boolean is not None and isinstance(self, _W95TB_REAL_TK):
             (_w95tb_attach if boolean else _w95tb_detach)(self)
+        elif boolean is not None and isinstance(self, tkinter.Toplevel):
+            if boolean:
+                _w95tb_watch(self)              # the program's own window may be a Toplevel: a taskbar button
+            else:
+                _w95tb_detach(self)
         return result
 
     def iconify(self):
-        if isinstance(self, tkinter.Tk):
+        if _w95tb_main(self):
             proxy = _w95tb_alive(self)
             if proxy is None and _w95tb_borderless(self):
                 _w95tb_attach(self)
@@ -4404,7 +4462,7 @@ def w95_install_no_dlls():
 
     def title(self, string=None):
         result = real_title(self, string)
-        proxy = _w95tb_alive(self) if string is not None and isinstance(self, tkinter.Tk) else None
+        proxy = _w95tb_alive(self) if string is not None and _w95tb_main(self) else None
         if proxy is not None:
             try:
                 real_title(proxy, string)
@@ -15166,26 +15224,9 @@ def OUTLOOK():
             self.parent.after(30, self._taskbar)
 
         def _taskbar(self, attempt=0):
-            """A taskbar button for the borderless window (Windows)."""
-            if os.name != "nt":
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(self.parent.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-            except Exception:
-                if attempt < 6:
-                    self.parent.after(100, lambda: self._taskbar(attempt + 1))
-                return
-            self.parent.withdraw()
-            self.parent.after(20, lambda: (self.parent.deiconify(), self.parent.lift(), self.parent.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.parent and self.minimizing and self.parent.state() == "normal":
@@ -15205,14 +15246,10 @@ def OUTLOOK():
                 self.normal_geometry = self.parent.geometry()
                 x, y, width, height = 0, 0, self.parent.winfo_screenwidth(), self.parent.winfo_screenheight()
                 if os.name == "nt":
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 self.parent.geometry(f"{width}x{height}+{x}+{y}")
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -19419,17 +19456,9 @@ Thank you for choosing Bitpack - the all-in-one productivity and IT management s
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            root = self.rootuserinfo
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            root.withdraw()
-            root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootuserinfo
@@ -19452,14 +19481,10 @@ Thank you for choosing Bitpack - the all-in-one productivity and IT management s
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if RP_IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             if hasattr(self, "btn_max"):
@@ -31341,17 +31366,9 @@ def bitpack_tool_passfig1():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            root = self.rootpassgen
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            root.withdraw()
-            root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootpassgen
@@ -52878,14 +52895,10 @@ def bitpack_tool_Adm3var():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -53273,14 +53286,10 @@ def bitpack_tool_Adm3var():
                 self._normal = self.geometry()
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                 if os.name == "nt":                 # the work area: the taskbar stays visible
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 self.geometry(f"{w}x{h}+{x}+{y}")
             self._max_button.config(text=self._glyphs["restore" if self._normal else "max"])
 
@@ -53863,31 +53872,15 @@ def bitpack_tool_Adm3var():
             self.after(30, self._apply_taskbar_style)
 
             def _taskbar_recheck(tries=3, win=self):
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(win.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style()
-                        if tries > 1:
-                            win.after(600, lambda: _taskbar_recheck(tries - 1))
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
             self.after(600, _taskbar_recheck)
 
         def _apply_taskbar_style(self):
-            if not IS_WINDOWS:
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.withdraw()
-            self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self and self.minimizing and self.state() == "normal":
@@ -53908,14 +53901,10 @@ def bitpack_tool_Adm3var():
                 self.normal_geometry = self.geometry()
                 x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                 if IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 self.geometry(f"{width}x{height}+{x}+{y}")
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -55755,14 +55744,10 @@ def bitpack_tool_zippassvar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -55998,31 +55983,15 @@ def bitpack_tool_zippassvar():
                 self.after(30, self._apply_taskbar_style)
 
                 def _taskbar_recheck(tries=3, win=self):
-                    try:
-                        import ctypes
-                        user32 = ctypes.windll.user32
-                        hwnd = user32.GetParent(win.winfo_id())
-                        if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                            self._apply_taskbar_style()
-                            if tries > 1:
-                                win.after(600, lambda: _taskbar_recheck(tries - 1))
-                    except Exception:
-                        pass
+                    """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                    layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                    return None
                 self.after(600, _taskbar_recheck)
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -56043,14 +56012,10 @@ def bitpack_tool_zippassvar():
                     self.normal_geometry = self.geometry()
                     x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -57596,17 +57561,9 @@ def bitpack_tool_rnvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootrn
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootrn
@@ -57629,14 +57586,10 @@ def bitpack_tool_rnvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -58259,17 +58212,9 @@ def bitpack_tool_passmngrr():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootpssmngrR
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootpssmngrR
@@ -58292,14 +58237,10 @@ def bitpack_tool_passmngrr():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -59605,14 +59546,10 @@ def bitpack_tool_junkvar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -59767,31 +59704,15 @@ def bitpack_tool_junkvar():
                 self.after(30, self._apply_taskbar_style)
 
                 def _taskbar_recheck(tries=3, win=self):
-                    try:
-                        import ctypes
-                        user32 = ctypes.windll.user32
-                        hwnd = user32.GetParent(win.winfo_id())
-                        if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                            self._apply_taskbar_style()
-                            if tries > 1:
-                                win.after(600, lambda: _taskbar_recheck(tries - 1))
-                    except Exception:
-                        pass
+                    """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                    layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                    return None
                 self.after(600, _taskbar_recheck)
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -59812,14 +59733,10 @@ def bitpack_tool_junkvar():
                     self.normal_geometry = self.geometry()
                     x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -60928,14 +60845,10 @@ def bitpack_tool_wbpvar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -61154,31 +61067,15 @@ def bitpack_tool_wbpvar():
                 self.after(30, self._apply_taskbar_style)
 
                 def _taskbar_recheck(tries=3, win=self):
-                    try:
-                        import ctypes
-                        user32 = ctypes.windll.user32
-                        hwnd = user32.GetParent(win.winfo_id())
-                        if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                            self._apply_taskbar_style()
-                            if tries > 1:
-                                win.after(600, lambda: _taskbar_recheck(tries - 1))
-                    except Exception:
-                        pass
+                    """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                    layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                    return None
                 self.after(600, _taskbar_recheck)
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -61195,14 +61092,10 @@ def bitpack_tool_wbpvar():
             def _work_area(self):
                 x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                 if IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 return x, y, width, height
 
             def toggle_maximize(self):
@@ -62341,17 +62234,9 @@ def bitpack_tool_cmvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootcm
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootcm
@@ -62374,14 +62259,10 @@ def bitpack_tool_cmvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -63670,14 +63551,10 @@ def bitpack_tool_readervar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -64545,31 +64422,15 @@ def bitpack_tool_readervar():
                 self.after(30, self._apply_taskbar_style)
 
                 def _taskbar_recheck(tries=3, win=self):
-                    try:
-                        import ctypes
-                        user32 = ctypes.windll.user32
-                        hwnd = user32.GetParent(win.winfo_id())
-                        if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                            self._apply_taskbar_style()
-                            if tries > 1:
-                                win.after(600, lambda: _taskbar_recheck(tries - 1))
-                    except Exception:
-                        pass
+                    """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                    layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                    return None
                 self.after(600, _taskbar_recheck)
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -64590,14 +64451,10 @@ def bitpack_tool_readervar():
                     self.normal_geometry = self.geometry()
                     x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -67085,8 +66942,8 @@ def bitpack_tool_shellvar():
 
         if IS_WINDOWS:
             try:
-                import ctypes
-                CONSOLE_ENCODING = f"cp{ctypes.windll.kernel32.GetOEMCP()}"     # what cmd writes (cp852 in Romania)
+                oem_page = globals().get("_w95dll_codepage")    # the console code page, from Python (global layer)
+                CONSOLE_ENCODING = f"cp{(oem_page('OEMCP', 850) if oem_page is not None else 850)}"     # what cmd writes (cp852 in Romania)
             except Exception:
                 CONSOLE_ENCODING = "cp850"
         else:
@@ -67440,18 +67297,9 @@ def bitpack_tool_shellvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -67472,14 +67320,10 @@ def bitpack_tool_shellvar():
                     self.normal_geometry = self.geometry()
                     x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -68732,14 +68576,10 @@ def bitpack_tool_w95var():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -68764,10 +68604,7 @@ def bitpack_tool_w95var():
     #import psutil
     #import os
     import glob
-    import winreg
     from collections import defaultdict
-    import ctypes
-    from ctypes import wintypes
     from pathlib import Path
     import hashlib
     import struct
@@ -68971,7 +68808,6 @@ def bitpack_tool_w95var():
         import re
         import sys
         import time
-        import platform
         import tkinter.font as tkfont
         try:
             import psutil
@@ -71399,62 +71235,14 @@ def bitpack_tool_w95var():
                     pass
 
             def _taskbar(self, attempt=0):
-                """Fereastra fara bara nativa primeste totusi buton in taskbar (doar pe Windows)."""
-                import os
-                if os.name != "nt":
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return
-                root = self.root
-                try:
-                    if not root.winfo_exists():
-                        return
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("fereastra nu exista inca")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, nu tool window
-                except Exception:
-                    if attempt < 6:
-                        try:
-                            root.after(100, lambda: self._taskbar(attempt + 1))
-                        except tk.TclError:
-                            pass
-                    return
-                shown = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w.winfo_viewable()]
-                root.withdraw()
-
-                def back():
-                    try:
-                        root.deiconify()
-                        root.lift()
-                        root.focus_force()
-                    except tk.TclError:
-                        return
-                    for window in shown:                  # popup-urile ferestrei (de ex. cel de la prima rulare)
-                        try:
-                            if window.winfo_exists():
-                                if not window.winfo_viewable():
-                                    window.deiconify()
-                                window.lift()
-                        except tk.TclError:
-                            pass
-                root.after(20, back)
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._taskbar(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 """La revenirea din taskbar dupa Minimize, fereastra redevine fara bara nativa."""
@@ -72430,12 +72218,27 @@ def bitpack_tool_w95var():
                 else:
                     self.open_window(name)
             
-            def create_internet_explorer(self):
+            def create_internet_explorer(self, path=None):
                 """Internet Explorer of Bitpack Desktop: opens local HTML files (File > Open, the Address box, links
                 between pages, a folder shows its pages) and shows them with Tk only - text, headings, lists,
                 tables, pictures, links and simple forms, as the browsers of Windows 95 did. No JavaScript, only the
                 simple parts of CSS (colour, bold, italic, alignment); internet addresses are not opened. Home is the
                 Bitpack welcome page."""
+                if path:                                     # (My Computer: an HTML file opens in the open window)
+                    go_there = getattr(self, "_ie_go", None)
+                    window = getattr(self, "_ie_window", None)
+                    try:
+                        alive = window is not None and bool(window.winfo_exists()) and \
+                            any(w is window for _t, w, _b in self.open_windows)
+                    except tk.TclError:
+                        alive = False
+                    if alive and go_there is not None:
+                        window.deiconify()
+                        window.lift()
+                        window.focus_force()
+                        self.set_active_window(window)
+                        go_there(path)
+                        return
                 import html.parser
                 import urllib.parse
                 import urllib.request
@@ -74438,7 +74241,8 @@ def bitpack_tool_w95var():
                     ie_window.bind(key, action)
                 content_text.bind("<Button-1>", lambda e: content_text.focus_set(), add="+")
 
-                go(HOME)
+                go(path or HOME)
+                self._ie_go, self._ie_window = go, ie_window
 
                 # Add to taskbar
                 self.add_window_to_taskbar("Internet Explorer", ie_window)
@@ -74928,38 +74732,14 @@ def bitpack_tool_w95var():
                             root.after(30, self._apply_taskbar_style)
 
                         def _apply_taskbar_style(self, attempt=0):
-                            root = self.rootrecovv
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                            except (ImportError, AttributeError):
-                                return                                      # not Windows
-                            try:
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if not hwnd:
-                                    raise OSError("the window is not there yet")
-                                style = user32.GetWindowLongW(hwnd, -20)
-                                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                            except Exception:
-                                if attempt < 6:
-                                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                                return
-                            root.withdraw()
-                            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                            if attempt < 3:
-                                root.after(400, lambda: self._check_taskbar(attempt + 1))
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _check_taskbar(self, attempt):
-                            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                            root = self.rootrecovv
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                                    self._apply_taskbar_style(attempt)
-                            except Exception:
-                                pass
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _on_map(self, event):
                             root = self.rootrecovv
@@ -75003,14 +74783,10 @@ def bitpack_tool_w95var():
                                 else:
                                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                                     if IS_WINDOWS:
-                                        try:
-                                            import ctypes
-                                            from ctypes import wintypes
-                                            rect = wintypes.RECT()
-                                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                                        except Exception:
-                                            pass
+                                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                                        area = work_area() if work_area is not None else None
+                                        if area:
+                                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                             self.maximized = not self.maximized
                             if hasattr(self, "btn_max"):
@@ -79041,16 +78817,21 @@ def bitpack_tool_w95var():
                     self._taskbar_tip_job = self.rootW95dist.after(500, lambda: self._taskbar_tip_show(button))
 
             def _taskbar_tip_show(self, button):
-                """The name of the program, above its button (yellow, as the tooltips of Windows 95)."""
+                """The name of the program, above its button (yellow, as the tooltips of Windows 95). It is placed while
+                it is hidden and placed again once it is on the screen: on Windows a borderless window that is shown
+                and lifted at once can go back to where it was made, the top left corner of the screen."""
                 self._taskbar_tip_job = None
                 try:
-                    if not button.winfo_exists():
+                    if not button.winfo_exists() or not button.winfo_viewable():
                         return
                     title = next((t for t, w, b in self.open_windows if b is button), "") or \
                         getattr(button, "_w95_tip_title", "")
                     if not title:
                         return
-                    tip = self._taskbar_tip = self._own_toplevel()
+                    maker = getattr(self, "_own_toplevel", None)
+                    tip = self._taskbar_tip = maker() if maker is not None else tk.Toplevel(self.rootW95dist)
+                    tip._desk_keep = False                       # (placed here, not by the window watch)
+                    tip.withdraw()
                     tip.overrideredirect(True)
                     tip.configure(bg=BLACK)
                     try:
@@ -79059,10 +78840,24 @@ def bitpack_tool_w95var():
                         pass
                     tk.Label(tip, text=title, font=FONT, bg="#ffffe1", fg=BLACK, padx=4, pady=1).pack(padx=1, pady=1)
                     tip.update_idletasks()
-                    x = button.winfo_rootx()
-                    y = button.winfo_rooty() - tip.winfo_reqheight() - 2
-                    tip.geometry("+%d+%d" % (x, max(0, y)))
-                    tip.lift()
+                    w, h = tip.winfo_reqwidth(), tip.winfo_reqheight()
+                    root = self.rootW95dist
+                    left, right = root.winfo_rootx(), root.winfo_rootx() + root.winfo_width()
+                    x = max(left, min(button.winfo_rootx(), right - w))  # (inside Bitpack Desktop)
+                    y = max(root.winfo_rooty(), button.winfo_rooty() - h - 2)
+                    place = "%dx%d+%d+%d" % (w, h, x, y)
+                    tip.geometry(place)
+                    tip.deiconify()
+                    tip.attributes("-topmost", True)            # in front without lift() (see above)
+
+                    def again(t=tip, p=place):
+                        try:
+                            if t.winfo_exists() and t.geometry() != p:
+                                t.geometry(p)
+                        except tk.TclError:
+                            pass
+                    for delay in (30, 150):
+                        root.after(delay, again)
                 except tk.TclError:
                     pass
 
@@ -79547,7 +79342,19 @@ def bitpack_tool_w95var():
                             pass
                     return real["minsize"](window, width, height)
 
-                class ToolTk(tkmod.Toplevel):
+                class ToolTkType(type):
+                    """After the line  tkmod.Tk = ToolTk  below, isinstance(window, tkinter.Tk) must stay True for the
+                    real Tk windows (Bitpack Desktop itself): the global Bitpack layer asks it to keep their taskbar
+                    button and to minimize them through it (Bitpack Desktop came back after Minimize: the layer took
+                    it for another window and Windows activated its taskbar button again)."""
+
+                    def __instancecheck__(cls, obj):
+                        return type.__instancecheck__(cls, obj) or isinstance(obj, real["Tk"])
+
+                    def __subclasscheck__(cls, sub):
+                        return type.__subclasscheck__(cls, sub) or issubclass(sub, real["Tk"])
+
+                class ToolTk(tkmod.Toplevel, metaclass=ToolTkType):
                     """tk.Tk() of a tool opened from Start > Programs: a window of Bitpack Desktop."""
 
                     def __new__(cls, *args, **kwargs):
@@ -80530,38 +80337,14 @@ def bitpack_tool_w95var():
                             root.after(30, self._apply_taskbar_style)
 
                         def _apply_taskbar_style(self, attempt=0):
-                            root = self.root
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                            except (ImportError, AttributeError):
-                                return                                      # not Windows
-                            try:
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if not hwnd:
-                                    raise OSError("the window is not there yet")
-                                style = user32.GetWindowLongW(hwnd, -20)
-                                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                            except Exception:
-                                if attempt < 6:
-                                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                                return
-                            root.withdraw()
-                            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                            if attempt < 3:
-                                root.after(400, lambda: self._check_taskbar(attempt + 1))
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _check_taskbar(self, attempt):
-                            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                            root = self.root
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                                    self._apply_taskbar_style(attempt)
-                            except Exception:
-                                pass
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _on_map(self, event):
                             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -80604,14 +80387,10 @@ def bitpack_tool_w95var():
                                 else:
                                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                                     if IS_WINDOWS:
-                                        try:
-                                            import ctypes
-                                            from ctypes import wintypes
-                                            rect = wintypes.RECT()
-                                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                                        except Exception:
-                                            pass
+                                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                                        area = work_area() if work_area is not None else None
+                                        if area:
+                                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                             self.maximized = not self.maximized
                             if hasattr(self, "btn_max"):
@@ -81269,803 +81048,725 @@ def bitpack_tool_w95var():
             '''
             
             def create_word_lite(self, file_path=None):
-                """Creează o aplicație Word Lite pentru a deschide și vizualiza fișiere .doc sau .docx"""
+                """Word Lite: opens .docx (with python-docx; without it, the text read from the file itself), .doc (the
+                text that can be read from it) and .txt; saves .docx (one paragraph per line) and .txt. It works with
+                the text only: the formatting, tables and pictures of a Word file are not kept, so a Word file that was
+                opened is saved under a new name. Print is not available in Bitpack."""
+                import re
                 import zipfile
                 import xml.etree.ElementTree as ET
-                import re
-                
+                try:
+                    import docx
+                    from docx.shared import Pt
+                except ImportError:
+                    docx = None
+                already = getattr(self, "_word_open", None)
+                if already is not None and already(file_path):   # already open: brought forward, the file opens there
+                    return
+                TITLE = "Word Lite"
+                FACE, NAVY = "#c0c0c0", "#000080"
+                UI = ("MS Sans Serif", 8)
+
                 word_window = tk.Toplevel(self.rootW95dist)
-                word_window.title("Word Lite")
+                word_window.title(TITLE)
                 word_window.overrideredirect(True)
                 word_window.geometry("800x600+200+100")
-                word_window.configure(bg="#c0c0c0")
-                
-                # Add Windows 95 style title bar
-                title_bar = tk.Frame(word_window, bg="#000080", height=25)
+                word_window.configure(bg=FACE)
+
+                title_bar = tk.Frame(word_window, bg=NAVY, height=25)
                 title_bar.pack(fill="x", side="top")
-                title_label = tk.Label(title_bar, text="Word Lite", fg="white", bg="#000080",
-                                      font=("MS Sans Serif", 8, "bold"))
+                title_label = tk.Label(title_bar, text=TITLE, fg="white", bg=NAVY, font=("MS Sans Serif", 8, "bold"))
                 title_label.pack(side="left", padx=5, pady=2)
-                
-                # Close button for title bar
-                close_button = tk.Button(title_bar, text="×", bg="#c0c0c0", fg="black",
-                                        font=("Arial", 8, "bold"), width=2, height=1,
-                                        relief="raised", bd=1,
-                                        command=lambda: self.close_window("Word Lite", word_window))
+                close_button = tk.Button(title_bar, text="×", bg=FACE, fg="black", font=("Arial", 8, "bold"), width=2,
+                                         height=1, relief="raised", bd=1, command=lambda: close())
                 close_button.pack(side="right", padx=2, pady=1)
-                
                 self.make_window_draggable(word_window, title_bar)
-                
-                # Menubar
+
                 menubar = tk.Menu(word_window)
                 word_window.config(menu=menubar)
-                
                 file_menu = tk.Menu(menubar, tearoff=0)
-                menubar.add_cascade(label="File", menu=file_menu)
-                
                 edit_menu = tk.Menu(menubar, tearoff=0)
-                menubar.add_cascade(label="Edit", menu=edit_menu)
-                
-                view_menu = tk.Menu(menubar, tearoff=0)
-                menubar.add_cascade(label="View", menu=view_menu)
-                
                 format_menu = tk.Menu(menubar, tearoff=0)
-                menubar.add_cascade(label="Format", menu=format_menu)
-                
                 help_menu = tk.Menu(menubar, tearoff=0)
-                menubar.add_cascade(label="Help", menu=help_menu)
-                
-                # Toolbar frame
-                toolbar_frame = tk.Frame(word_window, bg="#c0c0c0", relief="raised", bd=2, height=35)
+                for label, menu in (("File", file_menu), ("Edit", edit_menu), ("Format", format_menu), ("Help", help_menu)):
+                    menubar.add_cascade(label=label, menu=menu)
+
+                toolbar_frame = tk.Frame(word_window, bg=FACE, relief="raised", bd=2, height=35)
                 toolbar_frame.pack(fill="x")
                 toolbar_frame.pack_propagate(False)
-                
-                # Open button
-                open_btn = tk.Button(toolbar_frame, text="Open", bg="#c0c0c0", relief="raised", bd=2,
-                                    font=("MS Sans Serif", 8),
-                                    command=lambda: open_document())
-                open_btn.pack(side="left", padx=5, pady=2)
-                
-                # Save button (for future implementation)
-                save_btn = tk.Button(toolbar_frame, text="Save", bg="#c0c0c0", relief="raised", bd=2,
-                                    font=("MS Sans Serif", 8),
-                                    command=lambda: save_document())
-                save_btn.pack(side="left", padx=5, pady=2)
-                
-                # Print button
-                print_btn = tk.Button(toolbar_frame, text="Print", bg="#c0c0c0", relief="raised", bd=2,
-                                     font=("MS Sans Serif", 8),
-                                     command=lambda: messagebox.showinfo("Print", "Printing functionality is not implemented in this version"))
-                print_btn.pack(side="left", padx=5, pady=2)
-                
-                # Status bar
-                status_frame = tk.Frame(word_window, bg="#c0c0c0", relief="sunken", bd=1, height=25)
+                status_frame = tk.Frame(word_window, bg=FACE, relief="sunken", bd=1, height=22)
                 status_frame.pack(side="bottom", fill="x")
                 status_frame.pack_propagate(False)
-                
-                status_label = tk.Label(status_frame, text="Ready", bg="#c0c0c0", font=("MS Sans Serif", 8))
-                status_label.pack(side="left", padx=5)
-                
-                # Main content frame
-                content_frame = tk.Frame(word_window, bg="white")
-                content_frame.pack(fill="both", expand=True, padx=5, pady=5)
-                
-                # Text area
-                text_frame = tk.Frame(content_frame, bg="white")
-                text_frame.pack(fill="both", expand=True)
-                
-                # Scrollbars
+                status_label = tk.Label(status_frame, text="Ready", bg=FACE, font=UI, anchor="w")
+                status_label.pack(side="left", padx=5, fill="x", expand=True)
+                count_label = tk.Label(status_frame, text="", bg=FACE, font=UI)
+                count_label.pack(side="right", padx=5)
+
+                text_frame = tk.Frame(word_window, bg="white", relief="sunken", bd=2)
+                text_frame.pack(fill="both", expand=True, padx=5, pady=5)
                 v_scrollbar = tk.Scrollbar(text_frame)
                 v_scrollbar.pack(side="right", fill="y")
-                
-                h_scrollbar = tk.Scrollbar(text_frame, orient="horizontal")
-                h_scrollbar.pack(side="bottom", fill="x")
-                
-                # Text widget
-                text_area = tk.Text(text_frame, wrap="word", yscrollcommand=v_scrollbar.set, 
-                                   xscrollcommand=h_scrollbar.set,
-                                   font=("Times New Roman", 12), bg="white", fg="black")
+                font_size = tk.IntVar(master=word_window, value=12)
+                text_area = tk.Text(text_frame, wrap="word", undo=True, maxundo=-1, yscrollcommand=v_scrollbar.set,
+                                    font=("Times New Roman", 12), bg="white", fg="black", bd=0, padx=10, pady=8)
                 text_area.pack(side="left", fill="both", expand=True)
-                
                 v_scrollbar.config(command=text_area.yview)
-                h_scrollbar.config(command=text_area.xview)
-                
-                # Variables for tracking
-                current_file = None
-                
-                def extract_text_from_docx(docx_file):
-                    """Extract text from a .docx file using standard libraries"""
+                state = {"path": None, "own": True}   # own: Word Lite wrote it (or a .txt): Save may write over it
+
+                # ----- reading ---------------------------------------------------------------------------------------
+                def docx_text(path):
+                    """The text of a .docx, paragraphs and table rows in their order."""
+                    if docx is not None:
+                        from docx.table import Table
+                        from docx.text.paragraph import Paragraph
+                        document = docx.Document(path)
+                        lines = []
+                        for child in document.element.body.iterchildren():
+                            tag = child.tag.rsplit("}", 1)[-1]
+                            if tag == "p":
+                                lines.append(Paragraph(child, document).text)
+                            elif tag == "tbl":
+                                for row in Table(child, document).rows:
+                                    lines.append("\t".join(cell.text for cell in row.cells))
+                        return "\n".join(lines)
+                    with zipfile.ZipFile(path) as archive:     # without python-docx: the XML of the document
+                        tree = ET.fromstring(archive.read("word/document.xml"))
+                    lines = []
+                    for paragraph in tree.iter("{*}p"):
+                        lines.append("".join(t.text or "" for t in paragraph.iter("{*}t")))
+                    return "\n".join(lines)
+
+                def doc_text(path):
+                    """The old binary .doc: the runs of readable text in it (not a full reader)."""
+                    with open(path, "rb") as fh:
+                        content = fh.read()
+                    found = []
+                    for encoding in ("utf-16-le", "cp1252"):
+                        text = content.decode(encoding, errors="ignore")
+                        found = [c.strip() for c in re.findall(r"[^\x00-\x08\x0b\x0c\x0e-\x1f]{6,}", text)
+                                 if sum(ch.isalpha() for ch in c) > len(c) // 2]
+                        if found:
+                            break
+                    return "\n".join(found)
+
+                def txt_text(path):
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                    for encoding in ("utf-8-sig", "cp1250", "latin-1"):
+                        try:
+                            return data.decode(encoding).replace("\r\n", "\n")
+                        except UnicodeDecodeError:
+                            continue
+
+                # ----- the window --------------------------------------------------------------------------------------
+                def set_title():
+                    name = os.path.basename(state["path"]) if state["path"] else "Document1"
+                    text = "%s - %s%s" % (TITLE, name, " *" if text_area.edit_modified() else "")
+                    title_label.config(text=text)
+                    word_window.title(text)
+
+                def count(event=None):
+                    content = text_area.get("1.0", "end-1c")
+                    count_label.config(text="Words: %d   Characters: %d" % (len(content.split()), len(content)))
+
+                def on_modified(event=None):
+                    set_title()
+
+                def put_text(content, path, own):
+                    text_area.delete("1.0", "end")
+                    text_area.insert("1.0", content)
+                    text_area.edit_reset()
+                    text_area.edit_modified(False)
+                    text_area.mark_set("insert", "1.0")
+                    text_area.see("1.0")
+                    state["path"], state["own"] = path, own
+                    set_title()
+                    count()
+
+                def confirm_discard():
+                    if not text_area.edit_modified():
+                        return True
+                    name = os.path.basename(state["path"]) if state["path"] else "Document1"
+                    answer = messagebox.askyesnocancel(TITLE, "Save changes to %s?" % name, parent=word_window)
+                    if answer is None:
+                        return False
+                    return save_document() if answer else True
+
+                # ----- files --------------------------------------------------------------------------------------------
+                def load(path):
+                    ext = os.path.splitext(path)[1].lower()
+                    word_window.config(cursor="watch")
+                    word_window.update_idletasks()
                     try:
-                        # Fișierele .docx sunt arhive ZIP care conțin fișiere XML
-                        z = zipfile.ZipFile(docx_file)
-                        
-                        # Verificăm dacă există fișierul document.xml
-                        if "word/document.xml" in z.namelist():
-                            # Extragem și citim XML-ul principal
-                            xml_content = z.read("word/document.xml")
-                            
-                            # Parsăm XML-ul
-                            tree = ET.fromstring(xml_content)
-                            
-                            # Găsim toate elementele "w:t" care conțin text
-                            text_content = ""
-                            
-                            # Folosim un namespace simplificat
-                            namespace = {'w': '*'}  # Wildcards pentru namespace pentru a evita linkul URL
-                            
-                            # Încercăm mai multe abordări pentru a extrage textul
-                            try:
-                                # Abordarea 1: Extragem textul folosind XPath cu wildcard namespace
-                                for paragraph in tree.findall('.//{*}p'):
-                                    paragraph_text = ""
-                                    for text_element in paragraph.findall('.//{*}t'):
-                                        if text_element.text:
-                                            paragraph_text += text_element.text
-                                    
-                                    text_content += paragraph_text + "\n"
-                                
-                                # Dacă nu am obținut text, încercăm o altă abordare
-                                if not text_content.strip():
-                                    raise Exception("No text was found using the first approach.")
-                                    
-                            except:
-                                # Abordarea 2: Extragem direct toate elementele de text
-                                for text_element in tree.findall('.//*'):
-                                    if text_element.text and text_element.text.strip():
-                                        text_content += text_element.text + "\n"
-                            
-                            return text_content
-                        else:
-                            return "The document content could not be found in the archive."
-                    except Exception as e:
-                        return f"Error extracting text: {str(e)}"
-                
-                def extract_text_from_doc(doc_file):
-                    """Extrage text din fișier .doc (format binar vechi)"""
-                    # Pentru fișierele .doc (format binar), putem încerca să extragem doar textul vizibil
-                    try:
-                        with open(doc_file, 'rb') as f:
-                            content = f.read()
-                            
-                            # Încercăm să extragem text vizibil folosind o abordare simplă
-                            # Aceasta nu este o soluție perfectă, dar poate funcționa pentru text simplu
-                            text = ""
-                            
-                            # Convertim conținutul binar în text dacă este posibil
-                            try:
-                                # Încercăm să decodificăm ca UTF-16
-                                binary_text = content.decode('utf-16', errors='ignore')
-                                
-                                # Eliminăm caracterele non-printabile
-                                printable_text = ''.join(c for c in binary_text if c.isprintable() or c.isspace())
-                                
-                                # Folosim regex pentru a găsi texte consecutive
-                                # Căutăm secvențe de text de cel puțin 3 caractere
-                                text_chunks = re.findall(r'[A-Za-z0-9\s.,;:!?\'"\-+]{3,}', printable_text)
-                                
-                                # Filtrăm și combinăm fragmentele de text
-                                for chunk in text_chunks:
-                                    chunk = chunk.strip()
-                                    if len(chunk) > 5:  # Ignorăm fragmentele prea scurte
-                                        text += chunk + "\n"
-                            except:
-                                text = "Text could not be extracted from document .doc.\n"
-                                text += "The .doc format is an old and complex binary format.\n"
-                                text += "For better results, use .docx or .txt files."
-                            
-                            return text
-                    except Exception as e:
-                        return f"Error opening the .doc file: {str(e)}"
-                
-                def open_document():
-                    """Open a Word document"""
-                    file_path = filedialog.askopenfilename(
-                        defaultextension=".docx",
-                        filetypes=[("Word files", "*.docx;*.doc"), ("Text files", "*.txt"), ("All files", "*.*")]
-                    )
-                    
-                    if not file_path:
-                        return
-                    
-                    try:
-                        # Set cursor to wait
-                        word_window.config(cursor="wait")
-                        word_window.update()
-                        
-                        # Clear text area
-                        text_area.delete(1.0, tk.END)
-                        
-                        # Get the file extension
-                        ext = os.path.splitext(file_path)[1].lower()
-                        
-                        # Handle different file types
-                        if ext == ".txt":
-                            # Simple text file
-                            with open(file_path, 'r', encoding='utf-8', errors='ignore') as file:
-                                content = file.read()
-                                text_area.insert(tk.END, content)
-                        elif ext == ".docx":
-                            # Extract text from .docx file
-                            content = extract_text_from_docx(file_path)
-                            text_area.insert(tk.END, content)
+                        if ext == ".docx":
+                            content, own = docx_text(path), False
                         elif ext == ".doc":
-                            # Try to extract text from old .doc format
-                            content = extract_text_from_doc(file_path)
-                            text_area.insert(tk.END, content)
+                            content, own = doc_text(path), False
                         else:
-                            text_area.insert(tk.END, f"Cannot open file type: {ext}\n")
-                            text_area.insert(tk.END, "Word Lite supports .txt, .doc, and .docx files.")
-                        
-                        # Update window title and status
-                        file_name = os.path.basename(file_path)
-                        title_label.config(text=f"Word Lite - {file_name}")
-                        word_window.title(f"Word Lite - {file_name}")
-                        status_label.config(text=f"Opened: {file_name}")
-                        
-                        # Save the current file
-                        nonlocal current_file
-                        current_file = file_path
-                        
-                    except Exception as e:
-                        text_area.delete(1.0, tk.END)
-                        text_area.insert(tk.END, f"Error opening file: {str(e)}")
-                        messagebox.showerror("Error", f"Could not open file: {str(e)}")
+                            content, own = txt_text(path), True
+                    except Exception as exc:
+                        messagebox.showerror(TITLE, "The file could not be opened:\n%s" % exc, parent=word_window)
+                        return False
                     finally:
-                        # Reset cursor
                         word_window.config(cursor="")
-                
-                def save_document():
-                    """Save a document (placeholder)"""
-                    messagebox.showinfo("Info", "Save functionality is not implemented in this version")
-                
-                # File menu commands
-                file_menu.add_command(label="Open", command=open_document)
-                file_menu.add_command(label="Save", command=save_document)
-                file_menu.add_separator()
-                file_menu.add_command(label="Print", command=lambda: messagebox.showinfo("Print", "Printing functionality is not implemented in this version"))
-                file_menu.add_separator()
-                file_menu.add_command(label="Exit", command=lambda: self.close_window("Word Lite", word_window))
-                
-                # Edit menu commands
-                edit_menu.add_command(label="Cut", command=lambda: text_area.event_generate("<<Cut>>"))
-                edit_menu.add_command(label="Copy", command=lambda: text_area.event_generate("<<Copy>>"))
-                edit_menu.add_command(label="Paste", command=lambda: text_area.event_generate("<<Paste>>"))
-                
-                # View menu
-                view_menu.add_command(label="Zoom", command=lambda: status_label.config(text="Zoom not implemented"))
-                
-                # Format menu
-                format_menu.add_command(label="Font", command=lambda: status_label.config(text="Font formatting not implemented"))
-                
-                # Help menu
-                help_menu.add_command(label="About Word Lite", command=lambda: messagebox.showinfo("About", "Word Lite\nVersion 1.0\n\nA simple document viewer"))
-                
-                # If a file path was provided, open it
-                if file_path and os.path.exists(file_path):
-                    current_file = file_path
+                    put_text(content, path, own)
+                    note = "  (the text only: formatting, tables and pictures are not shown)" if not own else ""
+                    status_label.config(text="Opened %s%s" % (os.path.basename(path), note))
+                    return True
+
+                def new_document():
+                    if confirm_discard():
+                        put_text("", None, True)
+                        status_label.config(text="New document")
+
+                def open_document(path=None):
+                    if not confirm_discard():
+                        return
+                    if path is None:
+                        path = filedialog.askopenfilename(parent=word_window, title="Open", filetypes=[
+                            ("Word and text files", "*.docx *.doc *.txt"), ("Word files", "*.docx *.doc"),
+                            ("Text files", "*.txt"), ("All files", "*.*")])
+                    if path:
+                        load(path)
+
+                def write(path):
+                    content = text_area.get("1.0", "end-1c")
                     try:
-                        # Use a temporary file path variable to avoid conflicts with the open_document function
-                        temp_path = file_path
-                        # Clear it to avoid double opening
-                        file_path = None
-                        # Call the open function with the correct path
-                        open_document()
-                    except Exception as e:
-                        text_area.delete(1.0, tk.END)
-                        text_area.insert(tk.END, f"Error opening file: {str(e)}")
+                        if path.lower().endswith(".txt"):
+                            with open(path, "w", encoding="utf-8") as fh:
+                                fh.write(content)
+                        else:
+                            if docx is None:
+                                messagebox.showinfo(TITLE, "Word files cannot be saved: the python-docx library is "
+                                                           "missing.\nSave the document as a .txt file.",
+                                                    parent=word_window)
+                                return False
+                            document = docx.Document()
+                            normal = document.styles["Normal"].font
+                            normal.name, normal.size = "Times New Roman", Pt(12)
+                            for line in content.split("\n"):
+                                document.add_paragraph(line)
+                            document.save(path)
+                    except PermissionError:
+                        messagebox.showerror(TITLE, "The file could not be saved:\n%s\n\nIt is probably open in another "
+                                                    "program. Close it there and save again." % path, parent=word_window)
+                        return False
+                    except Exception as exc:
+                        messagebox.showerror(TITLE, "The file could not be saved:\n%s" % exc, parent=word_window)
+                        return False
+                    state["path"], state["own"] = path, True
+                    text_area.edit_modified(False)
+                    set_title()
+                    status_label.config(text="Saved %s" % os.path.basename(path))
+                    return True
+
+                def save_document():
+                    if state["path"] and state["own"]:
+                        return write(state["path"])
+                    if state["path"]:                        # a Word file opened here: never written over
+                        messagebox.showinfo("Save", "Word Lite keeps only the text of a Word file: its formatting, "
+                                                    "tables and pictures would be lost.\nThe text is saved as a new "
+                                                    "file.", parent=word_window)
+                    return save_as()
+
+                def save_as():
+                    if state["path"]:
+                        stem = os.path.splitext(os.path.basename(state["path"]))[0]
+                        start = stem + (" (text).docx" if not state["own"] else os.path.splitext(state["path"])[1])
+                    else:
+                        start = "Document1.docx"
+                    path = filedialog.asksaveasfilename(parent=word_window, title="Save As", initialfile=start,
+                                                        defaultextension=".docx",
+                                                        filetypes=[("Word document", "*.docx"), ("Text file", "*.txt")])
+                    if not path:
+                        return False
+                    if os.path.splitext(path)[1].lower() not in (".docx", ".txt"):
+                        path += ".docx"
+                    if state["path"] and not state["own"] and os.path.normcase(os.path.abspath(path)) == \
+                            os.path.normcase(os.path.abspath(state["path"])):
+                        if not messagebox.askyesno(TITLE, "This replaces the original Word file with its text only "
+                                                          "(formatting, tables and pictures are lost).\nReplace it?",
+                                                   parent=word_window):
+                            return False
+                    return write(path)
+
+                def print_document():
+                    messagebox.showinfo("Print", "Print is not available in Bitpack.\nSave the document (.docx) to "
+                                                 "print it.", parent=word_window)
+
+                def close():
+                    if confirm_discard():
+                        self._word_open = None
+                        self.close_window(TITLE, word_window)
+
+                def set_font_size():
+                    text_area.config(font=("Times New Roman", font_size.get()))
+
+                # ----- toolbar, menus, keys ----------------------------------------------------------------------------
+                for text, command in (("New", new_document), ("Open", open_document), ("Save", save_document),
+                                      ("Print", print_document)):
+                    tk.Button(toolbar_frame, text=text, bg=FACE, activebackground=FACE, relief="raised", bd=2, font=UI,
+                              width=7, takefocus=0, command=command).pack(side="left", padx=(5, 0), pady=3)
+                file_menu.add_command(label="New", accelerator="Ctrl+N", command=new_document)
+                file_menu.add_command(label="Open...", accelerator="Ctrl+O", command=open_document)
+                file_menu.add_command(label="Save", accelerator="Ctrl+S", command=save_document)
+                file_menu.add_command(label="Save As...", command=save_as)
+                file_menu.add_separator()
+                file_menu.add_command(label="Print...", command=print_document)
+                file_menu.add_separator()
+                file_menu.add_command(label="Exit", command=close)
+                edit_menu.add_command(label="Undo", accelerator="Ctrl+Z", command=lambda: text_area.event_generate("<<Undo>>"))
+                edit_menu.add_command(label="Redo", accelerator="Ctrl+Y", command=lambda: text_area.event_generate("<<Redo>>"))
+                edit_menu.add_separator()
+                edit_menu.add_command(label="Cut", accelerator="Ctrl+X", command=lambda: text_area.event_generate("<<Cut>>"))
+                edit_menu.add_command(label="Copy", accelerator="Ctrl+C", command=lambda: text_area.event_generate("<<Copy>>"))
+                edit_menu.add_command(label="Paste", accelerator="Ctrl+V", command=lambda: text_area.event_generate("<<Paste>>"))
+                edit_menu.add_separator()
+                edit_menu.add_command(label="Select All", accelerator="Ctrl+A",
+                                      command=lambda: text_area.tag_add("sel", "1.0", "end-1c"))
+                size_menu = tk.Menu(format_menu, tearoff=0)
+                for size in (8, 10, 11, 12, 14, 16, 18, 20, 24):
+                    size_menu.add_radiobutton(label=str(size), value=size, variable=font_size, command=set_font_size)
+                format_menu.add_cascade(label="Font Size", menu=size_menu)
+                help_menu.add_command(label="About Word Lite", command=lambda: messagebox.showinfo(
+                    "About Word Lite", "Word Lite\nVersion 2.0\n\nOpens .docx, .doc and .txt files and saves .docx and "
+                                       ".txt files.\nIt works with the text only: formatting, tables and pictures of a "
+                                       "Word file are not kept.", parent=word_window))
+                for keys, action in ((("<Control-n>", "<Control-N>"), new_document),
+                                     (("<Control-o>", "<Control-O>"), open_document),
+                                     (("<Control-s>", "<Control-S>"), save_document)):
+                    for key in keys:
+                        word_window.bind(key, lambda e, a=action: (a(), "break")[1])
+                text_area.bind("<<Modified>>", on_modified)
+                text_area.bind("<KeyRelease>", count, add="+")
+
+                def open_here(path):
+                    """Word Lite already open: brought forward, and the file (if any) opens in it."""
+                    try:
+                        if not word_window.winfo_exists():
+                            return False
+                    except tk.TclError:
+                        return False
+                    word_window.deiconify()
+                    word_window.lift()
+                    word_window.focus_force()
+                    if path:
+                        open_document(path)
+                    return True
+                self._word_open = open_here
+
+                put_text("", None, True)
+                if file_path and os.path.exists(file_path):
+                    load(file_path)
+                self.add_window_to_taskbar(TITLE, word_window)
+                word_window.protocol("WM_DELETE_WINDOW", close)
+                text_area.focus_set()
                 
-                # Add to taskbar
-                self.add_window_to_taskbar("Word Lite", word_window)
-                word_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Word Lite", word_window))
-            
             def create_terminal(self):
                 """Command Prompt: the Bitpack commands (exec ..., repair, games) and the Windows commands, all of them
-                answered inside Bitpack (w95_commands_all.py): no cmd.exe and no Windows program is started."""
+                answered inside Bitpack (w95_commands_all.py): no cmd.exe and no Windows program is started. It keeps
+                its own folder (cd): the folder of Bitpack does not change, so the programs of the desktop still find
+                Config."""
+                import re
                 import sqlite3
                 import subprocess
                 import threading
-                import platform
-                import signal
-                import time
-                
+
+                home = getattr(self, "bitpack_home", os.getcwd())
+                config = os.path.join(home, "Config")
+                db_path = os.path.join(config, "dbo_bitpack.db")
+
                 terminal_window = tk.Toplevel(self.rootW95dist)
                 terminal_window.title("Command Prompt")
                 terminal_window.overrideredirect(True)
                 terminal_window.geometry("640x400+200+150")
                 terminal_window.configure(bg="#000000")
-                
-                # Add Windows 95 style title bar
+
                 title_bar = tk.Frame(terminal_window, bg="#000080", height=25)
                 title_bar.pack(fill="x", side="top")
                 title_label = tk.Label(title_bar, text="Command Prompt", fg="white", bg="#000080",
-                                      font=("MS Sans Serif", 8, "bold"))
+                                       font=("MS Sans Serif", 8, "bold"))
                 title_label.pack(side="left", padx=5, pady=2)
-                
-                # Close button for title bar
-                close_button = tk.Button(title_bar, text="×", bg="#c0c0c0", fg="black",
-                                        font=("Arial", 8, "bold"), width=2, height=1,
-                                        relief="raised", bd=1,
-                                        command=lambda: self.close_window("Command Prompt", terminal_window))
+                close_button = tk.Button(title_bar, text="×", bg="#c0c0c0", fg="black", font=("Arial", 8, "bold"),
+                                         width=2, height=1, relief="raised", bd=1, command=lambda: on_window_close())
                 close_button.pack(side="right", padx=2, pady=1)
-                
                 self.make_window_draggable(terminal_window, title_bar)
-                
-                # One Text widget for the output and the command being typed
+
                 terminal_frame = tk.Frame(terminal_window, bg="black", bd=0)
                 terminal_frame.pack(fill="both", expand=True, padx=2, pady=2)
-                
                 v_scrollbar = tk.Scrollbar(terminal_frame)
                 v_scrollbar.pack(side="right", fill="y")
-                
-                terminal_text = tk.Text(terminal_frame, wrap="word", bg="black", fg="#cccccc",
-                                       insertbackground="white", font=("Courier New", 10),
-                                       yscrollcommand=v_scrollbar.set)
+                terminal_text = tk.Text(terminal_frame, wrap="word", bg="black", fg="#cccccc", insertbackground="white",
+                                        font=("Courier New", 10), yscrollcommand=v_scrollbar.set)
                 terminal_text.pack(fill="both", expand=True)
                 v_scrollbar.config(command=terminal_text.yview)
-                
-                # Command history
+
                 command_history = []
                 history_index = 0
-                
-                # Where the user may type (after the prompt)
-                input_pos = "1.0"
-                prompt = "> "
-                current_os = platform.system()
+                cwd = home if os.path.isdir(home) else os.getcwd()    # the folder of this Command Prompt
                 current_process = None
                 command_running = False
-                
+
+                def prompt():
+                    return cwd + ">"
+
+                def show_prompt():
+                    terminal_text.insert("end", prompt())
+                    terminal_text.mark_set("input_mark", terminal_text.index("end-1c"))
+                    terminal_text.see("end")
+
                 terminal_text.insert("end", "Bitpack Command Prompt\n")
                 terminal_text.insert("end", "Type 'help' for a list of commands.\n\n")
-                terminal_text.insert("end", f"Current directory: {os.getcwd()}\n\n")
-                terminal_text.insert("end", prompt)
-                
-                input_pos = terminal_text.index("end-1c")
-                terminal_text.mark_set("input_mark", input_pos)
+                terminal_text.insert("end", prompt())
+                terminal_text.mark_set("input_mark", terminal_text.index("end-1c"))
                 terminal_text.mark_gravity("input_mark", "left")
-                
                 terminal_text.focus_set()
                 terminal_text.see("end")
-                
+
+                def write(text):
+                    terminal_text.insert("end", text)
+                    terminal_text.see("end")
+
                 def get_command():
                     """The command typed after the prompt."""
-                    input_start = terminal_text.index("input_mark")
-                    input_end = terminal_text.index("end-1c")
-                    return terminal_text.get(input_start, input_end)
-                
+                    return terminal_text.get("input_mark", "end-1c")
+
                 def stop_current_process():
-                    """Stops the running command (Ctrl+C)."""
+                    """Ctrl+C: stops the running command (it runs inside Bitpack: no taskkill)."""
                     nonlocal current_process, command_running
-                    
-                    if current_process and command_running:
-                        try:
-                            if current_process.pid < 0:              # a command answered inside Bitpack
-                                current_process.kill()
-                            elif current_os == "Windows":
-                                subprocess.run(f"taskkill /F /T /PID {current_process.pid}", shell=True)
-                            else:
-                                os.killpg(os.getpgid(current_process.pid), signal.SIGTERM)
-                            
-                            terminal_text.insert("end", "\n^C\nCommand terminated by user.\n")
-                            terminal_text.insert("end", prompt)
-                            input_pos = terminal_text.index("end-1c")
-                            terminal_text.mark_set("input_mark", input_pos)
-                            terminal_text.see("end")
-                            
-                            command_running = False
-                            current_process = None
-                            return True
-                        except Exception as e:
-                            terminal_text.insert("end", f"\nError terminating process: {str(e)}\n")
-                            return False
-                    return False
-                
+                    if current_process is None or not command_running:
+                        return False
+                    try:
+                        current_process.kill()
+                    except Exception as e:
+                        write("\nError stopping the command: %s\n" % e)
+                        return False
+                    command_running = False
+                    current_process = None
+                    write("\n^C\nCommand terminated by user.\n")
+                    show_prompt()
+                    return True
+
+                def change_folder(target):
+                    """cd: the folder of this Command Prompt only."""
+                    nonlocal cwd
+                    target = target.strip().strip('"')
+                    if not target:
+                        write(cwd + "\n\n")
+                        return
+                    if re.fullmatch(r"[A-Za-z]:", target):
+                        target += os.sep
+                    new = os.path.normpath(os.path.join(cwd, os.path.expanduser(target)))
+                    if os.path.isdir(new):
+                        cwd = new
+                        write("\n")
+                    else:
+                        write("The system cannot find the path specified.\n\n")
+
+                def config_db():
+                    os.makedirs(config, exist_ok=True)
+                    conn = sqlite3.connect(db_path)
+                    conn.execute("CREATE TABLE IF NOT EXISTS app_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                    return conn
+
                 def execute_command(command):
                     """Runs one command and shows its output."""
-                    nonlocal history_index, input_pos, current_process, command_running
-                    
+                    nonlocal history_index, current_process, command_running
+
                     if getattr(terminal_text, "_repair_busy", False):   # a repair command is still working
                         return
-                    
                     command_history.append(command)
                     history_index = len(command_history)
-                    
-                    terminal_text.insert("end", "\n")
-                    
-                    def new_prompt():
-                        nonlocal input_pos
-                        terminal_text.insert("end", prompt)
-                        input_pos = terminal_text.index("end-1c")
-                        terminal_text.mark_set("input_mark", input_pos)
-                        terminal_text.see("end")
-                    
+                    write("\n")
+                    stripped = command.strip()
+                    lower = stripped.lower()
+
                     games_text = w95_games_command(command)
                     if games_text is not None:
-                        terminal_text.insert("end", games_text + "\n\n")
+                        write(games_text + "\n\n")
                         self.games_refresh()            # Start > Games and the desktop icons, at once
-                        new_prompt()
+                        show_prompt()
                         return
-                    
+
                     if bpk_repair_key(command) is not None:         # manual repair, with the BPK-DOS delay
                         terminal_text._repair_busy = True
                         terminal_text.mark_set("spin_start", "end-1c")
                         terminal_text.mark_gravity("spin_start", "left")
 
                         def spin(step=0, remaining=random.randint(1000, 3000)):
-                            nonlocal input_pos
                             try:
                                 terminal_text.config(state="normal")
                                 if step:
                                     terminal_text.delete("spin_start", "end-1c")
                                 if remaining <= 0:
-                                    terminal_text.insert("end", bpk_repair_command(command) + "\n\n")
-                                    terminal_text.insert("end", prompt)
-                                    input_pos = terminal_text.index("end-1c")
-                                    terminal_text.mark_set("input_mark", input_pos)
-                                    terminal_text.see("end")
+                                    write(bpk_repair_command(command) + "\n\n")
+                                    show_prompt()
                                     terminal_text._repair_busy = False
                                     terminal_text.focus_set()
                                     return
-                                terminal_text.insert("end", "|/-\\"[step % 4])
-                                terminal_text.see("end")
+                                write("|/-\\"[step % 4])
                                 terminal_text.config(state="disabled")      # nothing can be typed meanwhile
                                 terminal_window.after(120, lambda: spin(step + 1, remaining - 120))
                             except tk.TclError:                             # the window was closed meanwhile
                                 pass
                         spin()
                         return
-                    
-                    # ----- init.bpk95 (sir de caractere) / init.sql: export si import (bpk95_* de la inceputul fisierului)
-                    if command.strip() in ("exec dbo_bitpack --export", "exec dbo_bitpack --export --sql"):
-                        as_sql = command.strip().endswith("--sql")
+
+                    # ----- init.bpk95 (text) / init.sql: export and import of the Bitpack database
+                    if stripped in ("exec dbo_bitpack --export", "exec dbo_bitpack --export --sql"):
+                        as_sql = stripped.endswith("--sql")
                         name = "init.sql" if as_sql else "init.bpk95"
                         try:
-                            tables, statements, size = bpk95_export(os.path.join("Config", "dbo_bitpack.db"),
-                                                                    os.path.join("Config", name), plain_sql=as_sql)
-                            terminal_text.insert("end", f"Exported {tables} table(s), {statements} statement(s).\n")
-                            terminal_text.insert("end", f"File: {os.path.join('Config', name)} ({size / 1024:.1f} KB)\n")
-                            terminal_text.insert("end", "Export completed successfully.\n\n")
+                            tables, statements, size = bpk95_export(db_path, os.path.join(config, name), plain_sql=as_sql)
+                            write("Exported %d table(s), %d statement(s).\n" % (tables, statements))
+                            write("File: %s (%.1f KB)\n" % (os.path.join("Config", name), size / 1024.0))
+                            write("Export completed successfully.\n\n")
                         except FileNotFoundError:
-                            terminal_text.insert("end", "Error: Config/dbo_bitpack.db not found.\n\n")
+                            write("Error: Config/dbo_bitpack.db not found.\n\n")
                         except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
+                            write("Error: %s\n\n" % e)
+                        show_prompt()
                         return
-                    if command.strip() in ("exec dbo_bitpack --import", "exec dbo_bitpack --import --sql"):
-                        as_sql = command.strip().endswith("--sql")
+                    if stripped in ("exec dbo_bitpack --import", "exec dbo_bitpack --import --sql"):
+                        as_sql = stripped.endswith("--sql")
                         name = "init.sql" if as_sql else "init.bpk95"
-                        source = os.path.join("Config", name)
+                        source = os.path.join(config, name)
                         try:
                             if not os.path.exists(source):
-                                terminal_text.insert("end", f"Error: Config/{name} not found.\n")
-                                terminal_text.insert("end", "Run 'exec dbo_bitpack --export%s' first.\n\n"
-                                                     % (" --sql" if as_sql else ""))
+                                write("Error: Config/%s not found.\n" % name)
+                                write("Run 'exec dbo_bitpack --export%s' first.\n\n" % (" --sql" if as_sql else ""))
                             else:
                                 # the database is built in memory first: an error never spoils the existing one,
                                 # and Config/dbo_bitpack.db is made when it is missing
-                                tables, replaced = bpk95_import(source, os.path.join("Config", "dbo_bitpack.db"))
-                                terminal_text.insert("end", "%s from %s (%d table(s)).\n"
-                                                     % ("Database overwritten" if replaced else "Database created",
-                                                        name, tables))
-                                terminal_text.insert("end", "Import completed successfully.\n")
-                                terminal_text.insert("end", "Restart Bitpack to reload the new database.\n\n")
+                                tables, replaced = bpk95_import(source, db_path)
+                                write("%s from %s (%d table(s)).\n" % ("Database overwritten" if replaced
+                                                                       else "Database created", name, tables))
+                                write("Import completed successfully.\n")
+                                write("Restart Bitpack to reload the new database.\n\n")
                         except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\nThe existing database was not changed.\n\n")
-                        new_prompt()
+                            write("Error: %s\n\nThe existing database was not changed.\n\n" % e)
+                        show_prompt()
                         return
-                    if command.strip() == "exec class mail_client:95":
+                    if stripped == "exec class mail_client:95":
                         try:
-                            config_folder = "Config"
-                            if not os.path.exists(config_folder):
-                                os.makedirs(config_folder)
-                            
-                            conn = sqlite3.connect("Config/dbo_bitpack.db")
-                            cursor = conn.cursor()
-                            cursor.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES ('m95ec', 'True')")
-                            conn.commit()
+                            conn = config_db()
+                            with conn:
+                                conn.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES ('m95ec', 'True')")
                             conn.close()
-                            
-                            terminal_text.insert("end", "The registered mail client has been activated.\n")
-                            terminal_text.insert("end", "Mail client configuration executed successfully.\n\n")
+                            write("The registered mail client has been activated.\n")
+                            write("Mail client configuration executed successfully.\n\n")
                         except Exception as e:
-                            terminal_text.insert("end", f"Error during mail client activation: {str(e)}\n\n")
-                        new_prompt()
+                            write("Error during mail client activation: %s\n\n" % e)
+                        show_prompt()
                         return
-                        
-                    if command.strip() == "exec dbo_bitpack --admin":
+                    if stripped == "exec dbo_bitpack --admin":
                         try:
-                            config_folder = "Config"
-                            if not os.path.exists(config_folder):
-                                os.makedirs(config_folder)
-                            
+                            os.makedirs(config, exist_ok=True)
                             setup_database_ALL()
-                            
-                            # opened again: setup_database_ALL() closed its connection
-                            conn = sqlite3.connect("Config/dbo_bitpack.db")
-                            cursor = conn.cursor()
-                            cursor.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES ('exec_admin_sql', '1')")
-                            conn.commit()
+                            conn = config_db()                       # (setup_database_ALL() closed its connection)
+                            with conn:
+                                conn.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES ('exec_admin_sql', '1')")
                             conn.close()
-                            terminal_text.insert("end", "The admin database client has been created.\n")
-                            terminal_text.insert("end", "Access level: ADMINISTRATOR\n")
-                            terminal_text.insert("end", "Admin rights granted successfully.\n\n")
+                            write("The admin database client has been created.\n")
+                            write("Access level: ADMINISTRATOR\n")
+                            write("Admin rights granted successfully.\n\n")
                         except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
+                            write("Error: %s\n\n" % e)
+                        show_prompt()
                         return
-                    
-                    if command.strip() == "exec dbo_bitpack --purge":
+                    if stripped in ("exec dbo_bitpack --purge", "exec dbo_bitpack --flush"):
+                        flush = stripped.endswith("--flush")
                         try:
-                            config_folder = "Config"
-                            if not os.path.exists(config_folder):
-                                os.makedirs(config_folder)
-
-                            db_path = os.path.join(config_folder, "dbo_bitpack.db")
-
+                            os.makedirs(config, exist_ok=True)
                             conn = sqlite3.connect(db_path)
-                            cursor = conn.cursor()
-
-                            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-                            tables = cursor.fetchall()
-
-                            for (table_name,) in tables:
-                                cursor.execute(f"DROP TABLE IF EXISTS {table_name}")
-
+                            if flush:
+                                conn.execute("PRAGMA foreign_keys = OFF")
+                            names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                                                "AND name NOT LIKE 'sqlite_%'").fetchall()]
+                            for table_name in names:                 # (in quotes: names with spaces too)
+                                conn.execute('DROP TABLE IF EXISTS "%s"' % table_name.replace('"', '""'))
                             conn.commit()
                             conn.close()
-
-                            terminal_text.insert("end", "All tables have been dropped.\n")
-                            terminal_text.insert("end", "Purge completed successfully.\n\n")
+                            write("All tables have been dropped.\n")
+                            write("%s completed successfully.\n\n" % ("Flush" if flush else "Purge"))
                         except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
+                            write("Error: %s\n\n" % e)
+                        show_prompt()
                         return
-                    
-                    if command.strip() == "exec dbo_bitpack --flush":
+                    if stripped.startswith("exec bitpack_splash_image:"):
                         try:
-                            config_folder = "Config"
-                            if not os.path.exists(config_folder):
-                                os.makedirs(config_folder)
-
-                            db_path = os.path.join(config_folder, "dbo_bitpack.db")
-
+                            enabled = 1 if stripped.split(":")[-1].strip() == "1" else 0
                             conn = sqlite3.connect(db_path)
-                            cursor = conn.cursor()
-
-                            cursor.execute("PRAGMA foreign_keys = OFF")
-
-                            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-                            tables = cursor.fetchall()
-
-                            for (table_name,) in tables:
-                                cursor.execute(f"DROP TABLE IF EXISTS {table_name}")
-
-                            conn.commit()
+                            with conn:
+                                conn.execute("UPDATE splash_img SET enabled = ?", (enabled,))
                             conn.close()
-
-                            terminal_text.insert("end", "All tables have been dropped.\n")
-                            terminal_text.insert("end", "Flush completed successfully.\n\n")
+                            write("Splash images %s.\n\n" % ("enabled" if enabled else "disabled"))
                         except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
+                            write("Error: %s\n\n" % e)
+                        show_prompt()
                         return
-                    
-                    if command.strip().startswith("exec bitpack_splash_image:"):
-                        try:
-                            val = command.strip().split(":")[-1].strip()
-                            enabled = 1 if val == "1" else 0
-                            conn = sqlite3.connect("Config/dbo_bitpack.db")
-                            cursor = conn.cursor()
-                            cursor.execute("UPDATE splash_img SET enabled = ?", (enabled,))
-                            conn.commit()
-                            conn.close()
-                            status = "enabled" if enabled else "disabled"
-                            terminal_text.insert("end", f"Splash images {status}.\n\n")
-                        except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
-                        return
-                    
-                    if command.strip() == "exec bitpack_assets":
+                    if stripped == "exec bitpack_assets":
                         try:
                             create_bitpack_assets()
-                            new_prompt()
-                            return
                         except Exception as e:
-                            terminal_text.insert("end", f"Error during create Bitpack assets folder: {str(e)}\n\n")
-                    if command.strip() == "exec sql_management_studio_variable":
+                            write("Error during create Bitpack assets folder: %s\n\n" % e)
+                        show_prompt()
+                        return
+                    if stripped == "exec sql_management_studio_variable":
                         try:
-                            os.makedirs("Config", exist_ok=True)
-                            value = "00 11 45 32 01 83 57 90 xx"
-                            conn = sqlite3.connect("Config/dbo_bitpack.db")
-                            cursor = conn.cursor()
-                            cursor.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES ('sqlms', ?)", (value,))
-                            conn.commit()
+                            conn = config_db()
+                            with conn:
+                                conn.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES ('sqlms', ?)",
+                                             ("00 11 45 32 01 83 57 90 xx",))
                             conn.close()
-                            new_prompt()
-                            return
+                            write("The SQL Management Studio environment variable has been created.\n\n")
                         except Exception as e:
-                            terminal_text.insert("end", f"Error during create SQL Management Studio variable: {str(e)}\n\n")
-                    
-                    if command.lower() in ["exit", "quit"]:
-                        terminal_text.insert("end", "Closing Command Prompt...\n")
-                        terminal_text.see("end")
-                        terminal_window.after(500, lambda: self.close_window("Command Prompt", terminal_window))
+                            write("Error during create SQL Management Studio variable: %s\n\n" % e)
+                        show_prompt()
                         return
-                    
-                    if command.lower().startswith("cd "):
-                        try:
-                            path = command[3:].strip()
-                            if os.path.isdir(path):
-                                os.chdir(path)
-                                terminal_text.insert("end", f"Current directory changed to: {os.getcwd()}\n\n")
-                            else:
-                                terminal_text.insert("end", f"Directory not found: {path}\n\n")
-                        except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
+
+                    if lower in ("exit", "quit"):
+                        write("Closing Command Prompt...\n")
+                        terminal_window.after(500, on_window_close)
                         return
-                    
-                    if command.lower() in ["dir", "ls"]:
+
+                    folder = re.match(r"(?i)^(?:cd|chdir)(?=$|[\s.\\/])(.*)$", stripped)
+                    if folder:                                       # cd, cd .., cd.., cd\, cd /d D:\x, chdir
+                        target = folder.group(1).strip()
+                        if target.lower().startswith("/d"):
+                            target = target[2:].strip()
+                        change_folder(target)
+                        show_prompt()
+                        return
+                    if re.fullmatch(r"[A-Za-z]:", stripped):          # D:  (another drive)
+                        change_folder(stripped)
+                        show_prompt()
+                        return
+
+                    if lower in ("dir", "ls"):
                         try:
-                            current_dir = os.getcwd()
-                            terminal_text.insert("end", f"Directory of {current_dir}\n\n")
-                            items = os.listdir(current_dir)
-                            for item in sorted(items):                      # the folders first
-                                item_path = os.path.join(current_dir, item)
+                            write("Directory of %s\n\n" % cwd)
+                            items = sorted(os.listdir(cwd), key=str.lower)
+                            for item in items:                      # the folders first
+                                item_path = os.path.join(cwd, item)
                                 if os.path.isdir(item_path):
                                     try:
-                                        item_time = os.path.getmtime(item_path)
-                                        time_str = datetime.fromtimestamp(item_time).strftime('%Y-%m-%d %H:%M:%S')
-                                        terminal_text.insert("end", f"{time_str}    <DIR>          {item}\n")
-                                    except:
-                                        terminal_text.insert("end", f"                <DIR>          {item}\n")
-                            for item in sorted(items):                      # then the files
-                                item_path = os.path.join(current_dir, item)
+                                        stamp = datetime.fromtimestamp(os.path.getmtime(item_path))
+                                        write("%s    <DIR>          %s\n" % (stamp.strftime('%Y-%m-%d %H:%M:%S'), item))
+                                    except OSError:
+                                        write("                       <DIR>          %s\n" % item)
+                            for item in items:                      # then the files
+                                item_path = os.path.join(cwd, item)
                                 if os.path.isfile(item_path):
                                     try:
-                                        item_size = os.path.getsize(item_path)
-                                        item_time = os.path.getmtime(item_path)
-                                        time_str = datetime.fromtimestamp(item_time).strftime('%Y-%m-%d %H:%M:%S')
-                                        terminal_text.insert("end", f"{time_str}    {item_size:10} {item}\n")
-                                    except:
-                                        terminal_text.insert("end", f"                      ? {item}\n")
-                            terminal_text.insert("end", "\n")
-                        except Exception as e:
-                            terminal_text.insert("end", f"Error: {str(e)}\n\n")
-                        new_prompt()
+                                        stamp = datetime.fromtimestamp(os.path.getmtime(item_path))
+                                        write("%s    %10d %s\n" % (stamp.strftime('%Y-%m-%d %H:%M:%S'),
+                                                                   os.path.getsize(item_path), item))
+                                    except OSError:
+                                        write("                                ? %s\n" % item)
+                            write("\n")
+                        except OSError as e:
+                            write("Error: %s\n\n" % e)
+                        show_prompt()
                         return
-                    
-                    if command.lower() == "help":
-                        terminal_text.insert("end", "Available Commands:\n")
-                        terminal_text.insert("end", "  help       - Display this help message (help <command>: its options)\n")
-                        terminal_text.insert("end", "  cd <dir>   - Change directory\n")
-                        terminal_text.insert("end", "  dir        - List files and directories\n")
-                        terminal_text.insert("end", "  ls         - List files and directories (alternative)\n")
-                        terminal_text.insert("end", "  exec class mail_client:95 - Bitpack Email client activation\n")
-                        terminal_text.insert("end", "  exec class games:95 - Bitpack Games activation (Tetris, Snake, Minesweeper, Pong)\n")
-                        terminal_text.insert("end", "  exec class games:0 - Bitpack Games deactivation\n")
-                        terminal_text.insert("end", "  exec class games --status - Are Bitpack Games activated?\n")
-                        terminal_text.insert("end", "\nManual repair (as in the Shell Integrator), in this order:\n")
+
+                    if lower == "help":
+                        write("Available Commands:\n")
+                        write("  help       - Display this help message (help <command>: its options)\n")
+                        write("  cd <dir>   - Change directory (cd .., cd \\, D:)\n")
+                        write("  dir        - List files and directories\n")
+                        write("  ls         - List files and directories (alternative)\n")
+                        write("  exec class mail_client:95 - Bitpack Email client activation\n")
+                        write("  exec class games:95 - Bitpack Games activation (Tetris, Snake, Minesweeper, Pong)\n")
+                        write("  exec class games:0 - Bitpack Games deactivation\n")
+                        write("  exec class games --status - Are Bitpack Games activated?\n")
+                        write("\nManual repair (as in the Shell Integrator), in this order:\n")
                         for repair_name in BPK_REPAIR_COMMANDS:
-                            terminal_text.insert("end", "  %s\n" % repair_name)
-                        terminal_text.insert("end", "\n")
-                        terminal_text.insert("end", "  exec dbo_bitpack --export - Export database as bpk95 script to Config/init.bpk95\n")
-                        terminal_text.insert("end", "  exec dbo_bitpack --export --sql - Export database as SQL script to Config/init.sql\n")
-                        terminal_text.insert("end", "  exec dbo_bitpack --import - Rebuild database from Config/init.bpk95\n")
-                        terminal_text.insert("end", "  exec dbo_bitpack --import --sql - Rebuild database from Config/init.sql\n")
-                        terminal_text.insert("end", "  exec bitpack_assets - Create Bitpack assets folder\n")
-                        terminal_text.insert("end", "  exec sql_management_studio_variable - Create SQL Management Studio enviroment variable\n")
-                        terminal_text.insert("end", "  exec bitpack_splash_image:0 - Disable splash images\n")
-                        terminal_text.insert("end", "  exec bitpack_splash_image:1 - Enable splash images\n")
-                        terminal_text.insert("end", "  cls        - Clear screen\n")
-                        terminal_text.insert("end", "  exit       - Exit Command Prompt\n")
-                        terminal_text.insert("end", "\Other commands:\n")
+                            write("  %s\n" % repair_name)
+                        write("\n")
+                        write("  exec dbo_bitpack --export - Export database as bpk95 script to Config/init.bpk95\n")
+                        write("  exec dbo_bitpack --export --sql - Export database as SQL script to Config/init.sql\n")
+                        write("  exec dbo_bitpack --import - Rebuild database from Config/init.bpk95\n")
+                        write("  exec dbo_bitpack --import --sql - Rebuild database from Config/init.sql\n")
+                        write("  exec bitpack_assets - Create Bitpack assets folder\n")
+                        write("  exec sql_management_studio_variable - Create SQL Management Studio enviroment variable\n")
+                        write("  exec bitpack_splash_image:0 - Disable splash images\n")
+                        write("  exec bitpack_splash_image:1 - Enable splash images\n")
+                        write("  cls        - Clear screen\n")
+                        write("  exit       - Exit Command Prompt\n")
+                        write("\nOther commands:\n")
                         listed = w95_commands_help("cmd", skip=("CD", "CLS", "HELP", "EXIT"))
                         for help_line in listed.replace("\r\n", "\n").splitlines()[2:]:
-                            terminal_text.insert("end", ("  " + help_line if help_line and not help_line.startswith(" ")
-                                                         else help_line) + "\n")
-                        #terminal_text.insert("end", "Nothing else runs here: no programs, no pipes or scripts.\n")
-                        terminal_text.insert("end", "Press Ctrl+C to stop a running command or copy selected text.\n")
-                        terminal_text.insert("end", "Press Ctrl+V to paste text from clipboard.\n\n")
-                        new_prompt()
+                            write(("  " + help_line if help_line and not help_line.startswith(" ") else help_line) + "\n")
+                        write("Press Ctrl+C to stop a running command or copy selected text.\n")
+                        write("Press Ctrl+V to paste text from clipboard.\n\n")
+                        show_prompt()
                         return
-                    
-                    if command.lower() in ["cls", "clear"]:
+
+                    if lower in ("cls", "clear"):
                         terminal_text.delete("1.0", "end")
-                        terminal_text.insert("end", "Bitpack Command Prompt\n\n")
-                        new_prompt()
+                        write("Bitpack Command Prompt\n\n")
+                        show_prompt()
                         return
-                    
-                    def run_command():
-                        """The command runs inside Bitpack (w95_commands_all.py): no cmd.exe, no Windows program; an
-                        unknown command gets the 'is not recognized' message. Its lines are shown as they come."""
+
+                    def run_command(folder_now):
+                        """The command runs inside Bitpack (w95_commands_all.py), in the folder of this Command Prompt:
+                        no cmd.exe, no Windows program; an unknown command gets the 'is not recognized' message.
+                        Its lines are shown as they come."""
                         nonlocal current_process, command_running
                         command_running = True
                         try:
                             current_process = w95_sandbox_popen(command, "cmd", shell=True, stdout=subprocess.PIPE,
                                                                 stderr=subprocess.STDOUT, stdin=subprocess.PIPE,
-                                                                text=True, encoding="cp850", errors="replace")
+                                                                text=True, encoding="cp850", errors="replace",
+                                                                cwd=folder_now)
                             process = current_process
                             for output_line in iter(process.stdout.readline, ""):
                                 if not command_running:
                                     break
-                                terminal_window.after(0, lambda line=output_line: append_output(line))
+                                terminal_window.after(0, lambda line=output_line: write(line))
                             exit_code = process.wait()
                             if command_running:                    # (after Ctrl+C the prompt is already there)
                                 if exit_code not in (0, None):
-                                    terminal_window.after(0, lambda c=exit_code: append_error(
-                                        "Command exited with code %s\n" % c))
-                                terminal_window.after(0, add_new_prompt)
+                                    terminal_window.after(0, lambda c=exit_code: write("Command exited with code %s\n" % c))
+                                terminal_window.after(0, show_prompt)
                         except Exception as e:
-                            terminal_window.after(0, lambda e=e: append_error("\nError executing command: %s\n" % e))
-                            terminal_window.after(0, add_new_prompt)
+                            terminal_window.after(0, lambda e=e: write("\nError executing command: %s\n" % e))
+                            terminal_window.after(0, show_prompt)
                         command_running = False
                         current_process = None
 
-                    def append_output(text):
-                        terminal_text.insert("end", text)
-                        terminal_text.see("end")
-                    
-                    def append_error(text):
-                        terminal_text.insert("end", text)
-                        terminal_text.see("end")
-                    
-                    def add_new_prompt():
-                        nonlocal input_pos
-                        terminal_text.insert("end", prompt)
-                        input_pos = terminal_text.index("end-1c")
-                        terminal_text.mark_set("input_mark", input_pos)
-                        terminal_text.see("end")
-                    
                     # in its own thread, so the window never freezes
-                    command_thread = threading.Thread(target=run_command)
-                    command_thread.daemon = True
-                    command_thread.start()
-                
+                    threading.Thread(target=run_command, args=(cwd,), daemon=True).start()
+
                 def copy_selected_text():
-                    """Copies the selected text."""
                     try:
                         selected_text = terminal_text.get("sel.first", "sel.last")
-                        terminal_window.clipboard_clear()
-                        terminal_window.clipboard_append(selected_text)
-                        return True
-                    except:
+                    except tk.TclError:
                         return False
-                
-                def paste_and_execute():
-                    """Pastes the clipboard after the prompt and runs it (Paste & Execute)."""
-                    try:
-                        clipboard_text = terminal_window.clipboard_get()
-                        
-                        cursor_pos = terminal_text.index("insert")
-                        if terminal_text.compare(cursor_pos, "<", "input_mark"):
-                            terminal_text.mark_set("insert", "end")
-                        
-                        terminal_text.insert("insert", clipboard_text)
-                        terminal_text.see("end")
-                        
-                        command = get_command()
-                        if command.strip():
-                            execute_command(command.strip())
-                        return True
-                    except:
-                        return False
-                
+                    terminal_window.clipboard_clear()
+                    terminal_window.clipboard_append(selected_text)
+                    return True
+
                 def paste_from_clipboard():
                     """Pastes the clipboard, only after the prompt."""
                     try:
                         clipboard_text = terminal_window.clipboard_get()
-                        
-                        cursor_pos = terminal_text.index("insert")
-                        if terminal_text.compare(cursor_pos, "<", "input_mark"):
-                            terminal_text.mark_set("insert", "end")
-                        
-                        terminal_text.insert("insert", clipboard_text)
-                        terminal_text.see("end")
-                        return True
-                    except:
+                    except tk.TclError:
                         return False
-                
+                    if terminal_text.compare("insert", "<", "input_mark"):
+                        terminal_text.mark_set("insert", "end")
+                    terminal_text.insert("insert", clipboard_text)
+                    terminal_text.see("end")
+                    return True
+
+                def paste_and_execute():
+                    """Pastes the clipboard after the prompt and runs it (Paste & Execute)."""
+                    if paste_from_clipboard():
+                        command = get_command()
+                        if command.strip():
+                            execute_command(command.strip())
+
                 context_menu = tk.Menu(terminal_text, tearoff=0)
                 context_menu.add_command(label="Copy", command=copy_selected_text)
                 context_menu.add_command(label="Paste", command=paste_from_clipboard)
@@ -82076,50 +81777,38 @@ def bitpack_tool_w95var():
                         context_menu.tk_popup(event.x_root, event.y_root)
                     finally:
                         context_menu.grab_release()
-        
-                terminal_text.bind("<Button-3>", show_context_menu)
-                
+
                 def key_press(event):
                     nonlocal history_index
-                    
                     if getattr(terminal_text, "_repair_busy", False):   # while a repair command works: no typing
                         return "break"
-                    
-                    # Ctrl+C: copy the selection, or stop the running command
-                    if (event.state & 0x4) and event.keysym.lower() == "c":
+                    if (event.state & 0x4) and event.keysym.lower() == "c":     # Ctrl+C: copy, or stop the command
                         if not copy_selected_text():
                             stop_current_process()
                         return "break"
-                    
-                    # Ctrl+V: paste
                     if (event.state & 0x4) and event.keysym.lower() == "v":
                         paste_from_clipboard()
                         return "break"
-                    
-                    # the cursor stays after the prompt
-                    cursor_pos = terminal_text.index("insert")
-                    if terminal_text.compare(cursor_pos, "<", "input_mark"):
+                    if terminal_text.compare("insert", "<", "input_mark"):    # the cursor stays after the prompt
                         terminal_text.mark_set("insert", "end")
                         return "break"
-                    
-                    if event.keysym == "Return":
+                    if event.keysym in ("Return", "KP_Enter"):
                         command = get_command()
                         if command.strip():
                             execute_command(command.strip())
+                        else:
+                            write("\n")
+                            show_prompt()
                         return "break"
-                    
-                    elif event.keysym == "BackSpace":
-                        cursor_pos = terminal_text.index("insert")
-                        if terminal_text.compare(cursor_pos, "<=", "input_mark"):
+                    if event.keysym == "BackSpace":
+                        if terminal_text.compare("insert", "<=", "input_mark"):
                             return "break"
-                    
                     elif event.keysym == "Up":
                         if command_history and history_index > 0:
                             history_index -= 1
                             terminal_text.delete("input_mark", "end-1c")
                             terminal_text.insert("input_mark", command_history[history_index])
                         return "break"
-                    
                     elif event.keysym == "Down":
                         if command_history and history_index < len(command_history) - 1:
                             history_index += 1
@@ -82129,48 +81818,41 @@ def bitpack_tool_w95var():
                             history_index = len(command_history)
                             terminal_text.delete("input_mark", "end-1c")
                         return "break"
-                    
                     elif event.keysym == "Home":
                         terminal_text.mark_set("insert", "input_mark")
                         return "break"
-                
+
                 def delete_check(event):
                     """Nothing before the prompt can be deleted."""
-                    try:
-                        if event.keysym == 'BackSpace':
-                            cursor_pos = terminal_text.index("insert")
-                            if terminal_text.compare(cursor_pos, "<=", "input_mark"):
+                    if event.keysym == "BackSpace":
+                        if terminal_text.compare("insert", "<=", "input_mark"):
+                            return "break"
+                    elif event.keysym in ("Delete", "KP_Delete"):
+                        try:
+                            if terminal_text.compare("sel.first", "<", "input_mark"):
                                 return "break"
-                        elif event.keysym in ['Delete', 'KP_Delete']:
-                            try:
-                                sel_start = terminal_text.index("sel.first")
-                                if terminal_text.compare(sel_start, "<", "input_mark"):
-                                    return "break"
-                            except:
-                                cursor_pos = terminal_text.index("insert")
-                                if terminal_text.compare(cursor_pos, "<", "input_mark"):
-                                    return "break"
-                    except:
-                        pass
-                
+                        except tk.TclError:
+                            if terminal_text.compare("insert", "<", "input_mark"):
+                                return "break"
+
                 def on_window_close():
                     stop_current_process()
                     self.close_window("Command Prompt", terminal_window)
-                
+
                 terminal_text.bind("<Key>", key_press)
                 terminal_text.bind("<KeyPress-BackSpace>", delete_check)
                 terminal_text.bind("<KeyPress-Delete>", delete_check)
                 terminal_text.bind("<KeyPress-KP_Delete>", delete_check)
                 terminal_text.bind("<Button-3>", show_context_menu)
-                
                 terminal_text.focus_set()
-                
+
                 self.add_window_to_taskbar("Command Prompt", terminal_window)
                 terminal_window.protocol("WM_DELETE_WINDOW", on_window_close)
-                
-                terminal_window.bind("<Map>", lambda e: terminal_text.focus_set())
-                terminal_window.bind("<FocusIn>", lambda e: terminal_text.focus_set())
-                
+                # add="+": the taskbar handlers of the desktop on this window stay (they were replaced before)
+                terminal_window.bind("<Map>", lambda e: terminal_text.focus_set(), add="+")
+                terminal_window.bind("<FocusIn>", lambda e: terminal_text.focus_set()
+                                     if e.widget is terminal_window else None, add="+")
+                                     
             def create_excel_lite(self, file_path=None):
                 """Excel Lite: the same code as the Excel Lite account, kept here in w95dist."""
                 def excel_lite_95(master=None, desk=None, file_path=None):
@@ -83495,38 +83177,14 @@ def bitpack_tool_w95var():
                             root.after(30, self._apply_taskbar_style)
 
                         def _apply_taskbar_style(self, attempt=0):
-                            root = self.root
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                            except (ImportError, AttributeError):
-                                return                                      # not Windows
-                            try:
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if not hwnd:
-                                    raise OSError("the window is not there yet")
-                                style = user32.GetWindowLongW(hwnd, -20)
-                                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                            except Exception:
-                                if attempt < 6:
-                                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                                return
-                            root.withdraw()
-                            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                            if attempt < 3:
-                                root.after(400, lambda: self._check_taskbar(attempt + 1))
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _check_taskbar(self, attempt):
-                            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                            root = self.root
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                                    self._apply_taskbar_style(attempt)
-                            except Exception:
-                                pass
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _on_map(self, event):
                             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -83569,14 +83227,10 @@ def bitpack_tool_w95var():
                                 else:
                                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                                     if IS_WINDOWS:
-                                        try:
-                                            import ctypes
-                                            from ctypes import wintypes
-                                            rect = wintypes.RECT()
-                                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                                        except Exception:
-                                            pass
+                                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                                        area = work_area() if work_area is not None else None
+                                        if area:
+                                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                             self.maximized = not self.maximized
                             if hasattr(self, "btn_max"):
@@ -85625,7 +85279,19 @@ def bitpack_tool_w95var():
                         app.root.mainloop()
                     return app
 
-                excel_lite_95(self.rootW95dist, desk=self, file_path=file_path)
+                app = getattr(self, "_excel_app", None)
+                try:
+                    alive = app is not None and bool(app.root.winfo_exists())
+                except tk.TclError:
+                    alive = False
+                if alive:                                    # already open: brought forward, the file opens there
+                    app.root.deiconify()
+                    app.root.lift()
+                    app.root.focus_force()
+                    if file_path and app.confirm_discard():
+                        app.load_file(file_path)
+                    return
+                self._excel_app = excel_lite_95(self.rootW95dist, desk=self, file_path=file_path)
 
             '''
             def create_excel_lite(self, file_path=None):
@@ -86320,47 +85986,20 @@ def bitpack_tool_w95var():
                     return file_types.get(ext, f"{ext[1:].upper() if ext else 'Unknown'} File")
                 
                 def open_selected():
+                    """A folder opens here; a file opens in the program of Bitpack Desktop made for it."""
                     selected = file_list.selection()
                     if not selected:
                         return
-                    
-                    # Get the first selected item
-                    item = selected[0]
-                    values = file_list.item(item, "values")
-                    item_name = values[0]
-                    item_type = values[1]
+                    item_name = file_list.item(selected[0], "values")[0]
                     item_path = os.path.join(path, item_name)
-                    
-                    if item_type == "Folder":
-                        # Navigate to the selected folder
+                    if os.path.isdir(item_path):
                         navigate_to_path(item_path)
                     else:
-                        # For files, try to open with default application
-                        try:
-                            if os.name == 'nt':  # Windows
-                                os.startfile(item_path)
-                            else:  # Linux/Mac
-                                subprocess.run(['xdg-open', item_path], check=True)
-                        except Exception as e:
-                            messagebox.showerror("Error", f"Could not open file: {str(e)}")
-                            # Offer to open with text editor
-                            if messagebox.askyesno("Open with Text Editor", 
-                                                  "Would you like to open this file with Text Editor?"):
-                                open_with_text_editor(item_name)
-                
+                        self.open_file_in_desktop(item_path)
+
                 def open_with_text_editor(filename):
                     """Open the selected file with the Text Editor"""
-                    file_path = os.path.join(path, filename)
-                    try:
-                        with open(file_path, 'r', encoding='utf-8') as file:
-                            content = file.read()
-                            
-                            # Create a new text editor window
-                            self.create_text_editor_with_content(content, filename, file_path)
-                    except UnicodeDecodeError:
-                        messagebox.showerror("Error", "Cannot open binary file with Text Editor")
-                    except Exception as e:
-                        messagebox.showerror("Error", f"Error opening file: {str(e)}")
+                    self.open_in_text_editor(os.path.join(path, filename))
                 
                 def create_new_folder():
                     """Create a new folder in the current directory"""
@@ -86511,6 +86150,66 @@ def bitpack_tool_w95var():
                 # Initial file listing
                 refresh_view()
 
+            # ----- My Computer: a file opens in the program of this desktop made for it ---------------------------
+            DESKTOP_OPENERS = (((".txt", ".py", ".pyw", ".ini", ".cfg", ".log", ".md", ".json", ".xml", ".sql",
+                                 ".bat", ".cmd", ".ps1", ".css", ".js", ".yaml", ".yml", ".toml"), "text"),
+                               ((".html", ".htm"), "internet"),
+                               ((".xlsx", ".xlsm", ".csv"), "excel"),
+                               ((".docx", ".doc"), "word"),
+                               ((".png", ".bmp", ".gif", ".jpg", ".jpeg"), "paint"))
+            TEXT_EDITOR_LIMIT = 5 * 1024 * 1024                  # larger text files: too big for the Text Editor
+
+            def open_file_in_desktop(self, path):
+                """Opens a file in Bitpack Desktop: Text Editor, Internet Explorer, Excel Lite, Word Lite or Paint
+                Lite (no Windows program is started). Another file that holds text opens in the Text Editor."""
+                ext = os.path.splitext(path)[1].lower()
+                kind = next((k for extensions, k in self.DESKTOP_OPENERS if ext in extensions), None)
+                if kind == "internet":
+                    self.create_internet_explorer(path)
+                elif kind == "excel":
+                    self.create_excel_lite(path)
+                elif kind == "word":
+                    self.create_word_lite(path)
+                elif kind == "paint":
+                    self.create_paint_app(path)
+                elif kind == "text" or self._looks_like_text(path):
+                    self.open_in_text_editor(path)
+                else:
+                    messagebox.showinfo("My Computer", "There is no program in Bitpack Desktop for %s files:\n%s"
+                                        % (ext.upper().lstrip(".") or "these", os.path.basename(path)))
+
+            @staticmethod
+            def _looks_like_text(path):
+                try:
+                    with open(path, "rb") as fh:
+                        head = fh.read(4096)
+                except OSError:
+                    return False
+                return bool(head) and b"\x00" not in head
+
+            def open_in_text_editor(self, path):
+                """A text file in the Text Editor: its own encoding (UTF-8, else Windows-1250, else Latin-1)."""
+                try:
+                    if os.path.getsize(path) > self.TEXT_EDITOR_LIMIT:
+                        messagebox.showinfo("Text Editor", "%s is larger than %d MB: too big for the Text Editor."
+                                            % (os.path.basename(path), self.TEXT_EDITOR_LIMIT // (1024 * 1024)))
+                        return
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                except OSError as exc:
+                    messagebox.showerror("Text Editor", "The file could not be opened:\n%s" % exc)
+                    return
+                if b"\x00" in data[:4096]:
+                    messagebox.showinfo("Text Editor", "%s is not a text file." % os.path.basename(path))
+                    return
+                for encoding in ("utf-8-sig", "cp1250", "latin-1"):
+                    try:
+                        content = data.decode(encoding)
+                        break
+                    except UnicodeDecodeError:
+                        continue
+                self.create_text_editor_with_content(content.replace("\r\n", "\n"), os.path.basename(path), path)
+
             def create_text_editor_with_content(self, content, filename, file_path=None):
                 """Create a text editor window with predefined content"""
                 editor_window = tk.Toplevel(self.rootW95dist)
@@ -86563,7 +86262,7 @@ def bitpack_tool_w95var():
                 def save_file():
                     try:
                         with open(file_path, 'w', encoding='utf-8') as file:
-                            content = text_area.get(1.0, tk.END)
+                            content = text_area.get("1.0", "end-1c")
                             file.write(content)
                             messagebox.showinfo("Success", "File saved successfully!")
                     except Exception as e:
@@ -86577,7 +86276,7 @@ def bitpack_tool_w95var():
                     if file_path_new:
                         try:
                             with open(file_path_new, 'w', encoding='utf-8') as file:
-                                content = text_area.get(1.0, tk.END)
+                                content = text_area.get("1.0", "end-1c")
                                 file.write(content)
                                 nonlocal file_path
                                 file_path = file_path_new
@@ -86666,7 +86365,7 @@ def bitpack_tool_w95var():
                     if file_path:
                         try:
                             with open(file_path, 'w', encoding='utf-8') as file:
-                                content = text_area.get(1.0, tk.END)
+                                content = text_area.get("1.0", "end-1c")
                                 file.write(content)
                                 editor_window.title(f"Text Editor - {file_path}")
                                 messagebox.showinfo("Success", "File saved successfully!")
@@ -87193,8 +86892,8 @@ def bitpack_tool_w95var():
                                     font=("MS Sans Serif", 8),
                                     bg="#c0c0c0", relief="raised", bd=2,
                                     command=lambda: self.start_port_scan(ip_entry.get(), 
-                                                                       int(port_start_entry.get()), 
-                                                                       int(port_end_entry.get()), 
+                                                                       port_start_entry.get(), 
+                                                                       port_end_entry.get(), 
                                                                        scanner_text))
                 scan_btn.pack(side="left", padx=10)
                 
@@ -87249,87 +86948,177 @@ def bitpack_tool_w95var():
                 # Initial load
                 self.update_network_info(stats_text, conn_text, traffic_text, bandwidth_text)
                 
-                # Simulate real network data initially
-                self.simulate_network_data(traffic_text)
+                # the graph starts with the first real measurement (it showed invented values before)
+                traffic_text.config(state="normal")
+                traffic_text.insert("end", "Network traffic, one line a second.\n"
+                                           "Press Start Monitoring to begin.\n\n")
+                traffic_text.config(state="disabled")
                 
                 self.add_window_to_taskbar("Network Monitor", net_window)
                 net_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Network Monitor", net_window))
                 
                 self.make_window_draggable(net_window, title_bar)
             
-            def simulate_network_data(self, traffic_text):
-                """Simulate some initial network traffic data for better UI appearance"""
-                timestamp = datetime.now() - timedelta(seconds=10)
-                
-                # Add some simulated data to history
-                for i in range(10):
-                    timestamp += timedelta(seconds=1)
-                    ts_str = timestamp.strftime("%H:%M:%S")
-                    
-                    # Generate some random data for demo purposes
-                    bytes_sent = random.randint(1024, 10240)
-                    bytes_recv = random.randint(2048, 20480)
-                    
-                    self.network_history.append({
-                        'time': ts_str,
-                        'bytes_sent': i * bytes_sent,
-                        'bytes_recv': i * bytes_recv,
-                        'packets_sent': i * 10,
-                        'packets_recv': i * 20
-                    })
-                    
-                    if i > 0:
-                        prev = self.network_history[i-1]
-                        curr = self.network_history[i]
-                        
-                        bytes_sent_rate = curr['bytes_sent'] - prev['bytes_sent']
-                        bytes_recv_rate = curr['bytes_recv'] - prev['bytes_recv']
-                        
-                        # Create simple ASCII graph
-                        max_rate = max(bytes_sent_rate, bytes_recv_rate, 1024)
-                        sent_bar = "█" * int((bytes_sent_rate / max_rate) * 40)
-                        recv_bar = "█" * int((bytes_recv_rate / max_rate) * 40)
-                        
-                        display_text = f"{ts_str} | UP: {sent_bar:<40} {bytes_sent_rate:>8} B/s\n"
-                        display_text += f"        | DN: {recv_bar:<40} {bytes_recv_rate:>8} B/s\n"
-                        
-                        traffic_text.config(state="normal")
-                        traffic_text.insert(tk.END, display_text)
-                        
-                traffic_text.config(state="disabled")
-            
             def start_port_scan(self, target_ip, start_port, end_port, result_text):
-                result_text.config(state="normal")
-                result_text.delete(1.0, tk.END)
-                result_text.insert(1.0, f"Starting port scan on {target_ip}...\n")
-                result_text.insert(tk.END, f"Scanning ports {start_port}-{end_port}\n")
-                result_text.insert(tk.END, "=" * 50 + "\n")
-                
-                def scan_ports():
-                    open_ports = []
-                    for port in range(start_port, min(end_port + 1, start_port + 100)):  # Limit scan range
+                """Port Scanner: up to 1024 ports at a time, 64 checked together. The connections are made in a thread;
+                the window shows the open ports as they are found (only the window's own loop writes into it)."""
+                import queue as _queue
+                import socket as _socket
+                import threading as _threading
+                from concurrent.futures import ThreadPoolExecutor
+                LIMIT = 1024
+
+                def write(text, clear=False):
+                    result_text.config(state="normal")
+                    if clear:
+                        result_text.delete("1.0", "end")
+                    result_text.insert("end", text)
+                    result_text.see("end")
+                    result_text.config(state="disabled")
+
+                if getattr(self, "_port_scan_running", False):
+                    write("A scan is already running: wait until it ends.\n")
+                    return
+                host = (target_ip or "").strip()
+                try:
+                    first, last = int(str(start_port).strip()), int(str(end_port).strip())
+                    if not (1 <= first <= last <= 65535):
+                        raise ValueError
+                except ValueError:
+                    write("The ports must be whole numbers from 1 to 65535, the first not larger than the last.\n",
+                          clear=True)
+                    return
+                if not host:
+                    write("Type the address (IP or name) to scan.\n", clear=True)
+                    return
+                note = ""
+                if last - first + 1 > LIMIT:
+                    last = first + LIMIT - 1
+                    note = " (at most %d ports at a time: %d-%d)" % (LIMIT, first, last)
+                write("Starting port scan on %s...\nScanning ports %d-%d%s\n%s\n" % (host, first, last, note, "=" * 50),
+                      clear=True)
+                results = _queue.Queue()
+
+                def worker():
+                    try:
+                        address = _socket.gethostbyname(host)
+                    except OSError as exc:
+                        results.put(("error", str(exc)))
+                        results.put(("done", None))
+                        return
+
+                    def probe(port):
+                        sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+                        sock.settimeout(0.3)
                         try:
-                            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                            sock.settimeout(0.1)
-                            result = sock.connect_ex((target_ip, port))
-                            if result == 0:
-                                open_ports.append(port)
-                                result_text.insert(tk.END, f"Port {port}: OPEN\n")
-                                result_text.see(tk.END)
-                                result_text.update()
+                            return port, sock.connect_ex((address, port)) == 0
+                        except OSError:
+                            return port, False
+                        finally:
                             sock.close()
-                        except:
-                            pass
-                    
-                    result_text.insert(tk.END, f"\nScan completed. Found {len(open_ports)} open ports.\n")
-                    if open_ports:
-                        result_text.insert(tk.END, f"Open ports: {', '.join(map(str, open_ports))}\n")
-                
-                # Run scan in thread to prevent UI freezing
-                scan_thread = threading.Thread(target=scan_ports, daemon=True)
-                result_text.config(state="disabled")
-                scan_thread.start()
-            
+                    with ThreadPoolExecutor(max_workers=64) as pool:
+                        for port, is_open in pool.map(probe, range(first, last + 1)):
+                            if is_open:
+                                results.put(("open", port))
+                    results.put(("done", None))
+
+                found = []
+                self._port_scan_running = True
+                _threading.Thread(target=worker, daemon=True).start()
+
+                def poll():
+                    try:
+                        while True:
+                            kind, value = results.get_nowait()
+                            if kind == "open":
+                                found.append(value)
+                                write("Port %d: OPEN\n" % value)
+                            elif kind == "error":
+                                write("The address could not be found: %s\n" % value)
+                            elif kind == "done":
+                                self._port_scan_running = False
+                                write("\nScan completed. Found %d open port(s).\n" % len(found))
+                                if found:
+                                    write("Open ports: %s\n" % ", ".join(str(p) for p in found))
+                                return
+                    except _queue.Empty:
+                        pass
+                    except tk.TclError:                              # the window was closed
+                        self._port_scan_running = False
+                        return
+                    try:
+                        result_text.after(100, poll)
+                    except tk.TclError:
+                        self._port_scan_running = False
+                poll()
+
+            def toggle_network_monitoring(self, button, traffic_text):
+                """Start / Stop Monitoring: one measurement a second, drawn by the window's own loop."""
+                job = getattr(self, "_net_monitor_job", None)
+                if job is not None:
+                    try:
+                        self.rootW95dist.after_cancel(job)
+                    except tk.TclError:
+                        pass
+                    self._net_monitor_job = None
+                    button.config(text="Start Monitoring")
+                    return
+                button.config(text="Stop Monitoring")
+                self._net_last = None
+                self.start_network_monitoring(traffic_text, button)
+
+            def start_network_monitoring(self, traffic_text, button=None):
+                """One measurement of the network traffic (then again in a second, while monitoring is on)."""
+                self._net_monitor_job = None
+                try:
+                    if not traffic_text.winfo_exists():
+                        return
+                    net_io = psutil.net_io_counters()
+                except (tk.TclError, AttributeError) as exc:
+                    if not isinstance(exc, tk.TclError):
+                        traffic_text.config(state="normal")
+                        traffic_text.insert("end", "Monitoring is not available: %s\n" % exc)
+                        traffic_text.config(state="disabled")
+                        if button is not None:
+                            button.config(text="Start Monitoring")
+                    return
+                timestamp = datetime.now().strftime("%H:%M:%S")
+                sample = {"time": timestamp, "bytes_sent": net_io.bytes_sent, "bytes_recv": net_io.bytes_recv,
+                          "packets_sent": net_io.packets_sent, "packets_recv": net_io.packets_recv}
+                self.network_history.append(sample)
+                del self.network_history[:-100]
+                last, self._net_last = getattr(self, "_net_last", None), sample
+                if last is not None:
+                    sent = max(0, sample["bytes_sent"] - last["bytes_sent"])
+                    recv = max(0, sample["bytes_recv"] - last["bytes_recv"])
+                    top = max(sent, recv, 1024)
+                    text = "%s | UP: %-40s %8d B/s\n        | DN: %-40s %8d B/s\n" % (
+                        timestamp, "\u2588" * int(sent * 40 / top), sent, "\u2588" * int(recv * 40 / top), recv)
+                    traffic_text.config(state="normal")
+                    traffic_text.insert("end", text)
+                    lines = int(traffic_text.index("end-1c").split(".")[0])
+                    if lines > 200:
+                        traffic_text.delete("1.0", "%d.0" % (lines - 200))
+                    traffic_text.see("end")
+                    traffic_text.config(state="disabled")
+                self._net_monitor_job = self.rootW95dist.after(1000, lambda: self.start_network_monitoring(traffic_text,
+                                                                                                           button))
+
+            def export_network_data(self):
+                import json
+                if not self.network_history:
+                    messagebox.showinfo("Export", "No network data to export: press Start Monitoring first.")
+                    return
+                filename = filedialog.asksaveasfilename(defaultextension=".json",
+                                                        filetypes=[("JSON files", "*.json"), ("All files", "*.*")])
+                if filename:
+                    try:
+                        with open(filename, "w", encoding="utf-8") as f:
+                            json.dump(self.network_history, f, indent=2)
+                        messagebox.showinfo("Export", "Network data exported to %s" % filename)
+                    except OSError as e:
+                        messagebox.showerror("Export Error", "Could not export data: %s" % e)
+                        
             def toggle_network_monitoring(self, button, traffic_text):
                 if not self.monitoring_active:
                     self.monitoring_active = True
@@ -87412,6 +87201,7 @@ def bitpack_tool_w95var():
                         messagebox.showerror("Export Error", f"Could not export data: {str(e)}")
             
             def update_network_info(self, stats_text, conn_text, traffic_text, bandwidth_text):
+                import socket
                 try:
                     # Clear previous content
                     stats_text.config(state="normal")
@@ -87805,207 +87595,165 @@ def bitpack_tool_w95var():
                 # Initial load
                 self.update_hardware_info(system_text, cpu_text, memory_text, storage_text, process_text, "memory")
                 
-                # Simulate performance data
-                self.simulate_performance_data(perf_text)
+                # the monitor starts with the first real measurement (it showed invented values before)
+                perf_text.config(state="normal")
+                perf_text.insert("end", "Processor, memory, disk and network, one block a second.\n"
+                                        "Press Start Performance Monitor to begin.\n\n")
+                perf_text.config(state="disabled")
                 
                 self.add_window_to_taskbar("Hardware Info", hw_window)
                 hw_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Hardware Info", hw_window))
                 
                 self.make_window_draggable(hw_window, title_bar)
             
-            def simulate_performance_data(self, perf_text):
-                """Simulate some initial performance data for better UI appearance"""
-                timestamp = datetime.now() - timedelta(seconds=10)
-                
-                perf_text.config(state="normal")
-                perf_text.insert(tk.END, "Performance Monitor Initialized\n")
-                perf_text.insert(tk.END, "=" * 60 + "\n")
-                
-                # Add some simulated data
-                for i in range(10):
-                    timestamp += timedelta(seconds=1)
-                    ts_str = timestamp.strftime("%H:%M:%S")
-                    
-                    # Generate random performance data
-                    cpu_percent = random.uniform(10, 60)
-                    memory_percent = random.uniform(40, 80)
-                    cpu_freq = random.uniform(2000, 3200)
-                    disk_read = random.randint(50, 500) * 1024
-                    disk_write = random.randint(20, 200) * 1024
-                    net_sent = random.randint(10, 100) * 1024
-                    net_recv = random.randint(50, 500) * 1024
-                    
-                    # Store in history
-                    self.cpu_history.append({
-                        'time': ts_str,
-                        'cpu_percent': cpu_percent,
-                        'cpu_freq': cpu_freq,
-                        'memory_percent': memory_percent,
-                        'memory_used': memory_percent * 8000000000 / 100,  # Simulate 8GB RAM
-                        'disk_read': i * disk_read,
-                        'disk_write': i * disk_write,
-                        'net_sent': i * net_sent,
-                        'net_recv': i * net_recv
-                    })
-                    
-                    # Create ASCII graphs
-                    cpu_bar = "█" * int(cpu_percent / 2.5)  # Scale to 40 chars max
-                    memory_bar = "█" * int(memory_percent / 2.5)
-                    
-                    display_text = f"{ts_str} │ CPU: {cpu_bar:<40} {cpu_percent:>6.1f}%\n"
-                    display_text += f"        │ MEM: {memory_bar:<40} {memory_percent:>6.1f}%\n"
-                    display_text += f"        │ FREQ: {cpu_freq:>4.0f} MHz\n"
-                    
-                    if i > 0:
-                        prev = self.cpu_history[i-1]
-                        curr = self.cpu_history[i]
-                        
-                        disk_read_rate = curr['disk_read'] - prev['disk_read']
-                        disk_write_rate = curr['disk_write'] - prev['disk_write']
-                        display_text += f"        │ DISK: R:{disk_read_rate/1024:>6.0f}KB/s W:{disk_write_rate/1024:>6.0f}KB/s\n"
-                        
-                        net_sent_rate = curr['net_sent'] - prev['net_sent']
-                        net_recv_rate = curr['net_recv'] - prev['net_recv']
-                        display_text += f"        │ NET:  ↑{net_sent_rate/1024:>6.0f}KB/s ↓{net_recv_rate/1024:>6.0f}KB/s\n"
-                    
-                    display_text += "        │" + "─" * 50 + "\n"
-                    
-                    perf_text.insert(tk.END, display_text)
-                    perf_text.config(state="disabled")
-            
             def toggle_performance_monitoring(self, button, perf_text):
-                if not self.monitoring_active:
-                    self.monitoring_active = True
-                    button.config(text="Stop Performance Monitor")
-                    self.start_performance_monitoring(perf_text)
-                else:
-                    self.monitoring_active = False
+                """Start / Stop Performance Monitor: one block a second, drawn by the window's own loop."""
+                job = getattr(self, "_perf_monitor_job", None)
+                if job is not None:
+                    try:
+                        self.rootW95dist.after_cancel(job)
+                    except tk.TclError:
+                        pass
+                    self._perf_monitor_job = None
                     button.config(text="Start Performance Monitor")
-            
-            def start_performance_monitoring(self, perf_text):
-                def monitor():
+                    return
+                button.config(text="Stop Performance Monitor")
+                self._perf_last = None
+                try:
+                    psutil.cpu_percent(interval=None)                # (the first reading starts the measurement)
+                except AttributeError:
+                    pass
+                perf_text.config(state="normal")
+                perf_text.insert("end", "Performance Monitor Started\n" + "=" * 60 + "\n")
+                perf_text.config(state="disabled")
+                self._perf_monitor_job = self.rootW95dist.after(1000, lambda: self.start_performance_monitoring(
+                    perf_text, button))
+
+            def start_performance_monitoring(self, perf_text, button=None):
+                """One block of the performance monitor (then again in a second, while it is on)."""
+                self._perf_monitor_job = None
+                try:
+                    if not perf_text.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                try:
+                    cpu_percent = psutil.cpu_percent(interval=None)
+                    cpu_freq = psutil.cpu_freq()
+                    memory = psutil.virtual_memory()
+                    disk_io = psutil.disk_io_counters()
+                    net_io = psutil.net_io_counters()
+                except Exception as exc:
                     perf_text.config(state="normal")
-                    perf_text.insert(tk.END, "Performance Monitor Started\n")
-                    perf_text.insert(tk.END, "=" * 60 + "\n")
-                    
-                    while self.monitoring_active:
-                        try:
-                            timestamp = datetime.now().strftime("%H:%M:%S")
-                            
-                            # CPU usage
-                            cpu_percent = psutil.cpu_percent(interval=0.1)
-                            cpu_freq = psutil.cpu_freq()
-                            
-                            # Memory usage
-                            memory = psutil.virtual_memory()
-                            
-                            # Disk I/O
-                            disk_io = psutil.disk_io_counters()
-                            
-                            # Network I/O
-                            net_io = psutil.net_io_counters()
-                            
-                            # Store history
-                            perf_data = {
-                                'time': timestamp,
-                                'cpu_percent': cpu_percent,
-                                'cpu_freq': cpu_freq.current if cpu_freq else 0,
-                                'memory_percent': memory.percent,
-                                'memory_used': memory.used,
-                                'disk_read': disk_io.read_bytes if disk_io else 0,
-                                'disk_write': disk_io.write_bytes if disk_io else 0,
-                                'net_sent': net_io.bytes_sent,
-                                'net_recv': net_io.bytes_recv
-                            }
-                            
-                            self.cpu_history.append(perf_data)
-                            if len(self.cpu_history) > 100:
-                                self.cpu_history.pop(0)
-                            
-                            # Create ASCII graphs
-                            cpu_bar = "█" * int(cpu_percent / 2.5)  # Scale to 40 chars max
-                            memory_bar = "█" * int(memory.percent / 2.5)
-                            
-                            display_text = f"{timestamp} │ CPU: {cpu_bar:<40} {cpu_percent:>6.1f}%\n"
-                            display_text += f"        │ MEM: {memory_bar:<40} {memory.percent:>6.1f}%\n"
-                            
-                            if cpu_freq:
-                                display_text += f"        │ FREQ: {cpu_freq.current:>4.0f} MHz\n"
-                            
-                            # Calculate rates if we have previous data
-                            if len(self.cpu_history) >= 2:
-                                prev = self.cpu_history[-2]
-                                curr = self.cpu_history[-1]
-                                if disk_io:
-                                    disk_read_rate = curr['disk_read'] - prev['disk_read']
-                                    disk_write_rate = curr['disk_write'] - prev['disk_write']
-                                    display_text += f"        │ DISK: R:{disk_read_rate/1024:>6.0f}KB/s W:{disk_write_rate/1024:>6.0f}KB/s\n"
-                                
-                                net_sent_rate = curr['net_sent'] - prev['net_sent']
-                                net_recv_rate = curr['net_recv'] - prev['net_recv']
-                                display_text += f"        │ NET:  ↑{net_sent_rate/1024:>6.0f}KB/s ↓{net_recv_rate/1024:>6.0f}KB/s\n"
-                            
-                            display_text += "        │" + "─" * 50 + "\n"
-                            
-                            perf_text.insert(tk.END, display_text)
-                            perf_text.see(tk.END)
-                            perf_text.config(state="disabled")
-                            
-                            # Keep only last 200 lines
-                            lines = perf_text.get(1.0, tk.END).split('\n')
-                            if len(lines) > 200:
-                                perf_text.delete(1.0, f"{len(lines)-200}.0")
-                            
-                            time.sleep(1)
-                        except Exception as e:
-                            perf_text.insert(tk.END, f"Monitor error: {str(e)}\n")
-                            break
-                
-                monitor_thread = threading.Thread(target=monitor, daemon=True)
-                monitor_thread.start()
-                
+                    perf_text.insert("end", "Monitor error: %s\n" % exc)
+                    perf_text.config(state="disabled")
+                    if button is not None:
+                        button.config(text="Start Performance Monitor")
+                    return
+                timestamp = datetime.now().strftime("%H:%M:%S")
+                data = {"time": timestamp, "cpu_percent": cpu_percent, "cpu_freq": cpu_freq.current if cpu_freq else 0,
+                        "memory_percent": memory.percent, "memory_used": memory.used,
+                        "disk_read": disk_io.read_bytes if disk_io else 0, "disk_write": disk_io.write_bytes if disk_io else 0,
+                        "net_sent": net_io.bytes_sent, "net_recv": net_io.bytes_recv}
+                self.cpu_history.append(data)
+                del self.cpu_history[:-100]
+                text = "%s \u2502 CPU: %-40s %6.1f%%\n" % (timestamp, "\u2588" * int(cpu_percent / 2.5), cpu_percent)
+                text += "        \u2502 MEM: %-40s %6.1f%%\n" % ("\u2588" * int(memory.percent / 2.5), memory.percent)
+                if cpu_freq:
+                    text += "        \u2502 FREQ: %4.0f MHz\n" % cpu_freq.current
+                last, self._perf_last = getattr(self, "_perf_last", None), data
+                if last is not None:
+                    if disk_io:
+                        text += "        \u2502 DISK: R:%6.0fKB/s W:%6.0fKB/s\n" % (
+                            max(0, data["disk_read"] - last["disk_read"]) / 1024.0,
+                            max(0, data["disk_write"] - last["disk_write"]) / 1024.0)
+                    text += "        \u2502 NET:  \u2191%6.0fKB/s \u2193%6.0fKB/s\n" % (
+                        max(0, data["net_sent"] - last["net_sent"]) / 1024.0,
+                        max(0, data["net_recv"] - last["net_recv"]) / 1024.0)
+                text += "        \u2502" + "\u2500" * 50 + "\n"
+                perf_text.config(state="normal")
+                perf_text.insert("end", text)
+                lines = int(perf_text.index("end-1c").split(".")[0])
+                if lines > 200:
+                    perf_text.delete("1.0", "%d.0" % (lines - 200))
+                perf_text.see("end")
+                perf_text.config(state="disabled")
+                self._perf_monitor_job = self.rootW95dist.after(1000, lambda: self.start_performance_monitoring(
+                    perf_text, button))
+
             def run_cpu_benchmark(self, cpu_text):
-                def benchmark():
+                """CPU Benchmark: the prime numbers up to 10000, in steps drawn by the window's own loop."""
+                import time as _time
+                if getattr(self, "_benchmark_running", False):
+                    return
+                limit, step_size = 10000, 1000
+                state = {"n": 2, "primes": 0, "seconds": 0.0}
+
+                def write(text):
                     cpu_text.config(state="normal")
-                    cpu_text.insert(tk.END, "\n" + "="*50 + "\n")
-                    cpu_text.insert(tk.END, " RUNNING CPU BENCHMARK...\n")
-                    cpu_text.insert(tk.END, "="*50 + "\n")
-                    cpu_text.see(tk.END)
-                    cpu_text.update()
-                    
-                    # Simple CPU benchmark - calculate primes
-                    start_time = time.time()
-                    primes = []
-                    
-                    def is_prime(n):
-                        if n < 2:
-                            return False
-                        for i in range(2, int(n**0.5) + 1):
-                            if n % i == 0:
-                                return False
-                        return True
-                    
-                    # Find primes up to 10000
-                    for i in range(2, 10000):
-                        if is_prime(i):
-                            primes.append(i)
-                        if i % 1000 == 0:
-                            cpu_text.insert(tk.END, f"Progress: {i/10000*100:.0f}%\n")
-                            cpu_text.see(tk.END)
-                            cpu_text.update()
-                    
-                    end_time = time.time()
-                    duration = end_time - start_time
-                    
-                    cpu_text.insert(tk.END, f"\n BENCHMARK COMPLETED!\n")
-                    cpu_text.insert(tk.END, f"Found {len(primes)} primes in {duration:.2f} seconds\n")
-                    cpu_text.insert(tk.END, f"Performance Score: {10000/duration:.0f} ops/sec\n")
-                    cpu_text.insert(tk.END, "="*50 + "\n")
-                    cpu_text.see(tk.END)
+                    cpu_text.insert("end", text)
+                    cpu_text.see("end")
                     cpu_text.config(state="disabled")
+
+                def is_prime(n):
+                    if n < 2:
+                        return False
+                    for i in range(2, int(n ** 0.5) + 1):
+                        if n % i == 0:
+                            return False
+                    return True
+
+                def step():
+                    try:
+                        if not cpu_text.winfo_exists():
+                            self._benchmark_running = False
+                            return
+                        start = _time.perf_counter()
+                        stop = min(limit, state["n"] + step_size)
+                        state["primes"] += sum(1 for i in range(state["n"], stop) if is_prime(i))
+                        state["seconds"] += _time.perf_counter() - start
+                        state["n"] = stop
+                        write("Progress: %d%%\n" % (stop * 100 // limit))
+                        if stop < limit:
+                            cpu_text.after(1, step)
+                            return
+                        seconds = max(state["seconds"], 1e-6)
+                        write("\n BENCHMARK COMPLETED!\n")
+                        write("Found %d primes in %.3f seconds\n" % (state["primes"], seconds))
+                        write("Performance Score: %.0f numbers/sec\n" % (limit / seconds))
+                        write("=" * 50 + "\n")
+                    except tk.TclError:
+                        pass
+                    self._benchmark_running = False
+
+                self._benchmark_running = True
+                write("\n" + "=" * 50 + "\n RUNNING CPU BENCHMARK...\n" + "=" * 50 + "\n")
+                cpu_text.after(1, step)
                 
-                benchmark_thread = threading.Thread(target=benchmark, daemon=True)
-                benchmark_thread.start()
+            def _hw_identity(self):
+                """What platform.uname() gave Hardware Info (system, node, release, version, machine, processor),
+                from Python and the environment of Windows (no platform module on Windows)."""
+                import types
+                import socket as _socket
+                info = cpu_info()
+                if os.name == "nt":
+                    try:
+                        version = sys.getwindowsversion()
+                        major, minor, build = version.major, version.minor, version.build
+                    except AttributeError:
+                        major = minor = build = 0
+                    system = "Windows"
+                    release = "11" if build >= 22000 else ("10" if major >= 10 else "%d.%d" % (major, minor))
+                    version_text = "%d.%d.%d" % (major, minor, build)
+                else:
+                    system, release, version_text = sys.platform, "", ""
+                try:
+                    node = os.environ.get("COMPUTERNAME") or _socket.gethostname()
+                except OSError:
+                    node = "unknown"
+                processor = info["ident"] or cpu_name()
+                return types.SimpleNamespace(system=system, node=node, release=release, version=version_text,
+                                             machine=info["arch"] or "unknown", processor=processor)
             
             def export_hardware_report(self):
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -88022,7 +87770,7 @@ def bitpack_tool_w95var():
                             f.write(f"Generated: {datetime.now()}\n\n")
                             
                             # System info
-                            uname = platform.uname()
+                            uname = self._hw_identity()
                             f.write(f"System: {uname.system}\n")
                             f.write(f"Node: {uname.node}\n")
                             f.write(f"Release: {uname.release}\n")
@@ -88069,7 +87817,7 @@ def bitpack_tool_w95var():
                     process_text.delete(1.0, tk.END)
                     
                     # System Information
-                    uname = platform.uname()
+                    uname = self._hw_identity()
                     boot_time = datetime.fromtimestamp(psutil.boot_time())
                     uptime = datetime.now() - boot_time
                     
@@ -88369,178 +88117,572 @@ def bitpack_tool_w95var():
                     storage_text.insert(1.0, error_msg)
                     process_text.insert(1.0, error_msg)
                     
-            def create_paint_app(self):
+            def create_paint_app(self, file_path=None):
+                """Paint Lite: the drawing is a picture (Pillow) shown in the window, so what is saved is what is drawn.
+                File: New, Open (PNG, BMP, GIF, JPEG), Save, Save As (PNG, BMP, JPEG, GIF). Edit: Undo, Redo, Cut,
+                Copy, Paste, Select All, Clear Selection. Image: Attributes (size), Clear Image. Tools: Pencil, Brush,
+                Eraser, Fill, Select (drag a box; a pasted picture is dragged into place, then a click outside it
+                puts it down). Cut / Copy / Paste work inside Bitpack: the clipboard of Tk holds text only."""
+                try:
+                    from PIL import Image, ImageDraw, ImageTk
+                except ImportError:
+                    messagebox.showerror("Paint Lite", "Paint Lite is not available: the Pillow library is missing.")
+                    return
+                already = getattr(self, "_paint_open", None)
+                if already is not None and already(file_path):  # already open: brought forward, the file opens there
+                    return
+                TITLE = "Paint Lite"
+                FACE, NAVY, SHADOW = "#c0c0c0", "#000080", "#808080"
+                UI = ("MS Sans Serif", 8)
+                SAVE_TYPES = {".png": "PNG", ".bmp": "BMP", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF"}
+                MAX_SIDE = 4000
+                UNDO_STEPS = 30
+
                 paint_window = tk.Toplevel(self.rootW95dist)
-                paint_window.title("Paint Lite")
+                paint_window.title(TITLE)
                 paint_window.overrideredirect(True)
                 paint_window.geometry("800x600+200+50")
-                paint_window.configure(bg="#c0c0c0")
-                        
-                # Add Windows 95 style title bar
-                title_bar = tk.Frame(paint_window, bg="#000080", height=25)
+                paint_window.configure(bg=FACE)
+
+                title_bar = tk.Frame(paint_window, bg=NAVY, height=25)
                 title_bar.pack(fill="x", side="top")
-                title_label = tk.Label(title_bar, text="Paint Lite", fg="white", bg="#000080",
-                                      font=("MS Sans Serif", 8, "bold"))
+                title_label = tk.Label(title_bar, text=TITLE, fg="white", bg=NAVY, font=("MS Sans Serif", 8, "bold"))
                 title_label.pack(side="left", padx=5, pady=2)
-                
-                # Close button for title bar
-                close_button = tk.Button(title_bar, text="×", bg="#c0c0c0", fg="black",
-                                        font=("Arial", 8, "bold"), width=2, height=1,
-                                        relief="raised", bd=1,
-                                        command=lambda: self.close_window("Paint Lite", paint_window))
+                close_button = tk.Button(title_bar, text="×", bg=FACE, fg="black", font=("Arial", 8, "bold"), width=2,
+                                         height=1, relief="raised", bd=1, command=lambda: close())
                 close_button.pack(side="right", padx=2, pady=1)
-                
                 self.make_window_draggable(paint_window, title_bar)
-                
-                # Menu bar
+
                 menu_bar = tk.Menu(paint_window)
                 paint_window.config(menu=menu_bar)
-                
                 file_menu = tk.Menu(menu_bar, tearoff=0)
-                menu_bar.add_cascade(label="File", menu=file_menu)
-                
                 edit_menu = tk.Menu(menu_bar, tearoff=0)
-                menu_bar.add_cascade(label="Edit", menu=edit_menu)
-                
-                view_menu = tk.Menu(menu_bar, tearoff=0)
-                menu_bar.add_cascade(label="View", menu=view_menu)
-                
                 image_menu = tk.Menu(menu_bar, tearoff=0)
-                menu_bar.add_cascade(label="Image", menu=image_menu)
-                
-                colors_menu = tk.Menu(menu_bar, tearoff=0)
-                menu_bar.add_cascade(label="Colors", menu=colors_menu)
-                
                 help_menu = tk.Menu(menu_bar, tearoff=0)
-                menu_bar.add_cascade(label="Help", menu=help_menu)
-                help_menu.add_command(label="Help Topics", command=lambda: self.show_help("Paint"))
-                help_menu.add_separator()
-                help_menu.add_command(label="About Paint Lite", command=lambda: messagebox.showinfo("About Paint Lite", "\nVersion 1.0\n\nA simple paint application."))
-                
-                # Toolbar frame
-                toolbar_frame = tk.Frame(paint_window, bg="#c0c0c0", relief="raised", bd=2, height=50)
-                toolbar_frame.pack(fill="x")
-                toolbar_frame.pack_propagate(False)
-                
-                # Tool buttons
-                pencil_btn = tk.Button(toolbar_frame, text="Pencil", font=("MS Sans Serif", 8),
-                                      bg="#c0c0c0", relief="raised", bd=2,
-                                      command=lambda: self.select_paint_tool("pencil"))
-                pencil_btn.pack(side="left", padx=5, pady=5)
-                
-                brush_btn = tk.Button(toolbar_frame, text="Brush", font=("MS Sans Serif", 8),
-                                     bg="#c0c0c0", relief="raised", bd=2,
-                                     command=lambda: self.select_paint_tool("brush"))
-                brush_btn.pack(side="left", padx=5, pady=5)
-                
-                eraser_btn = tk.Button(toolbar_frame, text="Eraser", font=("MS Sans Serif", 8),
-                                      bg="#c0c0c0", relief="raised", bd=2,
-                                      command=lambda: self.select_paint_tool("eraser"))
-                eraser_btn.pack(side="left", padx=5, pady=5)
-                
-                # Size selector
-                size_frame = tk.Frame(toolbar_frame, bg="#c0c0c0")
-                size_frame.pack(side="left", padx=10)
-                
-                tk.Label(size_frame, text="Size:", bg="#c0c0c0", font=("MS Sans Serif", 8)).pack(side="left")
-                
-                size_var = tk.IntVar(value=2)
-                size_scale = tk.Scale(size_frame, from_=1, to=10, orient="horizontal",
-                                     variable=size_var, bg="#c0c0c0", font=("MS Sans Serif", 8),
-                                     command=lambda v: self.change_brush_size(int(v)))
-                size_scale.pack(side="left")
-                
-                # Clear button
-                clear_btn = tk.Button(toolbar_frame, text="Clear", font=("MS Sans Serif", 8), bg="#c0c0c0", relief="raised", bd=2, command=lambda: self.clear_canvas(canvas))
-                clear_btn.pack(side="right", padx=5, pady=5)
-                
-                # Color palette frame
-                colors_frame = tk.Frame(paint_window, bg="#c0c0c0", relief="raised", bd=2, height=40)
-                colors_frame.pack(fill="x")
-                colors_frame.pack_propagate(False)
-                
-                # Color buttons
-                colors = ["black", "white", "red", "green", "blue", "yellow", "orange", "purple", 
-                         "brown", "pink", "cyan", "magenta", "gray", "lightgreen", "navy", "maroon"]
-                
-                for color in colors:
-                    color_btn = tk.Button(colors_frame, bg=color, width=2, height=1,
-                                        relief="raised", bd=2,
-                                        command=lambda c=color: self.change_paint_color(c))
-                    color_btn.pack(side="left", padx=3, pady=5)
-                
-                # Custom color button
-                custom_color_btn = tk.Button(colors_frame, text="...", font=("MS Sans Serif", 8),
-                                           bg="#c0c0c0", relief="raised", bd=2,
-                                           command=self.choose_custom_color)
-                custom_color_btn.pack(side="left", padx=5, pady=5)
-                
-                # Status bar
-                status_bar = tk.Frame(paint_window, bg="#c0c0c0", relief="sunken", bd=1, height=25)
+                for label, menu in (("File", file_menu), ("Edit", edit_menu), ("Image", image_menu), ("Help", help_menu)):
+                    menu_bar.add_cascade(label=label, menu=menu)
+
+                toolbar = tk.Frame(paint_window, bg=FACE, relief="raised", bd=2, height=40)
+                toolbar.pack(fill="x")
+                toolbar.pack_propagate(False)
+                palette_bar = tk.Frame(paint_window, bg=FACE, relief="raised", bd=2, height=36)
+                palette_bar.pack(fill="x")
+                palette_bar.pack_propagate(False)
+                status_bar = tk.Frame(paint_window, bg=FACE, relief="sunken", bd=1, height=22)
                 status_bar.pack(side="bottom", fill="x")
                 status_bar.pack_propagate(False)
-                
-                status_label = tk.Label(status_bar, text="Ready", bg="#c0c0c0", font=("MS Sans Serif", 8))
-                status_label.pack(side="left", padx=5)
-                
-                coords_label = tk.Label(status_bar, text="", bg="#c0c0c0", font=("MS Sans Serif", 8))
+                status_label = tk.Label(status_bar, text="Ready", bg=FACE, font=UI, anchor="w")
+                status_label.pack(side="left", padx=5, fill="x", expand=True)
+                coords_label = tk.Label(status_bar, text="", bg=FACE, font=UI, width=24, anchor="e")
                 coords_label.pack(side="right", padx=5)
-                
-                # Canvas for drawing
-                canvas_frame = tk.Frame(paint_window, bg="white", relief="sunken", bd=2)
-                canvas_frame.pack(fill="both", expand=True, padx=5, pady=5)
-                
-                canvas = tk.Canvas(canvas_frame, bg="white", cursor="crosshair")
+
+                holder = tk.Frame(paint_window, bg=SHADOW, relief="sunken", bd=2)
+                holder.pack(fill="both", expand=True, padx=5, pady=5)
+                vbar = tk.Scrollbar(holder, orient="vertical")
+                vbar.pack(side="right", fill="y")
+                hbar = tk.Scrollbar(holder, orient="horizontal")
+                hbar.pack(side="bottom", fill="x")
+                canvas = tk.Canvas(holder, bg=SHADOW, highlightthickness=0, bd=0, cursor="crosshair",
+                                   xscrollcommand=hbar.set, yscrollcommand=vbar.set)
                 canvas.pack(fill="both", expand=True)
-                
-                # Drawing variables
-                self.paint_tool = "pencil"
-                self.old_x = None
-                self.old_y = None
-                
-                # Bind mouse events
-                canvas.bind("<Button-1>", lambda e: self.paint_start(e, canvas, coords_label))
-                canvas.bind("<B1-Motion>", lambda e: self.paint_move(e, canvas, coords_label, status_label))
-                canvas.bind("<ButtonRelease-1>", lambda e: self.paint_end(e, canvas, coords_label))
-                canvas.bind("<Motion>", lambda e: self.update_coords(e, coords_label))
-                
-                # File menu commands
-                file_menu.add_command(label="New", command=lambda: self.clear_canvas(canvas))
-                
-                def save_drawing():
-                    file_path = filedialog.asksaveasfilename(
-                        defaultextension=".png",
-                        filetypes=[("PNG files", "*.png"), ("All files", "*.*")]
-                    )
-                    if file_path:
-                        try:
-                            # Create a PostScript file first
-                            ps_file = file_path + ".ps"
-                            canvas.postscript(file=ps_file)
-                            
-                            # Use subprocess to convert PS to PNG (requires ghostscript)
-                            try:
-                                # This would normally use PIL/Pillow for proper conversion
-                                messagebox.showinfo("Save", "Drawing saved to " + file_path)
-                            except:
-                                messagebox.showinfo("Save", "PostScript file saved as " + ps_file)
-                        except Exception as e:
-                            messagebox.showerror("Save Error", f"Could not save drawing: {str(e)}")
-                            
-                file_menu.add_command(label="Save", command=save_drawing)
+                vbar.config(command=canvas.yview)
+                hbar.config(command=canvas.xview)
+
+                picture = {"img": Image.new("RGB", (640, 440), "white"), "photo": None}
+                image_item = canvas.create_image(0, 0, anchor="nw")
+                state = {"tool": "pencil", "color": "black", "size": 2, "path": None, "modified": False,
+                         "last": None, "undo": [], "redo": [], "sel": None, "start": None, "float": None,
+                         "clip": None, "drag": None}
+
+                # ----- the picture and the window ----------------------------------------------------------------
+                def refresh():
+                    """Shows the picture (the strokes drawn while the mouse moved are part of it now)."""
+                    picture["photo"] = ImageTk.PhotoImage(picture["img"], master=canvas)
+                    canvas.itemconfig(image_item, image=picture["photo"])
+                    w, h = picture["img"].size
+                    canvas.config(scrollregion=(0, 0, w, h))
+                    canvas.delete("stroke")
+                    canvas.tag_raise("selection")
+                    canvas.tag_raise("float")
+
+                def set_title():
+                    name = os.path.basename(state["path"]) if state["path"] else "untitled"
+                    text = "%s - %s%s" % (TITLE, name, " *" if state["modified"] else "")
+                    title_label.config(text=text)
+                    paint_window.title(text)
+
+                def changed():
+                    if not state["modified"]:
+                        state["modified"] = True
+                        set_title()
+
+                def rgb(colour):
+                    r, g, b = canvas.winfo_rgb(colour)
+                    return r // 257, g // 257, b // 257
+
+                def point(event):
+                    return int(canvas.canvasx(event.x)), int(canvas.canvasy(event.y))
+
+                def push_undo():
+                    state["undo"].append(picture["img"].copy())
+                    del state["undo"][:-UNDO_STEPS]
+                    state["redo"] = []
+
+                def status(text):
+                    status_label.config(text=text)
+
+                # ----- tools -------------------------------------------------------------------------------------
+                tool_buttons = {}
+
+                def select_tool(tool):
+                    if tool != "select":
+                        put_down()
+                        clear_selection_box()
+                    state["tool"] = tool
+                    for name, button in tool_buttons.items():
+                        button.config(relief="sunken" if name == tool else "raised")
+                    status({"pencil": "Pencil: drag to draw", "brush": "Brush: drag to paint",
+                            "eraser": "Eraser: drag to erase (white)", "fill": "Fill: click an area",
+                            "select": "Select: drag a box, then Cut / Copy / Delete"}[tool])
+
+                def width():
+                    size = state["size"]
+                    return {"pencil": size, "brush": size * 2, "eraser": size * 3}.get(state["tool"], size)
+
+                def stroke(a, b):
+                    """One piece of a line: on the screen now, in the picture at the same time."""
+                    colour = "white" if state["tool"] == "eraser" else state["color"]
+                    w = width()
+                    canvas.create_line(a[0], a[1], b[0], b[1], width=w, fill=colour, capstyle="round",
+                                       joinstyle="round", tags="stroke")
+                    draw = ImageDraw.Draw(picture["img"])
+                    fill = rgb(colour)
+                    if a != b:
+                        draw.line([a, b], fill=fill, width=w)
+                    r = w / 2.0
+                    for px, py in (a, b):                    # round ends, as on the screen
+                        if w > 2:
+                            draw.ellipse([px - r, py - r, px + r, py + r], fill=fill)
+                        else:
+                            draw.point((px, py), fill=fill)
+
+                def press(event):
+                    canvas.focus_set()
+                    p = point(event)
+                    tool = state["tool"]
+                    if tool in ("pencil", "brush", "eraser"):
+                        push_undo()
+                        state["last"] = p
+                        stroke(p, p)
+                        changed()
+                    elif tool == "fill":
+                        w, h = picture["img"].size
+                        if 0 <= p[0] < w and 0 <= p[1] < h:
+                            push_undo()
+                            ImageDraw.floodfill(picture["img"], p, rgb(state["color"]), thresh=0)
+                            refresh()
+                            changed()
+                    elif tool == "select":
+                        floating = state["float"]
+                        if floating and floating["x"] <= p[0] < floating["x"] + floating["img"].width and \
+                                floating["y"] <= p[1] < floating["y"] + floating["img"].height:
+                            state["drag"] = (p[0] - floating["x"], p[1] - floating["y"])
+                            return
+                        put_down()
+                        clear_selection_box()
+                        state["start"] = p
+
+                def move(event):
+                    p = point(event)
+                    show_coords(p)
+                    tool = state["tool"]
+                    if tool in ("pencil", "brush", "eraser") and state["last"] is not None:
+                        stroke(state["last"], p)
+                        state["last"] = p
+                    elif tool == "select":
+                        if state["drag"] is not None and state["float"]:
+                            floating = state["float"]
+                            floating["x"], floating["y"] = p[0] - state["drag"][0], p[1] - state["drag"][1]
+                            canvas.coords(floating["item"], floating["x"], floating["y"])
+                            canvas.coords(floating["box"], floating["x"], floating["y"],
+                                          floating["x"] + floating["img"].width - 1,
+                                          floating["y"] + floating["img"].height - 1)
+                        elif state["start"] is not None:
+                            canvas.delete("selection")
+                            x0, y0 = state["start"]
+                            canvas.create_rectangle(x0, y0, p[0], p[1], outline="black", dash=(4, 2),
+                                                    tags="selection")
+
+                def release(event):
+                    tool = state["tool"]
+                    if tool in ("pencil", "brush", "eraser") and state["last"] is not None:
+                        state["last"] = None
+                        refresh()
+                    elif tool == "select":
+                        if state["drag"] is not None:
+                            state["drag"] = None
+                            return
+                        if state["start"] is None:
+                            return
+                        p = point(event)
+                        w, h = picture["img"].size
+                        x0, x1 = sorted((state["start"][0], p[0]))
+                        y0, y1 = sorted((state["start"][1], p[1]))
+                        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(w, x1), min(h, y1)
+                        state["start"] = None
+                        canvas.delete("selection")
+                        if x1 - x0 >= 2 and y1 - y0 >= 2:
+                            set_selection((x0, y0, x1, y1))
+
+                def show_coords(p):
+                    w, h = picture["img"].size
+                    extra = ""
+                    if state["sel"]:
+                        x0, y0, x1, y1 = state["sel"]
+                        extra = "   %d x %d" % (x1 - x0, y1 - y0)
+                    coords_label.config(text=("%d, %d%s" % (p[0], p[1], extra)) if 0 <= p[0] < w and 0 <= p[1] < h
+                                        else extra.strip())
+
+                # ----- selection, cut, copy, paste ----------------------------------------------------------------
+                def set_selection(box):
+                    state["sel"] = box
+                    canvas.delete("selection")
+                    canvas.create_rectangle(box[0], box[1], box[2] - 1, box[3] - 1, outline="black", dash=(4, 2),
+                                            tags="selection")
+                    status("Selected %d x %d" % (box[2] - box[0], box[3] - box[1]))
+
+                def clear_selection_box():
+                    state["sel"] = None
+                    canvas.delete("selection")
+
+                def put_down():
+                    """A pasted picture is put into the drawing where it was dragged."""
+                    floating = state["float"]
+                    if not floating:
+                        return
+                    state["float"] = None
+                    canvas.delete("float")
+                    push_undo()
+                    picture["img"].paste(floating["img"], (floating["x"], floating["y"]))
+                    refresh()
+                    changed()
+
+                def copy(cut=False):
+                    floating = state["float"]
+                    if floating:
+                        state["clip"] = floating["img"].copy()
+                        if cut:
+                            state["float"] = None
+                            canvas.delete("float")
+                    elif state["sel"]:
+                        state["clip"] = picture["img"].crop(state["sel"])
+                        if cut:
+                            push_undo()
+                            picture["img"].paste((255, 255, 255), state["sel"])
+                            clear_selection_box()
+                            refresh()
+                            changed()
+                    else:
+                        status("Select an area first (Select tool).")
+                        return
+                    w, h = state["clip"].size
+                    status("%s %d x %d" % ("Cut" if cut else "Copied", w, h))
+
+                def paste():
+                    if state["clip"] is None:
+                        status("Nothing to paste: Cut or Copy an area first.")
+                        return
+                    put_down()
+                    if state["sel"]:
+                        x, y = state["sel"][0], state["sel"][1]
+                    else:
+                        x, y = max(0, int(canvas.canvasx(0))), max(0, int(canvas.canvasy(0)))
+                    clear_selection_box()
+                    if state["tool"] != "select":
+                        select_tool("select")
+                    img = state["clip"].copy()
+                    photo = ImageTk.PhotoImage(img, master=canvas)
+                    item = canvas.create_image(x, y, image=photo, anchor="nw", tags="float")
+                    box = canvas.create_rectangle(x, y, x + img.width - 1, y + img.height - 1, outline="black",
+                                                  dash=(4, 2), tags="float")
+                    state["float"] = {"img": img, "photo": photo, "item": item, "box": box, "x": x, "y": y}
+                    status("Pasted: drag it into place, then click outside it")
+
+                def clear_selection():
+                    """Delete: the selected area becomes white (a pasted picture is dropped)."""
+                    if state["float"]:
+                        state["float"] = None
+                        canvas.delete("float")
+                        return
+                    if state["sel"]:
+                        push_undo()
+                        picture["img"].paste((255, 255, 255), state["sel"])
+                        clear_selection_box()
+                        refresh()
+                        changed()
+
+                def select_all():
+                    put_down()
+                    select_tool("select")
+                    w, h = picture["img"].size
+                    set_selection((0, 0, w, h))
+
+                def undo():
+                    if state["float"]:                      # a picture not put down yet: it goes away
+                        state["float"] = None
+                        canvas.delete("float")
+                        return
+                    if not state["undo"]:
+                        status("Nothing to undo.")
+                        return
+                    state["redo"].append(picture["img"])
+                    picture["img"] = state["undo"].pop()
+                    clear_selection_box()
+                    refresh()
+                    changed()
+
+                def redo():
+                    if not state["redo"]:
+                        status("Nothing to redo.")
+                        return
+                    state["undo"].append(picture["img"])
+                    picture["img"] = state["redo"].pop()
+                    clear_selection_box()
+                    refresh()
+                    changed()
+
+                # ----- files ---------------------------------------------------------------------------------------
+                def confirm_discard():
+                    """True when the drawing may be dropped (saved, or the user does not want it)."""
+                    put_down()
+                    if not state["modified"]:
+                        return True
+                    name = os.path.basename(state["path"]) if state["path"] else "untitled"
+                    answer = messagebox.askyesnocancel(TITLE, "Save changes to %s?" % name, parent=paint_window)
+                    if answer is None:
+                        return False
+                    return save() if answer else True
+
+                def reset(img, path):
+                    picture["img"] = img
+                    state.update(path=path, modified=False, undo=[], redo=[], float=None, sel=None)
+                    canvas.delete("float")
+                    canvas.delete("selection")
+                    canvas.xview_moveto(0)
+                    canvas.yview_moveto(0)
+                    refresh()
+                    set_title()
+
+                def new_picture():
+                    if confirm_discard():
+                        reset(Image.new("RGB", picture["img"].size, "white"), None)
+                        status("New picture")
+
+                def load(path):
+                    try:
+                        with Image.open(path) as source:
+                            source.seek(0)                    # (a GIF: its first picture)
+                            if source.mode in ("RGBA", "LA") or (source.mode == "P" and "transparency" in source.info):
+                                rgba = source.convert("RGBA")
+                                img = Image.new("RGB", rgba.size, "white")
+                                img.paste(rgba, mask=rgba.split()[3])
+                            else:
+                                img = source.convert("RGB")
+                    except Exception as exc:
+                        messagebox.showerror(TITLE, "The picture could not be opened:\n%s" % exc, parent=paint_window)
+                        return False
+                    if max(img.size) > MAX_SIDE:
+                        messagebox.showinfo(TITLE, "The picture is %d x %d: Paint Lite opens pictures up to %d pixels "
+                                                   "on a side." % (img.width, img.height, MAX_SIDE), parent=paint_window)
+                        return False
+                    known = os.path.splitext(path)[1].lower() in SAVE_TYPES
+                    reset(img, path if known else None)
+                    status("Opened %s (%d x %d)" % (os.path.basename(path), img.width, img.height))
+                    return True
+
+                def open_picture(path=None):
+                    if not confirm_discard():
+                        return
+                    if path is None:
+                        path = filedialog.askopenfilename(parent=paint_window, title="Open", filetypes=[
+                            ("Pictures", "*.png *.bmp *.gif *.jpg *.jpeg"), ("All files", "*.*")])
+                    if path:
+                        load(path)
+
+                def write(path):
+                    put_down()
+                    kind = SAVE_TYPES.get(os.path.splitext(path)[1].lower(), "PNG")
+                    try:
+                        if kind == "JPEG":
+                            picture["img"].save(path, kind, quality=95)
+                        elif kind == "GIF":
+                            picture["img"].convert("P", palette=getattr(Image, "Palette", Image).ADAPTIVE).save(path, kind)
+                        else:
+                            picture["img"].save(path, kind)
+                    except Exception as exc:
+                        messagebox.showerror(TITLE, "The picture could not be saved:\n%s" % exc, parent=paint_window)
+                        return False
+                    state["path"], state["modified"] = path, False
+                    set_title()
+                    status("Saved %s" % os.path.basename(path))
+                    return True
+
+                def save():
+                    if state["path"]:
+                        return write(state["path"])
+                    return save_as()
+
+                def save_as():
+                    start = os.path.basename(state["path"]) if state["path"] else "untitled.png"
+                    path = filedialog.asksaveasfilename(parent=paint_window, title="Save As", initialfile=start,
+                                                        defaultextension=".png",
+                                                        filetypes=[("PNG picture", "*.png"), ("Bitmap", "*.bmp"),
+                                                                   ("JPEG picture", "*.jpg"), ("GIF picture", "*.gif")])
+                    if not path:
+                        return False
+                    if os.path.splitext(path)[1].lower() not in SAVE_TYPES:
+                        path += ".png"
+                    return write(path)
+
+                def attributes():
+                    w, h = picture["img"].size
+                    answer = simpledialog.askstring("Attributes", "Picture size in pixels (width x height):",
+                                                    initialvalue="%dx%d" % (w, h), parent=paint_window)
+                    if not answer:
+                        return
+                    parts = answer.lower().replace(" ", "").replace("*", "x").split("x")
+                    try:
+                        nw, nh = int(parts[0]), int(parts[1])
+                        if not (1 <= nw <= MAX_SIDE and 1 <= nh <= MAX_SIDE):
+                            raise ValueError
+                    except (ValueError, IndexError):
+                        messagebox.showinfo("Attributes", "Type the size as width x height, for example 800x600 "
+                                                          "(1 to %d pixels)." % MAX_SIDE, parent=paint_window)
+                        return
+                    put_down()
+                    push_undo()
+                    bigger = Image.new("RGB", (nw, nh), "white")
+                    bigger.paste(picture["img"], (0, 0))      # the drawing stays; the new part is white
+                    picture["img"] = bigger
+                    clear_selection_box()
+                    refresh()
+                    changed()
+
+                def clear_image():
+                    put_down()
+                    push_undo()
+                    picture["img"] = Image.new("RGB", picture["img"].size, "white")
+                    clear_selection_box()
+                    refresh()
+                    changed()
+
+                def close():
+                    if confirm_discard():
+                        self._paint_open = None
+                        self.close_window(TITLE, paint_window)
+
+                # ----- toolbar, palette, menus, keys --------------------------------------------------------------
+                for tool, text in (("pencil", "Pencil"), ("brush", "Brush"), ("eraser", "Eraser"), ("fill", "Fill"),
+                                   ("select", "Select")):
+                    button = tk.Button(toolbar, text=text, font=UI, bg=FACE, activebackground=FACE, relief="raised",
+                                       bd=2, width=7, takefocus=0, command=lambda t=tool: select_tool(t))
+                    button.pack(side="left", padx=(5 if tool == "pencil" else 2, 0), pady=5)
+                    tool_buttons[tool] = button
+                tk.Label(toolbar, text="Size:", bg=FACE, font=UI).pack(side="left", padx=(14, 2))
+                size_var = tk.IntVar(master=paint_window, value=2)
+                tk.Scale(toolbar, from_=1, to=10, orient="horizontal", variable=size_var, bg=FACE, font=UI, length=110,
+                         highlightthickness=0, troughcolor="white", showvalue=True,
+                         command=lambda v: state.update(size=int(float(v)))).pack(side="left")
+                tk.Button(toolbar, text="Clear Image", font=UI, bg=FACE, activebackground=FACE, relief="raised", bd=2,
+                          takefocus=0, command=clear_image).pack(side="right", padx=5, pady=5)
+
+                current = tk.Frame(palette_bar, bg="black", width=30, height=24, bd=2, relief="sunken")
+                current.pack(side="left", padx=(5, 8), pady=4)
+
+                def set_colour(colour):
+                    state["color"] = colour
+                    current.config(bg=colour)
+                for colour in ("black", "white", "gray", "maroon", "red", "orange", "yellow", "lightgreen", "green",
+                               "cyan", "blue", "navy", "purple", "magenta", "pink", "brown"):
+                    tk.Button(palette_bar, bg=colour, activebackground=colour, width=2, height=1, relief="raised",
+                              bd=2, takefocus=0, command=lambda c=colour: set_colour(c)).pack(side="left", padx=2, pady=4)
+
+                def custom_colour():
+                    chosen = colorchooser.askcolor(initialcolor=state["color"], parent=paint_window)
+                    if chosen and chosen[1]:
+                        set_colour(chosen[1])
+                tk.Button(palette_bar, text="...", font=UI, bg=FACE, activebackground=FACE, relief="raised", bd=2,
+                          takefocus=0, command=custom_colour).pack(side="left", padx=5, pady=4)
+
+                file_menu.add_command(label="New", accelerator="Ctrl+N", command=new_picture)
+                file_menu.add_command(label="Open...", accelerator="Ctrl+O", command=open_picture)
+                file_menu.add_command(label="Save", accelerator="Ctrl+S", command=save)
+                file_menu.add_command(label="Save As...", command=save_as)
                 file_menu.add_separator()
-                file_menu.add_command(label="Exit", command=lambda: self.close_window("Paint Lite", paint_window))
+                file_menu.add_command(label="Exit", command=close)
+                edit_menu.add_command(label="Undo", accelerator="Ctrl+Z", command=undo)
+                edit_menu.add_command(label="Redo", accelerator="Ctrl+Y", command=redo)
+                edit_menu.add_separator()
+                edit_menu.add_command(label="Cut", accelerator="Ctrl+X", command=lambda: copy(cut=True))
+                edit_menu.add_command(label="Copy", accelerator="Ctrl+C", command=copy)
+                edit_menu.add_command(label="Paste", accelerator="Ctrl+V", command=paste)
+                edit_menu.add_command(label="Clear Selection", accelerator="Del", command=clear_selection)
+                edit_menu.add_command(label="Select All", accelerator="Ctrl+A", command=select_all)
+                image_menu.add_command(label="Attributes...", command=attributes)
+                image_menu.add_command(label="Clear Image", command=clear_image)
+                help_menu.add_command(label="Help Topics", command=lambda: messagebox.showinfo(
+                    "Paint Lite Help",
+                    "Tools\n"
+                    "  Pencil, Brush, Eraser: drag on the picture (Size sets the width).\n"
+                    "  Fill: click an area to fill it with the colour.\n"
+                    "  Select: drag a box; then Cut, Copy or Delete. Paste puts the copied part on the picture: drag "
+                    "it into place and click outside it.\n\n"
+                    "Colours: click a colour, or ... for any colour.\n\n"
+                    "File: New, Open (PNG, BMP, GIF, JPEG), Save and Save As (PNG, BMP, JPEG, GIF).\n"
+                    "Image > Attributes: the size of the picture.\n\n"
+                    "Cut, Copy and Paste work inside Bitpack.", parent=paint_window))
+                help_menu.add_command(label="About Paint Lite", command=lambda: messagebox.showinfo(
+                    "About Paint Lite", "Paint Lite\nVersion 2.0\n\nA simple paint program of Bitpack Desktop.",
+                    parent=paint_window))
+
+                canvas.bind("<ButtonPress-1>", press)
+                canvas.bind("<B1-Motion>", move)
+                canvas.bind("<ButtonRelease-1>", release)
+                canvas.bind("<Motion>", lambda e: show_coords(point(e)))
+                canvas.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+                for keys, action in ((("<Control-z>", "<Control-Z>"), undo), (("<Control-y>", "<Control-Y>"), redo),
+                                     (("<Control-x>", "<Control-X>"), lambda: copy(cut=True)),
+                                     (("<Control-c>", "<Control-C>"), copy), (("<Control-v>", "<Control-V>"), paste),
+                                     (("<Control-a>", "<Control-A>"), select_all), (("<Delete>",), clear_selection),
+                                     (("<Control-s>", "<Control-S>"), save), (("<Control-o>", "<Control-O>"), open_picture),
+                                     (("<Control-n>", "<Control-N>"), new_picture),
+                                     (("<Escape>",), lambda: (put_down(), clear_selection_box()))):
+                    for key in keys:
+                        paint_window.bind(key, lambda e, a=action: (a(), "break")[1])
+
+                def open_here(path):
+                    """Paint Lite already open: brought forward, and the picture (if any) opens in it."""
+                    try:
+                        if not paint_window.winfo_exists():
+                            return False
+                    except tk.TclError:
+                        return False
+                    paint_window.deiconify()
+                    paint_window.lift()
+                    paint_window.focus_force()
+                    if path:
+                        open_picture(path)
+                    return True
+                self._paint_open = open_here
+
+                select_tool("pencil")
+                refresh()
+                set_title()
+                if file_path:
+                    load(file_path)
+                self.add_window_to_taskbar(TITLE, paint_window)
+                paint_window.protocol("WM_DELETE_WINDOW", close)
                 
-                # Edit menu commands
-                edit_menu.add_command(label="Undo", command=lambda: status_label.config(text="Undo not implemented"))
-                edit_menu.add_command(label="Cut", command=lambda: status_label.config(text="Cut not implemented"))
-                edit_menu.add_command(label="Copy", command=lambda: status_label.config(text="Copy not implemented"))
-                edit_menu.add_command(label="Paste", command=lambda: status_label.config(text="Paste not implemented"))
-                
-                # Add to taskbar
-                self.add_window_to_taskbar("Paint Lite", paint_window)
-                paint_window.protocol("WM_DELETE_WINDOW", lambda: self.close_window("Paint Lite", paint_window))
-            
             def select_paint_tool(self, tool):
                 self.paint_tool = tool
 
@@ -88815,38 +88957,14 @@ def bitpack_tool_w95var():
                             root.after(30, self._apply_taskbar_style)
 
                         def _apply_taskbar_style(self, attempt=0):
-                            root = self.rootCalendar
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                            except (ImportError, AttributeError):
-                                return                                      # not Windows
-                            try:
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if not hwnd:
-                                    raise OSError("the window is not there yet")
-                                style = user32.GetWindowLongW(hwnd, -20)
-                                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                            except Exception:
-                                if attempt < 6:
-                                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                                return
-                            root.withdraw()
-                            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                            if attempt < 3:
-                                root.after(400, lambda: self._check_taskbar(attempt + 1))
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _check_taskbar(self, attempt):
-                            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                            root = self.rootCalendar
-                            try:
-                                import ctypes
-                                user32 = ctypes.windll.user32
-                                hwnd = user32.GetParent(root.winfo_id())
-                                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                                    self._apply_taskbar_style(attempt)
-                            except Exception:
-                                pass
+                            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                            return None
 
                         def _on_map(self, event):
                             root = self.rootCalendar
@@ -88880,14 +88998,10 @@ def bitpack_tool_w95var():
                                 self.normal_geometry = root.geometry()
                                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                                 if IS_WINDOWS:
-                                    try:
-                                        import ctypes
-                                        from ctypes import wintypes
-                                        rect = wintypes.RECT()
-                                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                                    except Exception:
-                                        pass
+                                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                                    area = work_area() if work_area is not None else None
+                                    if area:
+                                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                             self.maximized = not self.maximized
                             if hasattr(self, "btn_max"):
@@ -89758,17 +89872,9 @@ def bitpack_tool_sqllvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.root
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -89803,14 +89909,10 @@ def bitpack_tool_sqllvar():
                     else:
                         x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                         if IS_WINDOWS:
-                            try:
-                                import ctypes
-                                from ctypes import wintypes
-                                rect = wintypes.RECT()
-                                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                            except Exception:
-                                pass
+                            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                            area = work_area() if work_area is not None else None
+                            if area:
+                                x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -90983,14 +91085,10 @@ def bitpack_tool_diagramvar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -91602,38 +91700,14 @@ def bitpack_tool_diagramvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootdiagram
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootdiagram
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootdiagram
@@ -91656,14 +91730,10 @@ def bitpack_tool_diagramvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -95867,17 +95937,9 @@ def bitpack_tool_calendarvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootCalendar
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootCalendar
@@ -95900,14 +95962,10 @@ def bitpack_tool_calendarvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -97896,14 +97954,10 @@ def bitpack_tool_assemblyvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -98069,37 +98123,14 @@ def bitpack_tool_assemblyvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -98121,14 +98152,10 @@ def bitpack_tool_assemblyvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -101335,14 +101362,10 @@ def bitpack_tool_xmleditorvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -101509,37 +101532,14 @@ def bitpack_tool_xmleditorvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -101561,14 +101561,10 @@ def bitpack_tool_xmleditorvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -107908,17 +107904,9 @@ def bitpack_tool_fishervar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootfish
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootfish
@@ -107954,14 +107942,10 @@ def bitpack_tool_fishervar():
                     else:
                         x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                         if IS_WINDOWS:
-                            try:
-                                import ctypes
-                                from ctypes import wintypes
-                                rect = wintypes.RECT()
-                                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                            except Exception:
-                                pass
+                            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                            area = work_area() if work_area is not None else None
+                            if area:
+                                x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -111107,14 +111091,10 @@ def bitpack_tool_mindmapvar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -111688,38 +111668,14 @@ def bitpack_tool_mindmapvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.root_MIND
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.root_MIND
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.root_MIND
@@ -111742,14 +111698,10 @@ def bitpack_tool_mindmapvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -113603,14 +113555,10 @@ def bitpack_tool_multifilevar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -114340,38 +114288,14 @@ def bitpack_tool_multifilevar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.root_edt
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.root_edt
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.root_edt
@@ -114394,14 +114318,10 @@ def bitpack_tool_multifilevar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -115958,38 +115878,14 @@ def bitpack_tool_trafficvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootTRF
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootTRF
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootTRF
@@ -116012,14 +115908,10 @@ def bitpack_tool_trafficvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -117307,14 +117199,10 @@ def bitpack_tool_dosboxvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -117480,37 +117368,14 @@ def bitpack_tool_dosboxvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -117532,14 +117397,10 @@ def bitpack_tool_dosboxvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -117614,8 +117475,8 @@ def bitpack_tool_dosboxvar():
         def oem_codec():
             if IS_WINDOWS:
                 try:
-                    import ctypes
-                    return "cp%d" % ctypes.windll.kernel32.GetOEMCP()
+                    oem_page = globals().get("_w95dll_codepage")    # the console code page, from Python (global layer)
+                    return "cp%d" % (oem_page('OEMCP', 850) if oem_page is not None else 850)
                 except (AttributeError, OSError):
                     pass
             return "utf-8"
@@ -119824,14 +119685,10 @@ def bitpack_tool_vscodevar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -119997,37 +119854,14 @@ def bitpack_tool_vscodevar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -120049,14 +119883,10 @@ def bitpack_tool_vscodevar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -129390,14 +129220,10 @@ def bitpack_tool_disktoolutilityvar():
                     return
                 self._w95_maximized = _w95_tk.Toplevel.geometry(self)
                 x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
                 self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -130089,31 +129915,15 @@ def bitpack_tool_disktoolutilityvar():
                 self.after(30, self._apply_taskbar_style)
 
                 def _taskbar_recheck(tries=3, win=self):
-                    try:
-                        import ctypes
-                        user32 = ctypes.windll.user32
-                        hwnd = user32.GetParent(win.winfo_id())
-                        if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                            self._apply_taskbar_style()
-                            if tries > 1:
-                                win.after(600, lambda: _taskbar_recheck(tries - 1))
-                    except Exception:
-                        pass
+                    """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                    layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                    return None
                 self.after(600, _taskbar_recheck)
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -130134,14 +129944,10 @@ def bitpack_tool_disktoolutilityvar():
                     self.normal_geometry = self.geometry()
                     x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -130314,8 +130120,28 @@ def bitpack_tool_disktoolutilityvar():
                 if kernel32 is None:
                     if not IS_WINDOWS:
                         return [("/", "Local Disk")]
-                    import ctypes
-                    kernel32 = ctypes.windll.kernel32
+                    import psutil                                   # the drives from psutil, not from kernel32
+                    parts = psutil.disk_partitions(all=True)
+
+                    class kernel32(object):
+                        @staticmethod
+                        def GetLogicalDrives():
+                            mask = 0
+                            for part in parts:
+                                letter = part.device[:1].upper()
+                                if "A" <= letter <= "Z":
+                                    mask |= 1 << (ord(letter) - 65)
+                            return mask
+
+                        @staticmethod
+                        def GetDriveTypeW(root):
+                            """2 removable, 3 fixed, 4 network, 5 CD/DVD, 6 RAM disk, 1 unknown (as Windows answers)."""
+                            for part in parts:
+                                if part.device[:1].upper() == str(root)[:1].upper():
+                                    opts = part.opts.lower()
+                                    return 5 if "cdrom" in opts else 2 if "removable" in opts else 4 if "remote" in opts \
+                                        else 6 if "ramdisk" in opts else 3
+                            return 1
                 DRIVE_REMOVABLE, DRIVE_FIXED = 2, 3
                 mask = kernel32.GetLogicalDrives()
                 drives = []
@@ -130334,8 +130160,7 @@ def bitpack_tool_disktoolutilityvar():
                 old_mode = None
                 if IS_WINDOWS:                      # no "There is no disk in the drive" box for an empty card reader
                     try:
-                        import ctypes
-                        old_mode = ctypes.windll.kernel32.SetErrorMode(0x0001)
+                        old_mode = None                    # (no SetErrorMode: no Windows DLL in a tool)
                     except Exception:
                         old_mode = None
                 try:
@@ -130350,8 +130175,7 @@ def bitpack_tool_disktoolutilityvar():
                 finally:
                     if old_mode is not None:
                         try:
-                            import ctypes
-                            ctypes.windll.kernel32.SetErrorMode(old_mode)
+                            pass
                         except Exception:
                             pass
                 self.menu_drives.add_separator()
@@ -131285,17 +131109,9 @@ def bitpack_tool_calculatorvarrr():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.root
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -131890,38 +131706,14 @@ def bitpack_tool_todovar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootTODOOO
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootTODOOO
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootTODOOO
@@ -131944,14 +131736,10 @@ def bitpack_tool_todovar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -132834,17 +132622,9 @@ def bitpack_tool_pdftoexcelvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootexceltopdf
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootexceltopdf
@@ -133670,38 +133450,14 @@ def bitpack_tool_csvconvvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootCSV
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootCSV
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootCSV
@@ -133724,14 +133480,10 @@ def bitpack_tool_csvconvvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -135057,17 +134809,9 @@ def bitpack_tool_docupdfvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootconvertoR
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootconvertoR
@@ -136157,14 +135901,10 @@ def bitpack_tool_emailvariable():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -136288,40 +136028,14 @@ def bitpack_tool_emailvariable():
                 self.parent.after(30, self._taskbar)
 
             def _taskbar(self, attempt=0):
-                if os.name != "nt" or self.detached:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return
-                try:
-                    hwnd = user32.GetParent(self.parent.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        self.parent.after(100, lambda: self._taskbar(attempt + 1))
-                    return
-                self.parent.withdraw()
-                self.parent.after(20, lambda: (self.parent.deiconify(), self.parent.lift(), self.parent.focus_force()))
-                if attempt < 3:
-                    self.parent.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                if self.detached:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.parent.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._taskbar(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self.parent and self.minimizing and self.parent.state() == "normal":
@@ -136342,14 +136056,10 @@ def bitpack_tool_emailvariable():
                     self.normal_geometry = self.parent.geometry()
                     x, y, width, height = 0, 0, self.parent.winfo_screenwidth(), self.parent.winfo_screenheight()
                     if os.name == "nt":
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.parent.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -139306,14 +139016,10 @@ def bitpack_tool_manageextensionsvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -139500,38 +139206,14 @@ def bitpack_tool_manageextensionsvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootextensionsS
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootextensionsS
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootextensionsS
@@ -139554,14 +139236,10 @@ def bitpack_tool_manageextensionsvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -141157,17 +140835,9 @@ def bitpack_tool_convcalcvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootconvcalc1convcalc1
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootconvcalc1convcalc1
@@ -141190,14 +140860,10 @@ def bitpack_tool_convcalcvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -142022,17 +141688,9 @@ def bitpack_tool_programmercalcvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootprgrmcalc2
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootprgrmcalc2
@@ -143082,14 +142740,10 @@ def bitpack_tool_projmanvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -143410,38 +143064,14 @@ def bitpack_tool_projmanvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootprojectmngr45
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootprojectmngr45
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootprojectmngr45
@@ -143464,14 +143094,10 @@ def bitpack_tool_projmanvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -144588,38 +144214,14 @@ def bitpack_tool_regtestvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootregtest
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootregtest
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootregtest
@@ -144642,14 +144244,10 @@ def bitpack_tool_regtestvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -145661,17 +145259,9 @@ def bitpack_tool_graphcalcvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootgraphcalc
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootgraphcalc
@@ -145694,14 +145284,10 @@ def bitpack_tool_graphcalcvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -146990,38 +146576,14 @@ def bitpack_tool_codemergervar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootcodemerger
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootcodemerger
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootcodemerger
@@ -147044,14 +146606,10 @@ def bitpack_tool_codemergervar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -148896,17 +148454,9 @@ def bitpack_tool_xlcvarrrr():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.root
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -148941,14 +148491,10 @@ def bitpack_tool_xlcvarrrr():
                     else:
                         x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                         if IS_WINDOWS:
-                            try:
-                                import ctypes
-                                from ctypes import wintypes
-                                rect = wintypes.RECT()
-                                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                                x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                            except Exception:
-                                pass
+                            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                            area = work_area() if work_area is not None else None
+                            if area:
+                                x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                         root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -151735,14 +151281,10 @@ def bitpack_tool_dbmainvarrrr():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -151908,37 +151450,14 @@ def bitpack_tool_dbmainvarrrr():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -151960,14 +151479,10 @@ def bitpack_tool_dbmainvarrrr():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -154033,17 +153548,9 @@ def bitpack_tool_codeanaliservisvar():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            root = self.rootVIS
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            root.withdraw()
-            root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootVIS
@@ -154066,14 +153573,10 @@ def bitpack_tool_codeanaliservisvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if CV_IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             if hasattr(self, "btn_max"):
@@ -160583,17 +160086,9 @@ def bitpack_tool_wordtoPDFFFVAR():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootwordtoPDFFF
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootwordtoPDFFF
@@ -164614,14 +164109,10 @@ def bitpack_tool_dbcompVARRR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -164787,37 +164278,14 @@ def bitpack_tool_dbcompVARRR():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -164839,14 +164307,10 @@ def bitpack_tool_dbcompVARRR():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -166385,14 +165849,10 @@ def bitpack_tool_decisiontreeVAR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -166805,38 +166265,14 @@ def bitpack_tool_decisiontreeVAR():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootDECISION
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootDECISION
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootDECISION
@@ -166859,14 +166295,10 @@ def bitpack_tool_decisiontreeVAR():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -167796,19 +167228,9 @@ def bitpack_tool_MO95VAR():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            """Keep a taskbar button for the borderless window (Windows only)."""
-            if os.name != "nt":
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.parent.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.parent.withdraw()
-            self.parent.after(10, self._show_again)
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _show_again(self):
             self.parent.deiconify()
@@ -167848,14 +167270,10 @@ def bitpack_tool_MO95VAR():
 
         def _work_area(self):
             if os.name == "nt":
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    return area[0], area[1], area[2] - area[0], area[3] - area[1]
             return 0, 0, self.parent.winfo_screenwidth(), self.parent.winfo_screenheight()
 
         def grip_press(self, event):
@@ -171059,14 +170477,10 @@ def bitpack_tool_verscontrVAR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -171655,38 +171069,14 @@ def bitpack_tool_verscontrVAR():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootverscontr
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootverscontr
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootverscontr
@@ -171709,14 +171099,10 @@ def bitpack_tool_verscontrVAR():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -174924,14 +174310,10 @@ def bitpack_tool_sqldiagramvaR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -175097,37 +174479,14 @@ def bitpack_tool_sqldiagramvaR():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -175149,14 +174508,10 @@ def bitpack_tool_sqldiagramvaR():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -176449,14 +175804,10 @@ def bitpack_tool_sqlexecwdVAR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -176622,37 +175973,14 @@ def bitpack_tool_sqlexecwdVAR():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -176674,14 +176002,10 @@ def bitpack_tool_sqlexecwdVAR():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -178202,14 +177526,10 @@ def bitpack_tool_icoconvvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -178300,18 +177620,9 @@ def bitpack_tool_icoconvvar():
             self._taskbar()
 
         def _taskbar(self):
-            if os.name != "nt":
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.parent.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.parent.withdraw()
-            self.parent.after(10, lambda: (self.parent.deiconify(), self.parent.lift(), self.parent.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.parent and self.minimizing and self.parent.state() == "normal":
@@ -178331,14 +177642,10 @@ def bitpack_tool_icoconvvar():
                 self.normal_geometry = self.parent.geometry()
                 x, y, width, height = 0, 0, self.parent.winfo_screenwidth(), self.parent.winfo_screenheight()
                 if os.name == "nt":
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 self.parent.geometry(f"{width}x{height}+{x}+{y}")
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -179368,14 +178675,10 @@ def bitpack_tool_pxvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -179638,38 +178941,14 @@ def bitpack_tool_pxvar():
                 root.after(30, self._apply_taskbar_style)
 
             def _apply_taskbar_style(self, attempt=0):
-                root = self.rootpx95
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                except (ImportError, AttributeError):
-                    return                                      # not Windows
-                try:
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if not hwnd:
-                        raise OSError("the window is not there yet")
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-                except Exception:
-                    if attempt < 6:
-                        root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                    return
-                root.withdraw()
-                root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-                if attempt < 3:
-                    root.after(400, lambda: self._check_taskbar(attempt + 1))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _check_taskbar(self, attempt):
-                """Shown again, the window can lose its taskbar button: then the style is set once more."""
-                root = self.rootpx95
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style(attempt)
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootpx95
@@ -179692,14 +178971,10 @@ def bitpack_tool_pxvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -183771,14 +183046,10 @@ def bitpack_tool_postmanvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -185936,25 +185207,9 @@ def bitpack_tool_postmanvar():
         minimizing = {"on": False}
 
         def taskbar_button(attempt=0):
-            """A taskbar button for the borderless window (Windows)."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(rootAPIPOSTMAN.winfo_id())
-                if not hwnd:
-                    raise OSError("not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    rootAPIPOSTMAN.after(100, lambda: taskbar_button(attempt + 1))
-                return
-            rootAPIPOSTMAN.withdraw()
-            rootAPIPOSTMAN.after(20, lambda: (rootAPIPOSTMAN.deiconify(), rootAPIPOSTMAN.lift(),
-                                              rootAPIPOSTMAN.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def minimize():
             """Tk cannot minimize a window without the Windows frame: the frame comes back for the minimize and
@@ -186731,14 +185986,10 @@ def bitpack_tool_sqlcrvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -186904,37 +186155,14 @@ def bitpack_tool_sqlcrvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -186956,14 +186184,10 @@ def bitpack_tool_sqlcrvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -188411,14 +187635,10 @@ def bitpack_tool_sqlmanagerVARIABLE():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -197229,35 +196449,14 @@ Features:
         state = {"minimizing": False}
  
         def apply_taskbar_style(attempt=0):
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return                                          # nu e Windows
-            try:
-                hwnd = user32.GetParent(win.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # APPWINDOW, nu TOOLWINDOW
-            except Exception:
-                if attempt < 6:
-                    win.after(100, lambda: apply_taskbar_style(attempt + 1))
-                return
-            win.withdraw()                                      # Windows citeste stilul cand fereastra reapare
-            win.after(20, lambda: (win.deiconify(), win.lift(), win.focus_force()))
-            if attempt < 3:
-                win.after(400, lambda: check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
  
         def check_taskbar(attempt):
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(win.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
  
         def minimize():
             # o fereastra fara rama Windows nu se poate minimiza: rama se pune pe durata minimizarii
@@ -198079,14 +197278,10 @@ def bitpack_tool_sqldesignerVARIABLE():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -198252,37 +197447,14 @@ def bitpack_tool_sqldesignerVARIABLE():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -198304,14 +197476,10 @@ def bitpack_tool_sqldesignerVARIABLE():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -199502,17 +198670,9 @@ def bitpack_tool_personaldriveVAR():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.rootprsdr
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.rootprsdr
@@ -199535,14 +198695,10 @@ def bitpack_tool_personaldriveVAR():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -202610,17 +201766,9 @@ def bitpack_tool_hexedvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.roothexed
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 root = self.roothexed
@@ -202643,14 +201791,10 @@ def bitpack_tool_hexedvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -203791,17 +202935,9 @@ def bitpack_tool_pwdchkVAR():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            root = self.rootpswchk
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            root.withdraw()
-            root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force(), self.entry.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootpswchk
@@ -204842,14 +203978,10 @@ def bitpack_tool_bpkdshgraphvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -205016,37 +204148,14 @@ def bitpack_tool_bpkdshgraphvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -205068,14 +204177,10 @@ def bitpack_tool_bpkdshgraphvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -206719,14 +205824,10 @@ def bitpack_tool_planogram95var():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -206893,37 +205994,14 @@ def bitpack_tool_planogram95var():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -206945,14 +206023,10 @@ def bitpack_tool_planogram95var():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -211506,17 +210580,9 @@ def bitpack_tool_codebvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                root = self.root
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(root.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                root.withdraw()
-                root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -211538,14 +210604,10 @@ def bitpack_tool_codebvar():
                     self.normal_geometry = root.geometry()
                     x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     root.geometry("%dx%d+%d+%d" % (width, height, x, y))
                 self.maximized = not self.maximized
                 if hasattr(self, "btn_max"):
@@ -212395,18 +211457,9 @@ def bitpack_tool_rszbvar():
                 self._apply_taskbar_style()
 
             def _apply_taskbar_style(self):
-                if not IS_WINDOWS:
-                    return
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(self.winfo_id())
-                    style = user32.GetWindowLongW(hwnd, -20)
-                    user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-                except Exception:
-                    return
-                self.withdraw()
-                self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
 
             def _on_map(self, event):
                 if event.widget is self and self.minimizing and self.state() == "normal":
@@ -212427,14 +211480,10 @@ def bitpack_tool_rszbvar():
                     self.normal_geometry = self.geometry()
                     x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                     if IS_WINDOWS:
-                        try:
-                            import ctypes
-                            from ctypes import wintypes
-                            rect = wintypes.RECT()
-                            ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                            x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                        except Exception:
-                            pass
+                        work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                        area = work_area() if work_area is not None else None
+                        if area:
+                            x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                     self.geometry(f"{width}x{height}+{x}+{y}")
                 self.maximized = not self.maximized
                 self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -213148,16 +212197,9 @@ def bitpack_tool_batchedvar():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.withdraw()
-            self.after(10, lambda: (self.deiconify(), self.lift(), self.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self and self.minimizing and self.state() == "normal":
@@ -213178,14 +212220,10 @@ def bitpack_tool_batchedvar():
                 self.normal_geometry = self.geometry()
                 x, y, width, height = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
                 if W95_IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 self.geometry(f"{width}x{height}+{x}+{y}")
             self.maximized = not self.maximized
             if hasattr(self, "btn_max"):
@@ -215198,17 +214236,9 @@ def bitpack_tool_pdfbulkvar():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            root = self.rootbulkpdfcnv
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            root.withdraw()
-            root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootbulkpdfcnv
@@ -215231,14 +214261,10 @@ def bitpack_tool_pdfbulkvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if W95_IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             if hasattr(self, "btn_max"):
@@ -216149,17 +215175,9 @@ def bitpack_tool_fldrcpvar():
             self._apply_taskbar_style()
 
         def _apply_taskbar_style(self):
-            root = self.rootfldrcp
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            root.withdraw()
-            root.after(10, lambda: (root.deiconify(), root.lift(), root.focus_force()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootfldrcp
@@ -216182,14 +215200,10 @@ def bitpack_tool_fldrcpvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if W95_IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             if hasattr(self, "btn_max"):
@@ -217733,14 +216747,10 @@ def bitpack_tool_arcbrvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -218090,38 +217100,14 @@ def bitpack_tool_arcbrvar():
             root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.rootarcbr
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return                                      # not Windows
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)   # app window, not tool window
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            root = self.rootarcbr
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             root = self.rootarcbr
@@ -218144,14 +217130,10 @@ def bitpack_tool_arcbrvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if W95_IS_WINDOWS:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             if hasattr(self, "btn_max"):
@@ -219480,14 +218462,10 @@ def bitpack_tool_fldpckVAR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -220761,32 +219739,15 @@ def bitpack_tool_fldpckVAR():
             self.after(30, self._apply_taskbar_style)
 
             def _taskbar_recheck(tries=3, win=self):
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(win.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style()
-                        if tries > 1:
-                            win.after(600, lambda: _taskbar_recheck(tries - 1))
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
             self.after(600, _taskbar_recheck)
 
         def _apply_taskbar_style(self):
-            """Keep a taskbar button for the borderless window (Windows only)."""
-            if not IS_WINDOWS:
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)                     # GWL_EXSTYLE
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)  # -TOOLWINDOW +APPWINDOW
-            except Exception:
-                return
-            self.withdraw()
-            self.after(10, self._show_again)
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _show_again(self):
             self.deiconify()
@@ -220819,14 +219780,10 @@ def bitpack_tool_fldpckVAR():
 
         def _work_area(self):
             if IS_WINDOWS:
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)  # SPI_GETWORKAREA
-                    return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    return area[0], area[1], area[2] - area[0], area[3] - area[1]
             return 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
 
         def _caption_press(self, event):
@@ -225382,14 +224339,10 @@ def bitpack_tool_iconedvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -225882,31 +224835,15 @@ def bitpack_tool_iconedvar():
             self.after(30, self._apply_taskbar_style)
 
             def _taskbar_recheck(tries=3, win=self):
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(win.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style()
-                        if tries > 1:
-                            win.after(600, lambda: _taskbar_recheck(tries - 1))
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
             self.after(600, _taskbar_recheck)
 
         def _apply_taskbar_style(self):
-            if not IS_WINDOWS:
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.withdraw()
-            self.after(10, self._show_again)
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _show_again(self):
             self.deiconify()
@@ -225938,14 +224875,10 @@ def bitpack_tool_iconedvar():
 
         def _work_area(self):
             if IS_WINDOWS:
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    return area[0], area[1], area[2] - area[0], area[3] - area[1]
             return 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
 
         def _caption_press(self, event):
@@ -229802,14 +228735,10 @@ def bitpack_tool_exccmpvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -230637,31 +229566,15 @@ def bitpack_tool_exccmpvar():
             self.after(30, self._apply_taskbar_style)
 
             def _taskbar_recheck(tries=3, win=self):
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(win.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style()
-                        if tries > 1:
-                            win.after(600, lambda: _taskbar_recheck(tries - 1))
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
             self.after(600, _taskbar_recheck)
 
         def _apply_taskbar_style(self):
-            if not IS_WINDOWS:
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.withdraw()
-            self.after(10, self._show_again)
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _show_again(self):
             self.deiconify()
@@ -230693,14 +229606,10 @@ def bitpack_tool_exccmpvar():
 
         def _work_area(self):
             if IS_WINDOWS:
-                try:
-                    import ctypes
-                    from ctypes import wintypes
-                    rect = wintypes.RECT()
-                    ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                    return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                except Exception:
-                    pass
+                work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                area = work_area() if work_area is not None else None
+                if area:
+                    return area[0], area[1], area[2] - area[0], area[3] - area[1]
             return 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
 
         def _caption_press(self, event):
@@ -232227,14 +231136,10 @@ def bitpack_tool_stickyvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -232636,31 +231541,15 @@ def bitpack_tool_stickyvar():
             self.after(30, self._apply_taskbar_style)
 
             def _taskbar_recheck(tries=3, win=self):
-                try:
-                    import ctypes
-                    user32 = ctypes.windll.user32
-                    hwnd = user32.GetParent(win.winfo_id())
-                    if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                        self._apply_taskbar_style()
-                        if tries > 1:
-                            win.after(600, lambda: _taskbar_recheck(tries - 1))
-                except Exception:
-                    pass
+                """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+                layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+                return None
             self.after(600, _taskbar_recheck)
 
         def _apply_taskbar_style(self):
-            if not IS_WINDOWS:
-                return
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.winfo_id())
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                return
-            self.withdraw()
-            self.after(10, lambda: (self.deiconify(), self.lift()))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self and self.minimizing and self.state() == "normal":
@@ -239001,14 +237890,10 @@ def bitpack_tool_videoVAR():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -239175,37 +238060,14 @@ def bitpack_tool_videoVAR():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -239227,14 +238089,10 @@ def bitpack_tool_videoVAR():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -243531,14 +242389,10 @@ def bitpack_tool_shiftplvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -243705,37 +242559,14 @@ def bitpack_tool_shiftplvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -243757,14 +242588,10 @@ def bitpack_tool_shiftplvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
@@ -246600,14 +245427,10 @@ def bitpack_tool_tichetvar():
                 return
             self._w95_maximized = _w95_tk.Toplevel.geometry(self)
             x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            try:
-                import ctypes
-                from ctypes import wintypes
-                rect = wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                x, y, w, h = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-            except Exception:
-                pass
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
             _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
             self._w95_max.config(text=self._w95_glyphs["restore"])
 
@@ -246774,37 +245597,14 @@ def bitpack_tool_tichetvar():
             self.root.after(30, self._apply_taskbar_style)
 
         def _apply_taskbar_style(self, attempt=0):
-            root = self.root
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-            except (ImportError, AttributeError):
-                return
-            try:
-                hwnd = user32.GetParent(root.winfo_id())
-                if not hwnd:
-                    raise OSError("the window is not there yet")
-                style = user32.GetWindowLongW(hwnd, -20)
-                user32.SetWindowLongW(hwnd, -20, (style & ~0x00000080) | 0x00040000)
-            except Exception:
-                if attempt < 6:
-                    root.after(100, lambda: self._apply_taskbar_style(attempt + 1))
-                return
-            root.withdraw()
-            root.after(20, lambda: (root.deiconify(), root.lift(), root.focus_force()))
-            if attempt < 3:
-                root.after(400, lambda: self._check_taskbar(attempt + 1))
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _check_taskbar(self, attempt):
-            """Shown again, the window can lose its taskbar button: then the style is set once more."""
-            try:
-                import ctypes
-                user32 = ctypes.windll.user32
-                hwnd = user32.GetParent(self.root.winfo_id())
-                if hwnd and not user32.GetWindowLongW(hwnd, -20) & 0x00040000:
-                    self._apply_taskbar_style(attempt)
-            except Exception:
-                pass
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
 
         def _on_map(self, event):
             if event.widget is self.root and self.minimizing and self.root.state() == "normal":
@@ -246826,14 +245626,10 @@ def bitpack_tool_tichetvar():
                 self.normal_geometry = root.geometry()
                 x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
                 if self.is_windows:
-                    try:
-                        import ctypes
-                        from ctypes import wintypes
-                        rect = wintypes.RECT()
-                        ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)
-                        x, y, width, height = rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
-                    except Exception:
-                        pass
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
                 root.geometry("%dx%d+%d+%d" % (width, height, x, y))
             self.maximized = not self.maximized
             self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
