@@ -77206,13 +77206,8 @@ def bitpack_tool_w95var():
                     (14, 14, 15, 15, '#000000'), (1, 15, 2, 16, '#000000'), (2, 15, 14, 16, '#ffffff'), (14, 15, 15, 16, '#000000'),
                 ),
                 'dbcompVARRR': (
-                    (2, 2, 16, 3, 'black'), (2, 3, 3, 4, 'black'), (15, 3, 16, 4, 'black'), (2, 4, 3, 5, 'black'),
-                    (15, 4, 16, 5, 'black'), (2, 5, 3, 6, 'black'), (15, 5, 16, 6, 'black'), (2, 6, 3, 7, 'black'),
-                    (15, 6, 16, 7, 'black'), (2, 7, 3, 8, 'black'), (15, 7, 16, 8, 'black'), (2, 8, 3, 9, 'black'),
-                    (15, 8, 16, 9, 'black'), (2, 9, 3, 10, 'black'), (15, 9, 16, 10, 'black'), (2, 10, 3, 11, 'black'),
-                    (15, 10, 16, 11, 'black'), (2, 11, 3, 12, 'black'), (15, 11, 16, 12, 'black'), (2, 12, 3, 13, 'black'),
-                    (15, 12, 16, 13, 'black'), (2, 13, 3, 14, 'black'), (15, 13, 16, 14, 'black'), (2, 14, 3, 15, 'black'),
-                    (15, 14, 16, 15, 'black'), (2, 15, 16, 16, 'black'),
+                    (2, 1, 14, 15, '#000000'), (3, 2, 13, 5, '#808000'), (4, 3, 12, 4, '#ffff00'), (3, 6, 13, 9, '#808000'),
+                    (4, 7, 12, 8, '#ffff00'), (3, 10, 13, 13, '#808000'), (4, 11, 12, 12, '#ffff00'),
                 ),
                 'dbmainvarrrr': (
                     (2, 0, 10, 1, '#000000'), (1, 1, 2, 2, '#000000'), (2, 1, 10, 2, '#fff080'), (10, 1, 11, 2, '#000000'),
@@ -78237,12 +78232,12 @@ def bitpack_tool_w95var():
             }
             PROGRAM_ICON_WRITTEN = {                                 # (their icon: w95_tool_icon)
                 'admin_menu', 'aivar', 'assemblyvar', 'bpkdshgraphvar', 'chartvar',
-                'csvconvvar', 'dbmainvarrrr', 'dosboxvar', 'exccmpvar', 'iconedvar',
-                'it_menu', 'muapdash', 'netmonvar', 'notepadvar', 'pdfbulkvar',
-                'personaldriveVAR', 'planogram95var', 'postmanvar', 'pxvar', 'shiftplvar',
-                'sqlcrvar', 'sqldesignerVARIABLE', 'sqldiagramvaR', 'sqlexecwdVAR', 'termadm',
-                'testvarr', 'testvarr2', 'tichetvar', 'topologyVAR', 'user_menu',
-                'videoVAR', 'vscodevar', 'xmleditorvar',
+                'csvconvvar', 'dbcompVARRR', 'dbmainvarrrr', 'dosboxvar', 'exccmpvar',
+                'iconedvar', 'it_menu', 'muapdash', 'netmonvar', 'notepadvar',
+                'pdfbulkvar', 'personaldriveVAR', 'planogram95var', 'postmanvar', 'pxvar',
+                'shiftplvar', 'sqlcrvar', 'sqldesignerVARIABLE', 'sqldiagramvaR', 'sqlexecwdVAR',
+                'termadm', 'testvarr', 'testvarr2', 'tichetvar', 'topologyVAR',
+                'user_menu', 'videoVAR', 'vscodevar', 'xmleditorvar',
             }
             PROGRAM_ICONS = {"SQLite Management Studio": "database"}
             METHOD_ICONS = {"create_file_recovery": "recover", "open_sql_explorer": "sqlstudio",
@@ -78258,6 +78253,14 @@ def bitpack_tool_w95var():
             SETTINGS_ICON = [(1, 1, 15, 15, BLACK), (2, 2, 14, 14, FACE), (2, 2, 14, 4, NAVY), (3, 6, 13, 7, SHADOW),
                              (3, 10, 13, 11, SHADOW), (5, 5, 7, 9, BLACK), (6, 6, 7, 8, LIGHT), (9, 9, 11, 13, BLACK),
                              (10, 10, 11, 12, LIGHT), (12, 2, 13, 3, FACE)]
+
+            SEARCH_ICON = [(3, 1, 8, 2, BLACK), (1, 3, 2, 8, BLACK), (9, 3, 10, 8, BLACK), (3, 9, 8, 10, BLACK),
+                           (2, 2, 3, 3, BLACK), (8, 2, 9, 3, BLACK), (2, 8, 3, 9, BLACK), (8, 8, 9, 9, BLACK),
+                           (2, 3, 9, 8, "#a8d8ff"), (3, 2, 8, 9, "#a8d8ff"), (3, 3, 5, 5, LIGHT),
+                           (9, 9, 11, 11, "#804000"), (10, 10, 13, 13, "#804000"), (12, 12, 15, 15, "#603000")]
+            SEARCH_PER_GROUP = 8                     # results shown for each kind (programs, tickets ...)
+            SEARCH_KB_TABLES = ()                    # (table, title column, text column): the Knowledge Base;
+                                                     # empty = the table is found by its name (knowledge, kb, article)
 
             class ToolExit(BaseException):
                 """sys.exit() / exit() / quit() of a tool opened from Start > Programs: only that tool closes."""
@@ -78276,6 +78279,7 @@ def bitpack_tool_w95var():
                         self.icons16[kind] = make_icon(kind, 1)
                         self.icons32[kind] = make_icon(kind, 2)
                 marlett = "Marlett" in tkfont.families(self.rootW95dist)
+                self._search_row(items)                             # Search for everything (at the top)
                 row = tk.Label(items, text="  Programs", image=self.icons32["programs"], compound="left", font=FONT,
                                bg=FACE, fg=BLACK, anchor="w", padx=6, pady=3, width=190)
                 row.pack(fill="x")
@@ -78321,7 +78325,8 @@ def bitpack_tool_w95var():
                                      if getattr(e[0] if e else None, "widget", self.start_menu) is self.start_menu else None, add="+")
                 # another row of the Start menu (made after this one): Programs closes
                 self.rootW95dist.after_idle(lambda: [w.bind("<Enter>", lambda *e: self.programs_menu_close(), add="+")
-                                                     for w in items.winfo_children() if w is not row])
+                                                     for w in items.winfo_children()
+                                                     if w is not row and w is not getattr(self, "_search_frame", None)])
                 self._programs_row = row
                 self.rootW95dist.after_idle(self._tool_install)    # every window from now on stays in the desktop
                 self.rootW95dist.after_idle(self._programs_desktop_icons)
@@ -78950,6 +78955,441 @@ def bitpack_tool_w95var():
                     except tk.TclError:
                         pass
 
+            # ----- Start menu: Search for everything --------------------------------------------------------------
+            def _search_row(self, items):
+                """'Search for everything' at the top of the Start menu: the programs (by name or account), the
+                desktop icons, the open windows, the tickets, the Knowledge Base and the contacts. The results show
+                in a Windows 95 menu next to it: Up / Down choose, Enter opens, Esc clears (then closes the menu)."""
+                ICONS.setdefault("search", self.SEARCH_ICON)
+                if "search" not in self.icons16:
+                    self.icons16["search"] = make_icon("search", 1)
+                    self.icons32["search"] = make_icon("search", 2)
+                hint = "Search for everything..."
+                frame = tk.Frame(items, bg=FACE)
+                frame.pack(fill="x", padx=4, pady=(4, 3))
+                tk.Label(frame, image=self.icons16["search"], bg=FACE).pack(side="left", padx=(2, 4))
+                well = tk.Frame(frame, bg=LIGHT, bd=2, relief="sunken")
+                well.pack(side="left", fill="x", expand=True)
+                entry = tk.Entry(well, font=FONT, bg=LIGHT, fg=SHADOW, relief="flat", bd=0, highlightthickness=0,
+                                 insertbackground=BLACK, width=26)
+                entry.pack(fill="x", padx=2, pady=1)
+                entry.insert(0, hint)
+                state = {"job": None, "items": [], "active": None, "shown": False, "data": None, "hint": True}
+                self._search_frame, self._search_entry, self._search_state = frame, entry, state
+
+                def show_hint():
+                    entry.delete(0, "end")
+                    entry.insert(0, hint)
+                    entry.config(fg=SHADOW)
+                    state["hint"] = True
+
+                def text_now():
+                    value = entry.get()
+                    if state["hint"]:
+                        if value == hint:
+                            return ""
+                        state["hint"] = False                       # (text put in without the box's focus)
+                        entry.config(fg=BLACK)
+                    return value.strip()
+
+                def focus_in(event=None):
+                    if state["hint"]:
+                        entry.delete(0, "end")
+                        entry.config(fg=BLACK)
+                        state["hint"] = False
+
+                def focus_out(event=None):
+                    if not entry.get().strip() and not state["shown"]:
+                        show_hint()
+
+                def close_results():
+                    if state["shown"]:
+                        state["shown"] = False
+                        self.programs_menu_close()
+                    state["items"], state["active"] = [], None
+
+                def run():
+                    state["job"] = None
+                    text = text_now()
+                    if len(self._search_fold(text)) < 2:
+                        close_results()
+                        return
+                    if state["data"] is None:                       # read once each time the menu opens
+                        state["data"] = self._search_load()
+                    menu = self._search_items(text, state["data"])
+                    state["items"], state["active"] = menu, None
+                    self._menu_popup(0, menu, frame)
+                    state["shown"] = True
+                    self.rootW95dist.after(1, lambda: entry.focus_force() if entry.winfo_exists() else None)
+                self._search_run = run
+
+                def later(event=None):
+                    if event is not None and event.keysym in ("Up", "Down", "Return", "KP_Enter", "Escape", "Tab"):
+                        return
+                    if state["job"] is not None:
+                        self.rootW95dist.after_cancel(state["job"])
+                    state["job"] = self.rootW95dist.after(200, run)
+
+                def selectable():
+                    return [i for i, item in enumerate(state["items"]) if item.get("enabled", True)
+                            and item.get("click")]
+
+                def move(step):
+                    choices = selectable()
+                    if not state["shown"] or not choices:
+                        return "break"
+                    if state["active"] in choices:
+                        index = choices[(choices.index(state["active"]) + step) % len(choices)]
+                    else:
+                        index = choices[0] if step > 0 else choices[-1]
+                    state["active"] = index
+                    handler = getattr(self, "_menu_handlers", {}).get(0, {}).get("enter")
+                    if handler is not None:
+                        handler(index)
+                    return "break"
+
+                def enter_key(event=None):
+                    if state["job"] is not None:                    # typed and pressed Enter at once
+                        self.rootW95dist.after_cancel(state["job"])
+                        run()
+                    choices = selectable()
+                    if choices:
+                        index = state["active"] if state["active"] in choices else choices[0]
+                        state["items"][index]["click"]()
+                    return "break"
+
+                def escape(event=None):
+                    if text_now():
+                        entry.delete(0, "end")
+                        close_results()
+                    else:
+                        close_results()
+                        self.hide_start_menu()
+                    return "break"
+
+                def menu_shown(event=None):
+                    if event is not None and event.widget is not self.start_menu:
+                        return
+                    state["data"] = None
+                    focus_in()
+                    entry.focus_set()
+                    self._start_menu_fit()
+                    for delay in (30, 150):                         # (Windows can move it back a moment later)
+                        self.rootW95dist.after(delay, self._start_menu_fit)
+
+                def menu_hidden(event=None):
+                    if event is not None and event.widget is not self.start_menu:
+                        return
+                    if state["job"] is not None:
+                        self.rootW95dist.after_cancel(state["job"])
+                        state["job"] = None
+                    state["shown"], state["items"], state["data"] = False, [], None
+                    show_hint()
+                    try:
+                        self.rootW95dist.focus_set()
+                    except tk.TclError:
+                        pass
+
+                entry.bind("<FocusIn>", focus_in)
+                entry.bind("<FocusOut>", focus_out)
+                entry.bind("<KeyRelease>", later)
+                entry.bind("<Down>", lambda e: move(1))
+                entry.bind("<Up>", lambda e: move(-1))
+                entry.bind("<Return>", enter_key)
+                entry.bind("<KP_Enter>", enter_key)
+                entry.bind("<Escape>", escape)
+                entry.bind("<Enter>", lambda e: None)               # (the mouse over it keeps the results open)
+                self.start_menu.bind("<Map>", menu_shown, add="+")
+                self.start_menu.bind("<Unmap>", menu_hidden, add="+")
+
+                def desktop_moved(event=None):                      # (moved to another monitor with it open)
+                    if event is not None and event.widget is not self.rootW95dist:
+                        return
+                    if getattr(self, "start_menu_visible", False):
+                        self.rootW95dist.after_idle(self._start_menu_fit)
+                self.rootW95dist.bind("<Configure>", desktop_moved, add="+")
+
+            def _start_menu_fit(self):
+                """The Start menu right above the taskbar of the desktop, measured where the taskbar is now: on
+                another monitor (turned upright, with another scale) the desktop's own sums put it elsewhere."""
+                menu, root = self.start_menu, self.rootW95dist
+                try:
+                    if not menu.winfo_ismapped():
+                        return
+                    bar = self.start_button
+                    while bar.master is not None and bar.master is not root:
+                        bar = bar.master                              # the taskbar: the part of the desktop it is in
+                    top = bar.winfo_rooty()
+                    if top <= root.winfo_rooty():
+                        return
+                    if menu.winfo_manager() == "place":               # a frame of the desktop
+                        rel = top - root.winfo_rooty() + 2
+                        info = menu.place_info()
+                        if int(float(info.get("y") or 0)) != rel or float(info.get("rely") or 0) != 0.0 \
+                                or info.get("anchor") != "sw":
+                            menu.place_configure(x=2, y=rel, rely=0, anchor="sw")
+                    elif menu.winfo_class() == "Toplevel":            # a window of its own
+                        height = menu.winfo_height() if menu.winfo_height() > 1 else menu.winfo_reqheight()
+                        x, y = root.winfo_rootx() + 2, max(root.winfo_rooty(), top - height + 2)
+                        if (menu.winfo_rootx(), menu.winfo_rooty()) != (x, y):
+                            menu.geometry("+%d+%d" % (x, y))
+                except (tk.TclError, AttributeError, ValueError):
+                    pass
+
+            @staticmethod
+            def _search_fold(text):
+                """Lower case, without diacritics (s and ș, a and ă, ț and t are the same here)."""
+                import unicodedata
+                return unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii").lower()
+
+            def _search_load(self):
+                """Tickets, Knowledge Base articles and contacts, read from Config/dbo_bitpack.db (only read)."""
+                import sqlite3
+                import pathlib
+                data = {"tickets": [], "kb": [], "contacts": []}
+                path = os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config", "dbo_bitpack.db")
+                if not os.path.exists(path):
+                    return data
+                fold = self._search_fold
+                try:
+                    conn = sqlite3.connect(pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro", uri=True,
+                                           timeout=2)
+                except sqlite3.Error:
+                    return data
+                try:
+                    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+                    def columns(table):
+                        return [r[1] for r in conn.execute('PRAGMA table_info("%s")' % table.replace('"', '""'))]
+
+                    if "ticket_desk_tickets" in tables:
+                        for row in conn.execute("SELECT id, title, status, priority, requester, contact, "
+                                                "substr(description, 1, 3000), created, updated FROM ticket_desk_tickets "
+                                                "ORDER BY updated DESC LIMIT 3000"):
+                            record = dict(zip(("id", "title", "status", "priority", "requester", "contact",
+                                               "description", "created", "updated"), ["" if v is None else v
+                                                                                      for v in row]))
+                            record["_find"] = fold("#%s %s %s %s %s" % (record["id"], record["title"],
+                                                                        record["requester"], record["contact"],
+                                                                        str(record["description"])[:400]))
+                            data["tickets"].append(record)
+                    kb_tables = list(self.SEARCH_KB_TABLES)
+                    if not kb_tables:
+                        import re
+                        for table in sorted(tables):
+                            if re.search(r"knowledge|(^|_)kb($|_|\d)|article", table.lower()) and \
+                                    not table.lower().startswith(("w95dist", "sqlite")):
+                                names = columns(table)
+                                lower = {n.lower(): n for n in names}
+                                title = next((lower[n] for n in ("title", "name", "subject", "question", "topic",
+                                                                 "heading") if n in lower), None)
+                                body = next((lower[n] for n in ("content", "body", "text", "article", "answer",
+                                                                "solution", "description", "details", "notes")
+                                             if n in lower and lower[n] != title), None)
+                                if title is not None:
+                                    kb_tables.append((table, title, body))
+                    for table, title, body in kb_tables:
+                        if table not in tables:
+                            continue
+                        quoted = lambda n: '"%s"' % n.replace('"', '""')
+                        sql = "SELECT rowid, %s, %s FROM %s LIMIT 5000" % (
+                            quoted(title), "substr(%s, 1, 6000)" % quoted(body) if body else "''", quoted(table))
+                        for rowid, head, text in conn.execute(sql):
+                            record = {"table": table, "rowid": rowid, "title": "" if head is None else str(head),
+                                      "text": "" if text is None else str(text)}
+                            record["_find"] = fold(record["title"] + " " + record["text"][:600])
+                            data["kb"].append(record)
+                    if "contacts" in tables:
+                        have = set(columns("contacts"))
+                        wanted = [c for c in ("mem_id", "name", "surname", "email", "position", "phone", "details")
+                                  if c in have]
+                        for row in conn.execute("SELECT %s FROM contacts" % ", ".join(wanted)):
+                            record = {k: ("" if v is None else str(v)) for k, v in zip(wanted, row)}
+                            record["_find"] = fold(" ".join(record.get(k, "") for k in ("name", "surname", "email",
+                                                                                          "position", "phone",
+                                                                                          "details")))
+                            data["contacts"].append(record)
+                except sqlite3.Error:
+                    pass
+                finally:
+                    conn.close()
+                return data
+
+            def _search_items(self, text, data):
+                """The rows of the results menu, group by group (a grey title row above each group)."""
+                fold = self._search_fold
+                query = fold(text)
+                words = query.split()
+                limit = self.SEARCH_PER_GROUP
+
+                def hit(find):
+                    return all(w in find for w in words)
+
+                def rank(title):
+                    t = fold(title)
+                    return (0 if t.startswith(query) else 1 if any(p.startswith(words[0]) for p in t.split())
+                            else 2, t)
+
+                def close_then(action):
+                    def run():
+                        self.programs_menu_close()
+                        self.hide_start_menu()
+                        action()
+                    return run
+
+                def icon_of(variable=None, title=None):
+                    entry = self._search_program(variable=variable, title=title)
+                    try:
+                        return self._program_icon(entry) if entry is not None else self.icons16["search"]
+                    except Exception:
+                        return self.icons16["search"]
+                ticket_icon, kb_icon = icon_of(variable="tichetvar"), icon_of(variable="kbbbvar")
+                contact_icon = icon_of(title="Contact List")
+
+                groups = []
+                # the programs of Start > Programs: by their name, their group or their account
+                found = []
+                for group, kind, entries in self.programs_catalog():
+                    for title, entry, ready in entries:
+                        account = entry[2] or ""
+                        if hit(fold(title + " " + group + " " + account)):
+                            by_account = not hit(fold(title + " " + group))
+                            label = title + ("   (account %s)" % account if by_account else "")
+                            found.append((rank(title), {"text": label, "image": self._program_icon(entry),
+                                                        "enabled": ready, "entry": entry,
+                                                        "click": close_then(lambda e=entry: self.open_program(e))}))
+                groups.append(("Programs", found))
+                # the icons on the desktop
+                found = []
+                for item in getattr(self, "desktop_items", []):
+                    if hit(fold(item.get("name", ""))):
+                        found.append((rank(item["name"]), {"text": item["name"],
+                                                           "image": self.icons16.get(item.get("kind"), ""),
+                                                           "click": close_then(lambda i=item:
+                                                                               self._desktop_item_open(i))}))
+                groups.append(("Desktop", found))
+                # the windows open now
+                found = []
+                for title, window, _button in list(getattr(self, "open_windows", [])):
+                    if hit(fold(title)):
+                        found.append((rank(title), {"text": title, "image": self._task_icon(title),
+                                                    "click": close_then(lambda w=window: self._search_bring(w))}))
+                groups.append(("Open windows", found))
+                # tickets, Knowledge Base, contacts
+                found = []
+                for record in data["tickets"]:
+                    if hit(record["_find"]):
+                        label = "#%s  %s  (%s)" % (record["id"], str(record["title"])[:48], record["status"])
+                        found.append(((0, ""), {"text": label, "image": ticket_icon,
+                                                "click": close_then(lambda r=record: self._search_show("ticket", r))}))
+                groups.append(("Tickets", found))
+                found = []
+                for record in data["kb"]:
+                    if hit(record["_find"]):
+                        found.append((rank(record["title"]), {"text": record["title"][:60] or "(no title)",
+                                                              "image": kb_icon,
+                                                              "click": close_then(lambda r=record:
+                                                                                  self._search_show("kb", r))}))
+                groups.append(("Knowledge Base", found))
+                found = []
+                for record in data["contacts"]:
+                    if hit(record["_find"]):
+                        name = ("%s %s" % (record.get("surname", ""), record.get("name", ""))).strip() or "(no name)"
+                        extra = record.get("phone") or record.get("email") or ""
+                        found.append((rank(name), {"text": name + ("  -  " + extra if extra else ""),
+                                                   "image": contact_icon,
+                                                   "click": close_then(lambda r=record:
+                                                                       self._search_show("contact", r))}))
+                groups.append(("Contacts", found))
+
+                items = []
+                for title, found in groups:
+                    if not found:
+                        continue
+                    found.sort(key=lambda pair: pair[0])
+                    more = len(found) - limit
+                    items.append({"text": "%s (%d)" % (title, len(found)), "enabled": False})
+                    items.extend(row for _rank, row in found[:limit])
+                    if more > 0:
+                        items.append({"text": "   ... %d more: type more of the name" % more, "enabled": False})
+                if not items:
+                    items.append({"text": "Nothing found for \"%s\"" % text[:40], "enabled": False})
+                return items
+
+            def _search_bring(self, window):
+                """An open window to the front (from the search)."""
+                try:
+                    window.deiconify()
+                    window.lift()
+                    window.focus_set()
+                    if hasattr(self, "set_active_window"):
+                        self.set_active_window(window)
+                except tk.TclError:
+                    pass
+
+            def _search_program(self, variable=None, title=None):
+                """The entry of Start > Programs for a tool (by its variable or its title), or None."""
+                for entry in self.PROGRAMS:
+                    if (variable and entry[4] == variable) or (title and entry[1] == title):
+                        return entry
+                return None
+
+            def _search_show(self, kind, record):
+                """A ticket, an article or a contact, in a Windows 95 window of the desktop: the text can be copied,
+                and its program opened."""
+                if kind == "ticket":
+                    title = "Ticket #%s" % record["id"]
+                    lines = [("Title", record["title"]), ("Status", record["status"]),
+                             ("Priority", record["priority"]), ("Requester", record["requester"]),
+                             ("Contact", record["contact"]), ("Created", record["created"]),
+                             ("Updated", record["updated"])]
+                    body = str(record["description"])
+                    program = self._search_program(variable="tichetvar")
+                elif kind == "kb":
+                    title = "Knowledge Base - %s" % (record["title"][:40] or "(no title)")
+                    lines = [("Title", record["title"])]
+                    body = record["text"]
+                    program = self._search_program(variable="kbbbvar")
+                else:
+                    name = ("%s %s" % (record.get("surname", ""), record.get("name", ""))).strip()
+                    title = "Contact - %s" % (name or "(no name)")
+                    lines = [("Surname", record.get("surname", "")), ("Name", record.get("name", "")),
+                             ("Job Title", record.get("position", "")), ("Phone", record.get("phone", "")),
+                             ("Email", record.get("email", ""))]
+                    body = record.get("details", "")
+                    program = self._search_program(title="Contact List")
+                text = "\n".join("%-10s %s" % (label + ":", value) for label, value in lines if str(value).strip())
+                if str(body).strip():
+                    text += "\n\n" + str(body).strip()
+                self._search_count = getattr(self, "_search_count", 0) + 1
+                box = W95Window(self, "search-%d" % self._search_count, title, "search", 480, 340, resizable=True)
+                row = tk.Frame(box.body, bg=FACE)
+                row.pack(side="bottom", pady=(4, 8))                # (first: a long text never hides the buttons)
+                frame = tk.Frame(box.body, bg=FACE)
+                frame.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+                well = tk.Frame(frame, bg=LIGHT, bd=2, relief="sunken")
+                well.pack(fill="both", expand=True)
+                bar = tk.Scrollbar(well, orient="vertical")
+                bar.pack(side="right", fill="y")
+                view = tk.Text(well, font=("Courier New", 9), bg=LIGHT, fg=BLACK, relief="flat", bd=0, wrap="word",
+                               highlightthickness=0, yscrollcommand=bar.set, padx=4, pady=3, height=10, width=50)
+                view.pack(side="left", fill="both", expand=True)
+                bar.config(command=view.yview)
+                view.insert("1.0", text)
+                view.config(state="disabled")                       # (read only; the text can still be selected)
+
+                def copy():
+                    self.rootW95dist.clipboard_clear()
+                    self.rootW95dist.clipboard_append(text)
+
+                if program is not None:
+                    self.w95_button(row, "Open %s" % program[1], lambda: (box.close(), self.open_program(program)),
+                                    width=22, default=True).pack(side="left", padx=4)
+                self.w95_button(row, "Copy", copy, width=9).pack(side="left", padx=4)
+                self.w95_button(row, "Close", box.close, width=9).pack(side="left", padx=4)
+                box.top.bind("<Escape>", lambda e: box.close())
+                self.add_window(box)
+
             def _program_flags(self):
                 """The app_flags the Start menu follows: exec_admin_sql (exec dbo_bitpack --admin) and m95ec (Mail)."""
                 import sqlite3
@@ -79168,7 +79608,7 @@ def bitpack_tool_w95var():
                                  yscrollincrement=max(1, rows[0][0].winfo_reqheight() // 2) if rows else 1)
                 total_w, total_h = width_total + 4, shown + 4
                 # to the right of the row (or to the left when there is no room), top at the row, moved up to fit
-                right = (parent_popup or row.winfo_toplevel())
+                right = parent_popup or self.start_menu              # (the Start menu: a window or a frame)
                 x = right.winfo_rootx() + right.winfo_width() - 3
                 if x + total_w > ax + aw:
                     x = max(ax, right.winfo_rootx() - total_w + 3)
@@ -163406,6 +163846,11 @@ if timetrackerVARRR == 55555000908888886666666666666666666666666666678:
     
 def bitpack_tool_dbcompVARRR():
     """The tool of: dbcompVARRR == 555550009088888866666666666666666666666666666789"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (2, 1, 14, 15, '#000000'), (3, 2, 13, 5, '#808000'), (4, 3, 12, 4, '#ffff00'), (3, 6, 13, 9, '#808000'),
+        (4, 7, 12, 8, '#ffff00'), (3, 10, 13, 13, '#808000'), (4, 11, 12, 12, '#ffff00'),
+    ))
     bitpack95_validation("555550009088888866666666666666666666666666666789")
 
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
