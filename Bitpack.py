@@ -4590,6 +4590,66 @@ def w95_install_tk_guard():
 
 w95_install_tk_guard()
 
+
+# ----- tkinter variables and images freed by a worker thread: the main thread frees them -----------------
+def w95_install_tk_thread_guard():
+    """tkinter variables (StringVar, IntVar ...) and images that become garbage are freed by whatever thread runs
+    the garbage collector at that moment; in a worker thread (a port scan, a monitor) tkinter then calls Tk from that
+    thread and Python prints 'Exception ignored in: <function Variable.__del__> ... RuntimeError: main thread is not
+    in main loop'. Freed in another thread, they are kept and freed by the main thread instead, the next time it
+    frees or makes one (nothing is printed, nothing is lost)."""
+    import threading
+    import tkinter
+    if getattr(tkinter, "_w95_thread_guard", False):
+        return
+    tkinter._w95_thread_guard = True
+    pending, lock = [], threading.Lock()
+    real_var_del, real_image_del = tkinter.Variable.__del__, tkinter.Image.__del__
+    real_var_init, real_image_init = tkinter.Variable.__init__, tkinter.Image.__init__
+
+    def in_main():
+        return threading.current_thread() is threading.main_thread()
+
+    def flush():
+        with lock:
+            items = pending[:]
+            del pending[:]
+        for real, obj in items:
+            try:
+                real(obj)
+            except (RuntimeError, tkinter.TclError):
+                pass
+
+    def guarded(real):
+        def delete(self):
+            if not in_main():
+                with lock:
+                    pending.append((real, self))     # (kept until the main thread frees it)
+                return
+            if pending:
+                flush()
+            try:
+                real(self)
+            except (RuntimeError, tkinter.TclError):
+                pass
+        return delete
+
+    def flushing(real):
+        def init(self, *args, **kwargs):
+            if pending and in_main():
+                flush()
+            real(self, *args, **kwargs)
+        return init
+    tkinter.Variable.__del__ = guarded(real_var_del)
+    tkinter.Image.__del__ = guarded(real_image_del)
+    tkinter.Variable.__init__ = flushing(real_var_init)
+    tkinter.Image.__init__ = flushing(real_image_init)
+
+
+w95_install_tk_thread_guard()
+
+
+
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # WINDOWS 95 SCROLLBAR - drawn with tk (the native tk.Scrollbar follows the Windows 10 / 11 theme).
 # It answers the tk.Scrollbar calls: orient, command, set(), get(), config(), pack / grid / place, fraction(),
@@ -20878,13 +20938,241 @@ def load_auto_login_on_startup():
             password_entry.delete(0, tk.END)
             password_entry.insert(0, password)
             
-windowlogin = tk.Tk()
-#windowlogin.protocol("WM_DELETE_WINDOW", on_closing)
-windowlogin.protocol("WM_DELETE_WINDOW", lambda: sys.exit())
-windowlogin.title("Login form")
-windowlogin.geometry('700x700')
-windowlogin.configure(bg='#333333')
-windowlogin.resizable(False, False)
+# ===== w95dist: exec dbo_bitpack --auto - the auto configuration, through the login ==========================
+# (written by bitpack_patch_no_ctypes_tooltip.py) In the same Bitpack, without stopping it: the Command Prompt of w95dist
+# saves the plan and closes w95dist; the login window comes back and types the account by itself: Extension Manager
+# (every extension turned on, one after the other, then it closes), the login again, w95dist, whose Command Prompt
+# types the configuration commands. A plan older than 15 minutes, or a step that does not finish, is dropped.
+W95_AUTO_KEY = "w95dist_auto_config"
+W95_AUTO_HOME = os.getcwd()                                   # (the Bitpack folder, where Bitpack was started)
+
+
+def _w95_auto_home():
+    """The Bitpack folder (W95_AUTO_HOME; the current folder when that line did not run)."""
+    return globals().get("W95_AUTO_HOME") or os.getcwd()
+
+
+def w95_auto_plan(stage=None, clear=False):
+    """The plan (app_flags): w95_auto_plan() -> the plan or None; w95_auto_plan("stage") sets the next step (-> the
+    plan, None when it could not be saved); w95_auto_plan(clear=True) ends it."""
+    import json
+    import sqlite3
+    import time
+    try:
+        conn = sqlite3.connect(os.path.join(_w95_auto_home(), "Config", "dbo_bitpack.db"), timeout=5)
+    except sqlite3.Error:
+        return None
+    try:
+        with conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS app_flags (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        if clear:
+            with conn:
+                conn.execute("DELETE FROM app_flags WHERE key = ?", (W95_AUTO_KEY,))
+            return None
+        row = conn.execute("SELECT value FROM app_flags WHERE key = ?", (W95_AUTO_KEY,)).fetchone()
+        plan = None
+        if row:
+            try:
+                plan = json.loads(row[0])
+            except ValueError:
+                plan = None
+        if stage is None:
+            if isinstance(plan, dict) and time.time() - float(plan.get("at", 0)) < 15 * 60 and \
+                    int(plan.get("steps", 0)) <= 8:
+                return plan
+            if row:
+                with conn:
+                    conn.execute("DELETE FROM app_flags WHERE key = ?", (W95_AUTO_KEY,))
+            return None
+        steps = 1 if stage == "extensions" else int((plan or {}).get("steps", 0)) + 1
+        plan = {"stage": stage, "at": time.time(), "steps": steps}
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO app_flags (key, value) VALUES (?, ?)", (W95_AUTO_KEY, json.dumps(plan)))
+        return plan
+    except (sqlite3.Error, ValueError, TypeError):
+        return None
+    finally:
+        conn.close()
+
+
+def w95_auto_continue():
+    """Called at the end of Bitpack.py: while the plan has a step for the login, the login window comes back (in
+    this same Bitpack) and the program it logs in to is opened, as after the first login."""
+    import tkinter
+    g = globals()
+    for _round in range(4):
+        plan = w95_auto_plan()
+        if not plan:
+            return
+        if plan.get("stage") not in ("extensions", "desktop") or g.get("bitpack_login") is None:
+            w95_auto_plan(clear=True)
+            return
+        old = getattr(tkinter, "_default_root", None)          # w95dist or Extension Manager, already closed
+        try:
+            if old is not None and old.winfo_exists():
+                old.destroy()
+        except Exception:
+            pass
+        for name in ("manageextensionsvar", "w95var", "w95var1"):
+            g[name] = None
+        g["show_validation"], g["adminT"] = False, False
+        g["bitpack_login"]()                                    # the login: it types the account by itself
+        if g.get("manageextensionsvar") == 1100220022 and g.get("bitpack_tool_manageextensionsvar"):
+            g["bitpack_tool_manageextensionsvar"]()
+        elif g.get("w95var") == 1998 and g.get("bitpack_tool_w95var"):
+            g["bitpack_tool_w95var"]()
+        else:
+            w95_auto_plan(clear=True)
+            return
+
+
+def _w95_auto_account(variable, user, password):
+    """The user and password of an account (accounts, by its var_value), else the given ones."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(os.path.join(_w95_auto_home(), "Config", "dbo_bitpack.db"), timeout=5)
+        try:
+            row = conn.execute("SELECT username, password FROM accounts WHERE var_value = ? ORDER BY "
+                               "CASE WHEN status = 'Active' THEN 0 ELSE 1 END LIMIT 1", (str(variable),)).fetchone()
+        finally:
+            conn.close()
+        if row and row[0]:
+            return row[0], row[1] or ""
+    except Exception:
+        pass
+    return user, password
+
+
+def w95_auto_login(window, user_entry, password_entry, button):
+    """At the login (called before its mainloop): the step of the auto configuration types the user and the
+    password, a letter at a time, and presses Login."""
+    plan = w95_auto_plan()
+    if not plan:
+        return
+    steps = {"extensions": ("1100220022", "extension", "manager", "extensions-open"),
+             "desktop": ("1998", "w95dist", "", "commands")}
+    if plan.get("stage") not in steps:
+        w95_auto_plan(clear=True)                         # a step that did not finish: the normal login
+        return
+    variable, user, password, following = steps[plan["stage"]]
+    user, password = _w95_auto_account(variable, user, password)
+
+    def typed(entry, text, then, at=0):
+        try:
+            if at < len(text):
+                entry.insert("end", text[at])
+                window.after(90, lambda: typed(entry, text, then, at + 1))
+            else:
+                window.after(300, then)
+        except Exception:
+            w95_auto_plan(clear=True)
+
+    def press():
+        if w95_auto_plan(following) is None:
+            return
+        if following == "extensions-open":
+            _w95_auto_watch_extensions()
+        button.invoke()
+
+        def refused():
+            try:
+                if window.winfo_exists():                 # the login did not go through: the plan ends
+                    w95_auto_plan(clear=True)
+            except Exception:
+                pass
+        try:
+            window.after(3000, refused)
+        except Exception:
+            pass
+
+    def start():
+        try:
+            if not window.winfo_exists():
+                return
+            user_entry.delete(0, "end")
+            password_entry.delete(0, "end")
+            user_entry.focus_set()
+        except Exception:
+            w95_auto_plan(clear=True)
+            return
+        typed(user_entry, user, lambda: (password_entry.focus_set(), typed(password_entry, password, press)))
+    window.after(900, start)
+
+
+def _w95_auto_watch_extensions():
+    """Every Tk window made from now on is looked at once: Extension Manager gets its extensions turned on."""
+    import tkinter
+    if getattr(tkinter.Tk, "_w95_auto_watch", False):
+        return
+    real_init = tkinter.Tk.__init__
+
+    def init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        try:
+            self.after(1500, lambda: _w95_auto_extensions(self))
+        except Exception:
+            pass
+    tkinter.Tk.__init__ = init
+    tkinter.Tk._w95_auto_watch = True
+
+
+def _w95_auto_extensions(root):
+    """In Extension Manager: every extension that is off is selected and turned on (the Enable button), one after
+    the other; then Extension Manager closes and the login comes back for w95dist."""
+    plan = w95_auto_plan()
+    if not plan or plan.get("stage") != "extensions-open":
+        return
+    try:
+        if not root.winfo_exists() or "Extension Manager" not in str(root.title()):
+            return
+    except Exception:
+        return
+
+    def find(kind, text=None):
+        stack = [root]
+        while stack:
+            widget = stack.pop()
+            for child in widget.winfo_children():
+                try:
+                    if child.winfo_class() == kind and (text is None or str(child.cget("text")) == text):
+                        return child
+                except Exception:
+                    pass
+                stack.append(child)
+        return None
+    box, enable = find("Listbox"), find("Button", "Enable")
+    if box is None or enable is None:
+        w95_auto_plan(clear=True)
+        return
+    w95_auto_plan("extensions-running")
+    state = {"last": None, "same": 0}
+
+    def step():
+        try:
+            rows = [str(r) for r in box.get(0, "end")]
+        except Exception:
+            w95_auto_plan(clear=True)
+            return
+        pending = [i for i, r in enumerate(rows) if r.startswith("[ ]")]
+        if not pending:
+            if w95_auto_plan("desktop") is not None:
+                root.after(1200, root.destroy)            # Extension Manager closes: the login comes back
+            return
+        state["same"] = state["same"] + 1 if pending == state["last"] else 0
+        if state["same"] >= 3:                            # it does not turn on: stop here
+            w95_auto_plan(clear=True)
+            return
+        state["last"] = pending
+        i = pending[0]
+        box.selection_clear(0, "end")
+        box.selection_set(i)
+        box.activate(i)
+        box.see(i)
+        box.event_generate("<<ListboxSelect>>")
+        root.after(400, lambda: (enable.invoke(), root.after(500, step)))
+    step()
+# ===== end of exec dbo_bitpack --auto =====
+
 #image_icon = PhotoImage(file = "img/coins2.png")
 #windowlogin.iconphoto(False, image_icon)
 #windowlogin.wm_attributes('-toolwindow', True)  # Pe Windows transformă fereastra într-o fereastră de tip tool
@@ -21026,8 +21314,6 @@ def load_credentials():
     ))
     conn.close()
     return result
-
-credentials = load_credentials()
 def load_tudor_credentials():
     import sqlite3, os
     db_path = "Config/dbo_bitpack.db"
@@ -21057,8 +21343,6 @@ def load_tudor_credentials():
     ))
     conn.close()
     return result
-
-tudor_credentials = load_tudor_credentials()
 
 def python_packages(continue_anyway=False):
     """Bitpack: the Python package list of the Bitpack build, saved in the Bitpack database.
@@ -24413,116 +24697,6 @@ class RetroCombo(tk.Frame):
                 popup.destroy()
             except tk.TclError:
                 pass
-    
-framelogin = tk.Frame(bg='gray20')
-
-# Canvas pentru PC retro 3D în colțul dreapta-sus
-canvas_pc = tk.Canvas(windowlogin, width=120, height=142, bg='#333333', highlightthickness=0)
-canvas_pc.place(x=570, y=10)
-
-# Desenează PC-ul retro în 3D (stil beige vechi)
-# Fața frontală (bej)
-canvas_pc.create_polygon(25, 35, 75, 35, 75, 95, 25, 95, fill='#D4C5A9', outline='#8B7355', width=2)
-
-# Latura dreaptă (umbră mai închisă)
-canvas_pc.create_polygon(75, 35, 95, 25, 95, 85, 75, 95, fill='#A89968', outline='#8B7355', width=2)
-
-# Partea de sus
-canvas_pc.create_polygon(25, 35, 75, 35, 95, 25, 45, 25, fill='#E8DCC8', outline='#8B7355', width=2)
-
-# Monitor/Display încastrat
-canvas_pc.create_rectangle(35, 45, 65, 65, fill='#1a1a1a', outline='#4a4a4a', width=2)
-# Reflexie ecran
-canvas_pc.create_rectangle(37, 47, 50, 58, fill='#2a3a4a', outline='')
-
-# Drive de dischete (sus)
-canvas_pc.create_rectangle(35, 70, 65, 77, fill='#1a1a1a', outline='#4a4a4a', width=1)
-canvas_pc.create_rectangle(55, 72, 63, 75, fill='#2a2a2a', outline='#6a6a6a', width=1)
-
-# Drive CD-ROM (jos)
-canvas_pc.create_rectangle(35, 80, 65, 87, fill='#1a1a1a', outline='#4a4a4a', width=1)
-canvas_pc.create_oval(38, 82, 44, 85, fill='#4CAF50', outline='')  # LED verde
-
-# Butoane și porturi
-canvas_pc.create_oval(40, 72, 44, 75, fill='#6a6a6a', outline='#4a4a4a')  # Buton eject
-canvas_pc.create_rectangle(46, 72, 52, 75, fill='#8B0000', outline='#4a4a4a')  # Buton power
-
-# Grile de ventilație pe lateral
-for i in range(6):
-    canvas_pc.create_line(78, 45 + i*7, 92, 38 + i*7, fill='#6B5A3D', width=1)
-
-# CD-ul holografic lângă PC
-canvas_pc.create_oval(70, 100, 110, 140, fill='#E6E6FA', outline='#9370DB', width=3)
-canvas_pc.create_oval(85, 115, 95, 125, fill='#333333', outline='#9370DB', width=2)
-
-# Efecte holografice pe CD
-canvas_pc.create_arc(75, 105, 105, 135, start=45, extent=90, outline='#FF1493', width=2, style='arc')
-canvas_pc.create_arc(77, 107, 103, 133, start=135, extent=80, outline='#00CED1', width=2, style='arc')
-canvas_pc.create_arc(80, 110, 100, 130, start=225, extent=70, outline='#FFD700', width=1, style='arc')
-canvas_pc.create_arc(82, 112, 98, 128, start=315, extent=60, outline='#32CD32', width=1, style='arc')
-
-# Reflecții realiste pe CD
-canvas_pc.create_arc(78, 108, 95, 125, start=60, extent=40, outline='white', width=2, style='arc')
-
-# Crearea combobox-ului pentru selecția utilizatorilor
-combo_label = tk.Label(framelogin, text="Select user", bg='gray20', fg="lime green", font=("Fixedsys", 16, "bold"))
-#combo_users = ttk.Combobox(framelogin, font=("Fixedsys", 14, "bold"), width=25, state="disabled")
-combo_users = RetroCombo(framelogin, font=("Fixedsys", 14, "bold"), width=25, state="disabled")
-combo_users['values'] = list(credentials.keys())
-combo_users.set("Only for Dev mode")  # Textul care apare dar nu e în listă
-combo_users.bind("<<ComboboxSelected>>", on_combo_selected)
-
-# Creating widgets
-login_label = tk.Label(framelogin, text="Login", bg='gray20', fg="cyan", font=("Fixedsys", 30, "italic bold"))
-#info_label = tk.Label(framelogin, text="This software was written in Python and C++ and precompiled into a single file.", bg="gray20", fg="yellow", font=("Fixedsys", 14, "italic"))
-username_label = tk.Label(framelogin, text="Username", bg='gray20', fg="lime green", font=("Fixedsys", 16, "bold"))
-username_entry = tk.Entry(framelogin, font=("Fixedsys", 16, "bold"), bg="gray40", fg="cyan", bd=10, insertbackground="lime green")
-password_entry = tk.Entry(framelogin, show="*", font=("Fixedsys", 16, "bold"), bg="gray40", fg="cyan", bd=10, insertbackground="lime green")
-password_label = tk.Label(framelogin, text="Password", bg='gray20', fg="lime green", font=("Fixedsys", 16, "bold"))
-login_button = tk.Button(framelogin, text="Login", bg="black", fg="cyan", bd=10, font=("Fixedsys", 16), command=login)
-folder_button = tk.Button(framelogin, text="Open Bitpack Folder", bg="black", fg="yellow", bd=5, font=("Fixedsys", 12), command=open_current_folder_for_Multiapp)
-auto_login_var = tk.BooleanVar()
-auto_login_checkbox = tk.Checkbutton(framelogin, text="Auto Login", variable=auto_login_var,
-                                   bg='gray20', fg="lime green", font=("Fixedsys", 14, "bold"),
-                                   selectcolor="gray40", activebackground="gray20",
-                                   activeforeground="lime green", command=on_auto_login_check)
-
-# Status label pentru a afișa starea modului dezvoltator
-status_label = tk.Label(framelogin, text="Dev Mode: INACTIVE", bg='gray20', fg="red", font=("Fixedsys", 12, "bold"))
-
-# Bind the <Return> key to the login function for both entry fields
-username_entry.bind("<Return>", on_enter_press)
-password_entry.bind("<Return>", on_enter_press)
-
-# Placing widgets on the screen
-login_label.grid(row=0, column=0, columnspan=2, sticky="news", pady=20)
-
-#info_label.grid(row=1, column=0)
-
-# Adăugăm combobox-ul înainte de câmpurile de login
-combo_label.grid(row=1, column=0, pady=10)
-combo_users.grid(row=1, column=1, pady=10, padx=10, sticky="w")
-
-username_label.grid(row=2, column=0)
-username_entry.grid(row=2, column=1, pady=20, padx=10)
-password_label.grid(row=3, column=0)
-password_entry.grid(row=3, column=1, pady=20, padx=10)
-login_button.grid(row=4, column=0, columnspan=2, pady=30)
-folder_button.grid(row=5, column=0, columnspan=2, pady=30)
-
-# Adăugăm statusbar-ul în partea de jos
-status_label.grid(row=6, column=0, columnspan=2, pady=10)
-
-auto_login_checkbox.grid(row=7, column=0, columnspan=2, pady=10)
-
-framelogin.pack()
-# ===== Sugestii la tastarea username-ului =====
-suggestion_scope = "basic"      # "basic" = conturile de bază; "tudor" = și conturile Tudor (după fosfataza)
-suggestion_rows = []            # [(label, username, password), ...]
-suggestion_index = -1
-MAX_SUGGESTIONS = 6
-
-suggestion_frame = tk.Frame(windowlogin, bg="black", bd=2, relief="ridge")
 
 
 def get_suggestions(text):
@@ -24612,16 +24786,6 @@ def username_return(event):
         return "break"
     hide_suggestions()
     return on_enter_press(event)
-
-
-username_entry.bind("<KeyRelease>", show_suggestions)
-username_entry.bind("<Down>", lambda e: move_suggestion(1))
-username_entry.bind("<Up>", lambda e: move_suggestion(-1))
-username_entry.bind("<Escape>", hide_suggestions)
-username_entry.bind("<Return>", username_return)
-username_entry.bind("<FocusOut>", lambda e: windowlogin.after(150, hide_suggestions))
-load_auto_login_on_startup()
-w95_login_title_bar(windowlogin)
 
 def create_w95_popup():
     # Creăm fereastra popup
@@ -24772,10 +24936,154 @@ def check_01():
     except:
         return True
 
-if check_01():
-    create_w95_popup()
-#dpi_report("3. login window")
-windowlogin.mainloop()
+
+def bitpack_login():
+    """The login window (it was the code of the main file here; now in a function so that exec dbo_bitpack --auto
+    can bring it back in the same Bitpack). It acts as before: every name it sets is global."""
+    global windowlogin, credentials, tudor_credentials, framelogin, canvas_pc, i, combo_label, combo_users
+    global login_label, username_label, username_entry, password_entry, password_label, login_button
+    global folder_button, auto_login_var, auto_login_checkbox, status_label, suggestion_scope, suggestion_rows
+    global suggestion_index, MAX_SUGGESTIONS, suggestion_frame
+    windowlogin = tk.Tk()
+    #windowlogin.protocol("WM_DELETE_WINDOW", on_closing)
+    windowlogin.protocol("WM_DELETE_WINDOW", lambda: sys.exit())
+    windowlogin.title("Login form")
+    windowlogin.geometry('700x700')
+    windowlogin.configure(bg='#333333')
+    windowlogin.resizable(False, False)
+
+    credentials = load_credentials()
+
+    tudor_credentials = load_tudor_credentials()
+    
+    framelogin = tk.Frame(bg='gray20')
+
+    # Canvas pentru PC retro 3D în colțul dreapta-sus
+    canvas_pc = tk.Canvas(windowlogin, width=120, height=142, bg='#333333', highlightthickness=0)
+    canvas_pc.place(x=570, y=10)
+
+    # Desenează PC-ul retro în 3D (stil beige vechi)
+    # Fața frontală (bej)
+    canvas_pc.create_polygon(25, 35, 75, 35, 75, 95, 25, 95, fill='#D4C5A9', outline='#8B7355', width=2)
+
+    # Latura dreaptă (umbră mai închisă)
+    canvas_pc.create_polygon(75, 35, 95, 25, 95, 85, 75, 95, fill='#A89968', outline='#8B7355', width=2)
+
+    # Partea de sus
+    canvas_pc.create_polygon(25, 35, 75, 35, 95, 25, 45, 25, fill='#E8DCC8', outline='#8B7355', width=2)
+
+    # Monitor/Display încastrat
+    canvas_pc.create_rectangle(35, 45, 65, 65, fill='#1a1a1a', outline='#4a4a4a', width=2)
+    # Reflexie ecran
+    canvas_pc.create_rectangle(37, 47, 50, 58, fill='#2a3a4a', outline='')
+
+    # Drive de dischete (sus)
+    canvas_pc.create_rectangle(35, 70, 65, 77, fill='#1a1a1a', outline='#4a4a4a', width=1)
+    canvas_pc.create_rectangle(55, 72, 63, 75, fill='#2a2a2a', outline='#6a6a6a', width=1)
+
+    # Drive CD-ROM (jos)
+    canvas_pc.create_rectangle(35, 80, 65, 87, fill='#1a1a1a', outline='#4a4a4a', width=1)
+    canvas_pc.create_oval(38, 82, 44, 85, fill='#4CAF50', outline='')  # LED verde
+
+    # Butoane și porturi
+    canvas_pc.create_oval(40, 72, 44, 75, fill='#6a6a6a', outline='#4a4a4a')  # Buton eject
+    canvas_pc.create_rectangle(46, 72, 52, 75, fill='#8B0000', outline='#4a4a4a')  # Buton power
+
+    # Grile de ventilație pe lateral
+    for i in range(6):
+        canvas_pc.create_line(78, 45 + i*7, 92, 38 + i*7, fill='#6B5A3D', width=1)
+
+    # CD-ul holografic lângă PC
+    canvas_pc.create_oval(70, 100, 110, 140, fill='#E6E6FA', outline='#9370DB', width=3)
+    canvas_pc.create_oval(85, 115, 95, 125, fill='#333333', outline='#9370DB', width=2)
+
+    # Efecte holografice pe CD
+    canvas_pc.create_arc(75, 105, 105, 135, start=45, extent=90, outline='#FF1493', width=2, style='arc')
+    canvas_pc.create_arc(77, 107, 103, 133, start=135, extent=80, outline='#00CED1', width=2, style='arc')
+    canvas_pc.create_arc(80, 110, 100, 130, start=225, extent=70, outline='#FFD700', width=1, style='arc')
+    canvas_pc.create_arc(82, 112, 98, 128, start=315, extent=60, outline='#32CD32', width=1, style='arc')
+
+    # Reflecții realiste pe CD
+    canvas_pc.create_arc(78, 108, 95, 125, start=60, extent=40, outline='white', width=2, style='arc')
+
+    # Crearea combobox-ului pentru selecția utilizatorilor
+    combo_label = tk.Label(framelogin, text="Select user", bg='gray20', fg="lime green", font=("Fixedsys", 16, "bold"))
+    #combo_users = ttk.Combobox(framelogin, font=("Fixedsys", 14, "bold"), width=25, state="disabled")
+    combo_users = RetroCombo(framelogin, font=("Fixedsys", 14, "bold"), width=25, state="disabled")
+    combo_users['values'] = list(credentials.keys())
+    combo_users.set("Only for Dev mode")  # Textul care apare dar nu e în listă
+    combo_users.bind("<<ComboboxSelected>>", on_combo_selected)
+
+    # Creating widgets
+    login_label = tk.Label(framelogin, text="Login", bg='gray20', fg="cyan", font=("Fixedsys", 30, "italic bold"))
+    #info_label = tk.Label(framelogin, text="This software was written in Python and C++ and precompiled into a single file.", bg="gray20", fg="yellow", font=("Fixedsys", 14, "italic"))
+    username_label = tk.Label(framelogin, text="Username", bg='gray20', fg="lime green", font=("Fixedsys", 16, "bold"))
+    username_entry = tk.Entry(framelogin, font=("Fixedsys", 16, "bold"), bg="gray40", fg="cyan", bd=10, insertbackground="lime green")
+    password_entry = tk.Entry(framelogin, show="*", font=("Fixedsys", 16, "bold"), bg="gray40", fg="cyan", bd=10, insertbackground="lime green")
+    password_label = tk.Label(framelogin, text="Password", bg='gray20', fg="lime green", font=("Fixedsys", 16, "bold"))
+    login_button = tk.Button(framelogin, text="Login", bg="black", fg="cyan", bd=10, font=("Fixedsys", 16), command=login)
+    folder_button = tk.Button(framelogin, text="Open Bitpack Folder", bg="black", fg="yellow", bd=5, font=("Fixedsys", 12), command=open_current_folder_for_Multiapp)
+    auto_login_var = tk.BooleanVar()
+    auto_login_checkbox = tk.Checkbutton(framelogin, text="Auto Login", variable=auto_login_var,
+                                       bg='gray20', fg="lime green", font=("Fixedsys", 14, "bold"),
+                                       selectcolor="gray40", activebackground="gray20",
+                                       activeforeground="lime green", command=on_auto_login_check)
+
+    # Status label pentru a afișa starea modului dezvoltator
+    status_label = tk.Label(framelogin, text="Dev Mode: INACTIVE", bg='gray20', fg="red", font=("Fixedsys", 12, "bold"))
+
+    # Bind the <Return> key to the login function for both entry fields
+    username_entry.bind("<Return>", on_enter_press)
+    password_entry.bind("<Return>", on_enter_press)
+
+    # Placing widgets on the screen
+    login_label.grid(row=0, column=0, columnspan=2, sticky="news", pady=20)
+
+    #info_label.grid(row=1, column=0)
+
+    # Adăugăm combobox-ul înainte de câmpurile de login
+    combo_label.grid(row=1, column=0, pady=10)
+    combo_users.grid(row=1, column=1, pady=10, padx=10, sticky="w")
+
+    username_label.grid(row=2, column=0)
+    username_entry.grid(row=2, column=1, pady=20, padx=10)
+    password_label.grid(row=3, column=0)
+    password_entry.grid(row=3, column=1, pady=20, padx=10)
+    login_button.grid(row=4, column=0, columnspan=2, pady=30)
+    folder_button.grid(row=5, column=0, columnspan=2, pady=30)
+
+    # Adăugăm statusbar-ul în partea de jos
+    status_label.grid(row=6, column=0, columnspan=2, pady=10)
+
+    auto_login_checkbox.grid(row=7, column=0, columnspan=2, pady=10)
+
+    framelogin.pack()
+    # ===== Sugestii la tastarea username-ului =====
+    suggestion_scope = "basic"      # "basic" = conturile de bază; "tudor" = și conturile Tudor (după fosfataza)
+    suggestion_rows = []            # [(label, username, password), ...]
+    suggestion_index = -1
+    MAX_SUGGESTIONS = 6
+
+    suggestion_frame = tk.Frame(windowlogin, bg="black", bd=2, relief="ridge")
+
+
+    username_entry.bind("<KeyRelease>", show_suggestions)
+    username_entry.bind("<Down>", lambda e: move_suggestion(1))
+    username_entry.bind("<Up>", lambda e: move_suggestion(-1))
+    username_entry.bind("<Escape>", hide_suggestions)
+    username_entry.bind("<Return>", username_return)
+    username_entry.bind("<FocusOut>", lambda e: windowlogin.after(150, hide_suggestions))
+    load_auto_login_on_startup()
+    w95_login_title_bar(windowlogin)
+
+    if check_01():
+        create_w95_popup()
+    #dpi_report("3. login window")
+    w95_auto_login(windowlogin, username_entry, password_entry, login_button)   # exec dbo_bitpack --auto
+    windowlogin.mainloop()
+
+
+bitpack_login()
 
 # MENU (Copy App / System Info) - inlocuieste def main1(...) si def main2() (nivelul 0), pana la sfarsitul lui main2.
 def main1(licensed=True):
@@ -78330,6 +78638,7 @@ def bitpack_tool_w95var():
                 self._programs_row = row
                 self.rootW95dist.after_idle(self._tool_install)    # every window from now on stays in the desktop
                 self.rootW95dist.after_idle(self._programs_desktop_icons)
+                self.rootW95dist.after(2500, self._auto_config_start)   # exec dbo_bitpack --auto: its last step
 
             def _task_icon(self, title):
                 """The icon of a window on the taskbar, by the start of its title (SQL Explorer: the icon with the
@@ -79389,6 +79698,188 @@ def bitpack_tool_w95var():
                 self.w95_button(row, "Close", box.close, width=9).pack(side="left", padx=4)
                 box.top.bind("<Escape>", lambda e: box.close())
                 self.add_window(box)
+
+            # ----- exec dbo_bitpack --auto: auto configuration (w95dist only, after exec dbo_bitpack --admin) ---------
+            AUTO_COMMANDS = ("exec class mail_client:95", "exec class games:95", "exec bitpack_assets",
+                             "exec sql_management_studio_variable", "exec bitpack_splash_image:1")
+
+            def _auto_allowed(self):
+                """w95dist (1998, not the Virtual Instance Checker) after exec dbo_bitpack --admin."""
+                return globals().get("w95var") == 1998 and self._program_flags()[0]
+
+            def auto_config_help(self):
+                """The help lines of the Command Prompt for exec dbo_bitpack --auto (only where it can run)."""
+                if not self._auto_allowed():
+                    return []
+                return ["  exec dbo_bitpack --auto - Auto configuration: the login comes back, Extension Manager turns",
+                        "                            on every extension, then w95dist runs the configuration commands"]
+
+            def auto_config_command(self, command, write):
+                """exec dbo_bitpack --auto in the Command Prompt -> True when it was this command (handled here)."""
+                if command.strip().lower() != "exec dbo_bitpack --auto":
+                    return False
+                if globals().get("w95var") != 1998:
+                    write("exec dbo_bitpack --auto is available in w95dist only.\n\n")
+                    return True
+                if not self._program_flags()[0]:
+                    write("exec dbo_bitpack --auto needs the administrator rights: run exec dbo_bitpack --admin "
+                          "first.\n\n")
+                    return True
+                plan = globals().get("w95_auto_plan")
+                if plan is None or globals().get("w95_auto_continue") is None:
+                    write("The auto configuration is not in this Bitpack.py (run bitpack_patch_no_ctypes_tooltip.py)."
+                          "\n\n")
+                    return True
+                write("Auto configuration (in this Bitpack, it is not stopped):\n"
+                      "  1. w95dist closes and the login comes back: it types extension / manager by itself\n"
+                      "  2. Extension Manager turns on every extension, one after the other, then closes\n"
+                      "  3. the login comes back again and types the w95dist account\n"
+                      "  4. the Command Prompt of w95dist runs:\n")
+                for line in self.AUTO_COMMANDS:
+                    write("       %s\n" % line)
+                write("w95dist closes in 3 seconds...\n\n")
+
+                def start():
+                    if plan("extensions") is None:
+                        write("The plan could not be saved in Config/dbo_bitpack.db: nothing was closed.\n\n")
+                        return
+                    self._auto_close_desktop()
+                self.rootW95dist.after(3000, start)
+                return True
+
+            def _auto_close_desktop(self):
+                """exec dbo_bitpack --auto: w95dist closes (its tools first, then what it changed in tkinter goes back)
+                so that the login can come back in this same Bitpack (w95_auto_continue at the end of Bitpack.py)."""
+                try:
+                    self._tool_close_all()
+                except Exception:
+                    pass
+                self._tool_uninstall()
+                root = self.rootW95dist
+                try:
+                    root.withdraw()
+                    root.quit()                                      # its mainloop ends; the window goes after
+                except tk.TclError:
+                    pass
+
+            def _tool_uninstall(self):
+                """What _tool_install changed in tkinter, sys and builtins, back as it was (w95dist closes)."""
+                import builtins
+                import sys
+                import tkinter as tkmod
+                real = getattr(self, "_tool_real", None)
+                if not real:
+                    return
+                tkmod.Tk = real["Tk"]
+                tkmod.Misc.mainloop, tkmod.Misc.quit, tkmod.mainloop = real["mainloop"], real["quit"], real["module_mainloop"]
+                sys.exit = real["exit"]
+                if real.get("b_exit") is not None:
+                    builtins.exit = real["b_exit"]
+                if real.get("b_quit") is not None:
+                    builtins.quit = real["b_quit"]
+                for key, names in (("Toplevel.__init__", ()), ("geometry", ("wm_geometry", "geometry")),
+                                   ("minsize", ("wm_minsize", "minsize")), ("iconify", ("wm_iconify", "iconify")),
+                                   ("state", ("wm_state", "state")), ("iconphoto", ("wm_iconphoto", "iconphoto"))):
+                    if key not in real:
+                        continue
+                    if key == "Toplevel.__init__":
+                        tkmod.Toplevel.__init__ = real[key]
+                    else:
+                        for name in names:
+                            setattr(tkmod.Wm, name, real[key])
+                holders = [globals()] + [vars(mod) for mod in list(sys.modules.values())
+                                         if mod is not None and "_w95dll_work_area" in getattr(mod, "__dict__", {})]
+                for holder in holders:
+                    area = holder.get("_w95dll_work_area")
+                    if getattr(area, "_bitpack_desktop", False) and area.__defaults__:
+                        holder["_w95dll_work_area"] = area.__defaults__[0]
+                self._tool_real = None
+
+            def _auto_config_start(self):
+                """The last step of exec dbo_bitpack --auto: the Command Prompt types the configuration commands."""
+                plan = globals().get("w95_auto_plan")
+                if plan is None:
+                    return
+                try:
+                    state = plan()
+                except Exception:                                    # (never an error in the desktop for this)
+                    return
+                if not state or state.get("stage") != "commands":
+                    return
+                if globals().get("w95var") != 1998:
+                    plan(clear=True)
+                    return
+                plan("typing")
+                try:
+                    self.create_terminal()
+                except Exception as exc:
+                    plan(clear=True)
+                    self.message("Auto configuration", "The Command Prompt could not be opened: %s" % exc, "warning")
+                    return
+                window = next((w for t, w, _b in reversed(self.open_windows) if t == "Command Prompt"), None)
+                text = None
+                if window is not None:
+                    stack = [window]
+                    while stack and text is None:
+                        widget = stack.pop()
+                        for child in widget.winfo_children():
+                            if child.winfo_class() == "Text":
+                                text = child
+                                break
+                            stack.append(child)
+                if text is None:
+                    plan(clear=True)
+                    return
+
+                def finished():
+                    plan(clear=True)
+                    self.message("Auto configuration", "Auto configuration finished: the extensions are on and the "
+                                 "configuration commands were run.", "info")
+                self.rootW95dist.after(800, lambda: self._auto_type(text, list(self.AUTO_COMMANDS), finished))
+
+            def _auto_type(self, text, commands, done, index=0):
+                """Types the commands in the Command Prompt one by one (a letter at a time), each with Enter."""
+                try:
+                    if not text.winfo_exists():
+                        plan = globals().get("w95_auto_plan")
+                        if plan is not None:
+                            plan(clear=True)
+                        return
+                except tk.TclError:
+                    return
+                if index >= len(commands):
+                    done()
+                    return
+                command = commands[index]
+
+                def letter(pos):
+                    try:
+                        if getattr(text, "_repair_busy", False) or str(text.cget("state")) == "disabled":
+                            self.rootW95dist.after(200, lambda: letter(pos))      # (a command still working)
+                            return
+                        if pos < len(command):
+                            text.insert("end", command[pos])
+                            text.see("end")
+                            self.rootW95dist.after(45, lambda: letter(pos + 1))
+                            return
+                        self._auto_key(text, "Return")
+                    except tk.TclError:
+                        return
+                    self.rootW95dist.after(1500, lambda: self._auto_type(text, commands, done, index + 1))
+                letter(0)
+
+            def _auto_key(self, widget, keysym):
+                """Runs the <Key> binding of a widget as that key would (it does not need the keyboard focus)."""
+                script = widget.bind("<Key>")
+                if not script:
+                    return False
+                fields = {"%#": "0", "%b": "0", "%f": "0", "%h": "0", "%k": "0", "%s": "0", "%t": "0", "%w": "0",
+                          "%x": "0", "%y": "0", "%A": "{}", "%E": "0", "%K": keysym, "%N": "0", "%W": widget._w,
+                          "%T": "2", "%X": "0", "%Y": "0", "%D": "0"}
+                for field, value in fields.items():
+                    script = script.replace(field, value)
+                widget.tk.eval(script.replace("} break", "} {}"))
+                return True
 
             def _program_flags(self):
                 """The app_flags the Start menu follows: exec_admin_sql (exec dbo_bitpack --admin) and m95ec (Mail)."""
@@ -81836,8 +82327,12 @@ def bitpack_tool_w95var():
                 terminal_frame.pack(fill="both", expand=True, padx=2, pady=2)
                 v_scrollbar = tk.Scrollbar(terminal_frame)
                 v_scrollbar.pack(side="right", fill="y")
-                terminal_text = tk.Text(terminal_frame, wrap="word", bg="black", fg="#cccccc", insertbackground="white",
-                                        font=("Courier New", 10), yscrollcommand=v_scrollbar.set)
+                # the font and the colours of the BPK-DOS Prompt (Shell Integrator): Lucida Console 10, grey on black
+                console_font = ("Lucida Console", 10) if os.name == "nt" else ("Courier New", 10)
+                terminal_text = tk.Text(terminal_frame, wrap="char", bg="#000000", fg="#c0c0c0",
+                                        insertbackground="#c0c0c0", insertwidth=8, selectbackground="#c0c0c0",
+                                        selectforeground="#000000", font=console_font, bd=0, highlightthickness=0,
+                                        padx=6, pady=4, yscrollcommand=v_scrollbar.set)
                 terminal_text.pack(fill="both", expand=True)
                 v_scrollbar.config(command=terminal_text.yview)
 
@@ -81921,6 +82416,10 @@ def bitpack_tool_w95var():
                     stripped = command.strip()
                     lower = stripped.lower()
 
+                    auto_config = getattr(self, "auto_config_command", None)      # exec dbo_bitpack --auto
+                    if auto_config is not None and auto_config(stripped, write):
+                        show_prompt()
+                        return
                     games_text = w95_games_command(command)
                     if games_text is not None:
                         write(games_text + "\n\n")
@@ -82128,6 +82627,8 @@ def bitpack_tool_w95var():
                         write("  exec dbo_bitpack --export --sql - Export database as SQL script to Config/init.sql\n")
                         write("  exec dbo_bitpack --import - Rebuild database from Config/init.bpk95\n")
                         write("  exec dbo_bitpack --import --sql - Rebuild database from Config/init.sql\n")
+                        for auto_line in getattr(self, "auto_config_help", lambda: [])():
+                            write(auto_line + "\n")
                         write("  exec bitpack_assets - Create Bitpack assets folder\n")
                         write("  exec sql_management_studio_variable - Create SQL Management Studio enviroment variable\n")
                         write("  exec bitpack_splash_image:0 - Disable splash images\n")
@@ -87560,68 +88061,56 @@ def bitpack_tool_w95var():
                         messagebox.showerror("Export Error", "Could not export data: %s" % e)
                         
             def toggle_network_monitoring(self, button, traffic_text):
-                if not self.monitoring_active:
-                    self.monitoring_active = True
-                    button.config(text="Stop Monitoring")
-                    self.start_network_monitoring(traffic_text)
-                else:
-                    self.monitoring_active = False
+                """Start / Stop Monitoring: one measurement a second, drawn by the window's own loop."""
+                job = getattr(self, "_net_monitor_job", None)
+                if job is not None:
+                    try:
+                        self.rootW95dist.after_cancel(job)
+                    except tk.TclError:
+                        pass
+                    self._net_monitor_job = None
                     button.config(text="Start Monitoring")
+                    return
+                button.config(text="Stop Monitoring")
+                self._net_last = None
+                self.start_network_monitoring(traffic_text, button)
             
-            def start_network_monitoring(self, traffic_text):
-                def monitor():
-                    while self.monitoring_active:
-                        try:
-                            net_io = psutil.net_io_counters()
-                            timestamp = datetime.now().strftime("%H:%M:%S")
-                            
-                            # Store data for history
-                            self.network_history.append({
-                                'time': timestamp,
-                                'bytes_sent': net_io.bytes_sent,
-                                'bytes_recv': net_io.bytes_recv,
-                                'packets_sent': net_io.packets_sent,
-                                'packets_recv': net_io.packets_recv
-                            })
-                            
-                            # Keep only last 100 entries
-                            if len(self.network_history) > 100:
-                                self.network_history.pop(0)
-                            
-                            # Update text display
-                            if len(self.network_history) >= 2:
-                                prev = self.network_history[-2]
-                                curr = self.network_history[-1]
-                                
-                                bytes_sent_rate = curr['bytes_sent'] - prev['bytes_sent']
-                                bytes_recv_rate = curr['bytes_recv'] - prev['bytes_recv']
-                                
-                                # Create simple ASCII graph
-                                max_rate = max(bytes_sent_rate, bytes_recv_rate, 1024)
-                                sent_bar = "█" * int((bytes_sent_rate / max_rate) * 40)
-                                recv_bar = "█" * int((bytes_recv_rate / max_rate) * 40)
-                                
-                                display_text = f"{timestamp} | UP: {sent_bar:<40} {bytes_sent_rate:>8} B/s\n"
-                                display_text += f"        | DN: {recv_bar:<40} {bytes_recv_rate:>8} B/s\n"
-                                
-                                traffic_text.config(state="normal")
-                                traffic_text.insert(tk.END, display_text)
-                                traffic_text.see(tk.END)
-                                traffic_text.config(state="disabled")
-                                
-                                # Keep only last 50 lines
-                                lines = traffic_text.get(1.0, tk.END).split('\n')
-                                if len(lines) > 100:
-                                    traffic_text.delete(1.0, f"{len(lines)-100}.0")
-                            
-                            time.sleep(1)
-                        except Exception as e:
-                            traffic_text.config(state="normal")
-                            traffic_text.insert(tk.END, f"Monitoring error: {str(e)}\n")
-                            break
-                
-                monitor_thread = threading.Thread(target=monitor, daemon=True)
-                monitor_thread.start()
+            def start_network_monitoring(self, traffic_text, button=None):
+                """One measurement of the network traffic (then again in a second, while monitoring is on)."""
+                self._net_monitor_job = None
+                try:
+                    if not traffic_text.winfo_exists():
+                        return
+                    net_io = psutil.net_io_counters()
+                except (tk.TclError, AttributeError) as exc:
+                    if not isinstance(exc, tk.TclError):
+                        traffic_text.config(state="normal")
+                        traffic_text.insert("end", "Monitoring is not available: %s\n" % exc)
+                        traffic_text.config(state="disabled")
+                        if button is not None:
+                            button.config(text="Start Monitoring")
+                    return
+                timestamp = datetime.now().strftime("%H:%M:%S")
+                sample = {"time": timestamp, "bytes_sent": net_io.bytes_sent, "bytes_recv": net_io.bytes_recv,
+                          "packets_sent": net_io.packets_sent, "packets_recv": net_io.packets_recv}
+                self.network_history.append(sample)
+                del self.network_history[:-100]
+                last, self._net_last = getattr(self, "_net_last", None), sample
+                if last is not None:
+                    sent = max(0, sample["bytes_sent"] - last["bytes_sent"])
+                    recv = max(0, sample["bytes_recv"] - last["bytes_recv"])
+                    top = max(sent, recv, 1024)
+                    text = "%s | UP: %-40s %8d B/s\n        | DN: %-40s %8d B/s\n" % (
+                        timestamp, "\u2588" * int(sent * 40 / top), sent, "\u2588" * int(recv * 40 / top), recv)
+                    traffic_text.config(state="normal")
+                    traffic_text.insert("end", text)
+                    lines = int(traffic_text.index("end-1c").split(".")[0])
+                    if lines > 200:
+                        traffic_text.delete("1.0", "%d.0" % (lines - 200))
+                    traffic_text.see("end")
+                    traffic_text.config(state="disabled")
+                self._net_monitor_job = self.rootW95dist.after(1000, lambda: self.start_network_monitoring(traffic_text,
+                                                                                                           button))
             
             def export_network_data(self):
                 if not self.network_history:
@@ -251637,3 +252126,5 @@ if netmonvar == 7302618:
 # ----- BITPACK DESKTOP: after the tool blocks, main1 / main2 and the menus, so Start > Programs finds them -----
 if w95var == 1998 or w95var1 == 1997:
     bitpack_tool_w95var()
+
+w95_auto_continue()          # exec dbo_bitpack --auto: the login again, in this same Bitpack
