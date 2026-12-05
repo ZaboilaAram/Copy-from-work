@@ -9953,6 +9953,9 @@ def checking_bitpack_mngr():
     import threading
     import time
     import sys
+    #import traceback
+    #print("=== Bitpack Manager shown ===")
+    #traceback.print_stack(limit=6)
     #dpi_report("1.0 Bitpack Manager")
 
     # ------------------------------------------------------------------------------------------------
@@ -10302,11 +10305,16 @@ def checking_bitpack_mngr():
             # Content area
             self.create_content_area()
             
-            # Start monitoring thread
+            # RAM and disk every 2 seconds, from the window's own loop (no thread)
             self.monitoring = True
             self.update_count = 0
-            self.monitor_thread = threading.Thread(target=self.update_system_info)
-            self.monitor_thread.start()
+            self.exit_requested = False
+            self._monitor_job = self.rootRFSsetup.after(100, self.update_system_info)
+            # # Start monitoring thread
+            # self.monitoring = True
+            # self.update_count = 0
+            # self.monitor_thread = threading.Thread(target=self.update_system_info)
+            # self.monitor_thread.start()
             
             self.rootRFSsetup.protocol("WM_DELETE_WINDOW", self.on_close)
         def create_title_bar(self):
@@ -10646,44 +10654,66 @@ def checking_bitpack_mngr():
                     x += block_width + gap
         
         def update_system_info(self):
-            time.sleep(0.1)
-            while self.monitoring:
-                try:
-                    if not self.monitoring:
-                        break
+            """RAM and disk every 2 seconds, from the window's own loop (no thread)."""
+            self._monitor_job = None
+            if not self.monitoring:
+                return
+            try:
+                if not self.rootRFSsetup.winfo_exists():
+                    return
+                ram = psutil.virtual_memory()
+                disk = psutil.disk_usage('/')
+                self.update_ram_display(ram.used / (1024**3), ram.total / (1024**3), ram.percent)
+                self.update_disk_display(disk.used / (1024**3), disk.total / (1024**3), disk.percent)
+                if self.update_count == 0:
+                    self.enable_configure_button()
+                self.update_count += 1
+            except tk.TclError:
+                self.monitoring = False
+                return
+            except Exception as e:
+                print(f"Error updating system info: {e}")
+            if self.monitoring:
+                self._monitor_job = self.rootRFSsetup.after(2000, self.update_system_info)
+        # def update_system_info(self):
+            # time.sleep(0.1)
+            # while self.monitoring:
+                # try:
+                    # if not self.monitoring:
+                        # break
                 
-                    # Get RAM info
-                    ram = psutil.virtual_memory()
-                    ram_used_gb = ram.used / (1024**3)
-                    ram_total_gb = ram.total / (1024**3)
-                    ram_percent = ram.percent
+                    # # Get RAM info
+                    # ram = psutil.virtual_memory()
+                    # ram_used_gb = ram.used / (1024**3)
+                    # ram_total_gb = ram.total / (1024**3)
+                    # ram_percent = ram.percent
                     
-                    # Get Disk info
-                    disk = psutil.disk_usage('/')
-                    disk_used_gb = disk.used / (1024**3)
-                    disk_total_gb = disk.total / (1024**3)
-                    disk_percent = disk.percent
+                    # # Get Disk info
+                    # disk = psutil.disk_usage('/')
+                    # disk_used_gb = disk.used / (1024**3)
+                    # disk_total_gb = disk.total / (1024**3)
+                    # disk_percent = disk.percent
                     
-                    # Update UI in main thread - check if window still exists
-                    if self.monitoring:
-                        try:
-                            self.rootRFSsetup.after(0, self.update_ram_display, ram_used_gb, ram_total_gb, ram_percent)
-                            self.rootRFSsetup.after(0, self.update_disk_display, disk_used_gb, disk_total_gb, disk_percent)
+                    # # Update UI in main thread - check if window still exists
+                    # if self.monitoring:
+                        # try:
+                            # self.rootRFSsetup.after(0, self.update_ram_display, ram_used_gb, ram_total_gb, ram_percent)
+                            # self.rootRFSsetup.after(0, self.update_disk_display, disk_used_gb, disk_total_gb, disk_percent)
                             
-                            if self.update_count == 0:
-                                self.rootRFSsetup.after(0, self.enable_configure_button)
-                            self.update_count += 1
-                        except:
-                            self.monitoring = False
-                            break
+                            # if self.update_count == 0:
+                                # self.rootRFSsetup.after(0, self.enable_configure_button)
+                            # self.update_count += 1
+                        # except:
+                            # self.monitoring = False
+                            # break
                     
-                except Exception as e:
-                    print(f"Error updating system info: {e}")
-                    self.monitoring = False
+                # except Exception as e:
+                    # print(f"Error updating system info: {e}")
+                    # self.monitoring = False
                 
-                if not self.monitoring:
-                    break
-                time.sleep(2)  # Update every 2 seconds
+                # if not self.monitoring:
+                    # break
+                # time.sleep(2)  # Update every 2 seconds
         
         def enable_configure_button(self):
             """Activează butonul Configure după ce datele au fost încărcate"""
@@ -11205,25 +11235,57 @@ def checking_bitpack_mngr():
             
             return canvas
         
+        def _stop_monitoring(self):
+            self.monitoring = False
+            job = getattr(self, "_monitor_job", None)
+            self._monitor_job = None
+            if job is not None:
+                try:
+                    self.rootRFSsetup.after_cancel(job)
+                except tk.TclError:
+                    pass
+
         def on_install(self):
-            self.monitoring = False
-            # Așteaptă thread-ul să se termine complet
-            if hasattr(self, 'monitor_thread'):
-                self.monitor_thread.join(timeout=3.0)
-            self.rootRFSsetup.destroy()
-            
+            """Configure: the window closes and Bitpack goes on."""
+            self._stop_monitoring()
+            try:
+                self.rootRFSsetup.after_idle(self.rootRFSsetup.destroy)
+            except tk.TclError:
+                pass
+
         def on_close(self):
-            self.monitoring = False
-            # Așteaptă thread-ul să se termine complet
-            if hasattr(self, 'monitor_thread'):
-                self.monitor_thread.join(timeout=3.0)
-            self.rootRFSsetup.destroy()
-            sys.exit(0)
+            """X or Exit: the window closes, then Bitpack stops (after the mainloop, not inside the click)."""
+            self._stop_monitoring()
+            self.exit_requested = True
+            try:
+                self.rootRFSsetup.after_idle(self.rootRFSsetup.destroy)
+            except tk.TclError:
+                pass
+        # def on_install(self):
+            # self.monitoring = False
+            # # Așteaptă thread-ul să se termine complet
+            # if hasattr(self, 'monitor_thread'):
+                # self.monitor_thread.join(timeout=3.0)
+            # self.rootRFSsetup.destroy()
+            
+        # def on_close(self):
+            # self.monitoring = False
+            # # Așteaptă thread-ul să se termine complet
+            # if hasattr(self, 'monitor_thread'):
+                # self.monitor_thread.join(timeout=3.0)
+            # self.rootRFSsetup.destroy()
+            # sys.exit(0)
 
     if __name__ == "__main__":
         rootRFSsetup = tk.Tk()
         app = BitpackManagerSetup(rootRFSsetup)
         rootRFSsetup.mainloop()
+        if app.exit_requested:
+            sys.exit(0)
+    # if __name__ == "__main__":
+        # rootRFSsetup = tk.Tk()
+        # app = BitpackManagerSetup(rootRFSsetup)
+        # rootRFSsetup.mainloop()
 
 # def bpk_checker():
     # import os
@@ -16863,10 +16925,6 @@ def create_bitpack_assets():
             '6eijZ/3HDgKeBuJkU4Qu8ko8VNhwwyudR5kEYPEIuOeMOTI4ED0mNXg+CllihYpMY1a3ycgefqR/FiYZZj9a2gVOgTMOkNpk7yT+ROWB4xyCy2qHSyX4Bk3VknI6+/mWehTfK6zOmGPVdBQZvjBZiPyjK+ayqU1bz3qkbf66/+4PTzWyfme1S8pqa7awDr9cPwOG89s7YuSXq0Hn0VP0bCZ59znalo/RHzI8qjMFuMpKuI2iSjq/nakb+kMLIK/O2iCIK2dbZRILfJnOK68xA+cxR9G3yHmJycFztp7K5D5ZtIGSPsVOJ1h5BbFM6hwd1UnGXjKVmcQI/j/rp+3kBOuesJWoe7aqMujCkSCfY7yBiTPxEpxiF8J/8IFafp+EXyYVO1KeRE6QScYEdKVO8fkci062kgJ3nAlcid5dmSBt/7B1sY9VvE9jaWxO+DqyurSKo3CyMt96bdjWWjqLrIMSehN+przaFDjI9KEkMxX7tQ6DR+wRdjS4kaHChAK+gp+hp4ONOjrbUmafEjmKP4r9zxbUyAf6Bl3I4C49zgQk5KW/Ei/kUe9UGF1XZMYwIvHhp7Mv3Rf+k8HU7K7jCbY8xqdi48j00GxD9E8yJ1XJ9rpo7haThVSLraonk2N95jm+9/HEl0wn5G1os66tiqcWNOiBuukavTatDkgPDQDANvfNwzz/+GVM5+B5kC/oeNOT+rtDwBIZkdk+CfXNe8vT40XEtcrZu/jXJXzPbTdyHT259MAZRnmnUmzbs37sM6HoDdOzlk49Onv31mWyb6fdc8j6UZHNqshMZwDZ3vkIOgaPXCtVTwaSaQ9V92Hguxx/ZHfP8B2b8qwf1Q51L17YttGaY7QTO/+YH6NHo58E353p2Tu30D36j73ECuF7mdtA9mOfssB83Fd8NLHIWF/r+xXIHyEPTGxBw+x2yWRd293DYCd2Nv1G1oh/bK9b/+l5/kObZ5ERnUE8AxSOJOL5wJR3lgAHOJrXZ17AOHESsN0yPf2PLEAV7q9D/A29hraRg+MJ7tjxp+Ok8HarPPFElhK0RrTQSejkWMU7SZJZOLQHpkdktp0Nf7LTgUz80d/ybrTAA5KOFxJ/bODXQrfir6v7944425UNSWRqQMuzdNajylhFs0snclAL2qOf2Mc60q9+++XT/CJ3fHYm19c7B2ZZKLwcPcS3x37ar+uKf/vIqvhd+ivbCp1oTXSAljNYHv5H/42f6ZUdRbfcEeFExo7jfyZy90GeB38P8J1Vib6r+TA+B8zKNCpP1JCITs/p8zh+O/ZxaeO2O0vIw+/+xXcp40Dk98g2tTKWkfZmL1T0BrpCvYwnEy/JtJfjTuJm0/CVEc/9Iwgd/5XjgrZpe/vXH9dvvT7b9sFxSOxoIVNDZ3YSRDmAr8zPZBQ6TuuEwV8SKo531PYYF90y2NBL+PhztuTxw972/yi/i7l50sbEhLSTJArGwdtqxtiQo6jC+7bVhRzFP6ePY3vewuznS2QWYzfHLkcqn8rO0GQCy74Zf4gcRicCt+XI8nB8dGgWAVPW8rho5ejkcGkm+RhrmB/rhyOS+p0al/9fppV9JvoKLFgxMWL17gUCBPubaz5iCfpsZzGrSvK4h7kH20c9LKR++ZnYauTnI63/sEic3eP9DjwWObFr9rk9/rL+5sW4xQThOfHg/MC/GVtahJr2cBJ9WYv8V8a+xXumTuiy3aNtpW3IWvjs6M2xPcwCGvE3fuPYH5uCkoTFXuUdP5F75hlifffrKNi7L+iyxK6xJeJoZa7KsiLTeeIP7Igi5l2Qf07MYNdNcINnKHDmJz7HOxF6dyU8Hds6NiJzXe1frAPExrNzh/kpbPhHW8/6Dzp7wAP4x6/J4wkn9jPBm11HkZnEKlpu+Xi8kXgjVM0YtV7vNJXl6Ah71Ue67I/rpgXkET+3PXHL9bQTvIGL8TshzNA52pIxvuIzbIOpB3eP4+skQk08hH0Zf55M+vABn1KOs2+/37bBvg34r/uxZ479sHPxS9gOsu+RD/ztxI9S4jHH9B0XgT+cjF2aecqMIKYdt70eJOkQE6/LnzKxTexX4tiljInvPqJb9TzwJDtKTOfmn+P/pdLH81E5Vgr8HWOdo+W49jhWHB+agryFBufEZ0wSg/pEG+LAYw+MXZp4mjL0w/Yw53SK46+k45h25AN77rnOWDeU1s7Jk7bPYqDRmVfucpCRV6lK53N6sBrx7yq6jjGQMxmszKmVlbESK0NZeZ32vCJUTHY8xe8YoORMGBdDgBBjMnGgBEBZoU6IRT0MfhiPqR6B+VeZzID5zXdElHLEKnvaRwDNgMUZ0VBS9JsJvXIgLq/EVTkL+EdPeUDpiZZZKUK503dKnDE0+9GppafuM65xdKO4XFudKTTG87N/ncky7ZedTEwuTpEJHfgbflx8FwacCUx4gWKCb5dl3Qm9nN2PoXe7zqxg1YsewnOrZtefQfJk/qL26cwC2+X+wouUJDF53FvK4XnqlOSMHEoPXr21Ni0mSIs8YGNHCqHSrMSGz/CHOJ4zO9GCWQn1maUH4j2LFxmVlp5zZ1J5EJoJH2cAJlsI+pgBlon9+WXiy3qZ1USwSgB7ydV6gp3pTHvL/IoTw+APbo9YHMP8olHJNJEcjLq9OKFnIWPI2ZtWWywwST57zcF8BmvQ05kOZ+n39eIn80FM+EQCWW390Vrc60wYZ7KhV6E3EsJfU2JVwzuGOdKB+ZfDu7dtSi2C5mcR+I6+wo9bkrKCD72jr+aRMUJ3gOfo13oVuabutpxqs8A4fQVu6klHp7D/zwqdc2/qng/yio7e+KeuVG1/bMMeHCN8y+QhOEEr8+PCj4XPR5+PF2WcuRfeSwzApOOttr8+P3bwT4GOW9J3Vip1EX+CkxL8H74PfbSSmQE3lm2RmiJYJDJNLecPtpt+0h8LeuBieKt8XIDbKC8UVnxTJvOSkcFkPjGAtEUmCvQDw92Zd37GmbG0M/w9JT1lv224brsX3TnFURv1gY/8ZgeOOqhd3nG2nNlxiomN2MMTe3fZ+Uezw2Kt0qc+XtC0jgtadgagsR76pWWkEipQsOfR80yGgz/eAN2FrsgD7eQ6zQ99gDf4yHRci0Ae7C85lbMXTQO0BsiXBxAffXqXx3Z2ythSeohsLu8cgjaJ2UwH9837cwbeADP1rH/ZKdLx3ugldJnYoZ5YIfRbyiT2cbznyQnj1PHCEskLdQFiuNYqnSe2tS7bQfvUDszIV3kQNxmD96QUvr4Evck+urJiG3YeyGOxD8jvtIU+RS6yg6xafsz5/iREtulcYoI5kxjRL65zv+XbtF6WB6nYtWqAyjsHsM7EVvjzWKHBC4C90G77E3jmM/LUn5VdEtQ5kncZOba2/tXDArmsZzThtuw/ENBrMCPpPA/brh/ot5y5HB8nZZfCTDQjU7JMA6Pkc9id8Ufvwzf03YOrtn/o9Z849Hx0koRge3nrLokn1rFOVmACYOwk9EC2YueO44zEK5EicKkrjo2vXSv8piaDfeBa8i64frHgh3jL2WmnjueJI7w8A/yxG8B6T9LJtIj8D3wjJ1zBB0SUgDufRx/K+vw41qLA3+jSMr2Qa2h16jR+34VYMs/fkbv8LLuC8DvPLLylz8NOF4nJf9rk6dtPCCnTyi4dLxgCM3aMOAQYlnckyIleyJ8nsLyDbeSFiRUlFu9xEJ+PPlIW4qNV2wkcXnxqffIYDPrZ1t12Wksc7k496Thb+iA/zsSOvQ498yzy6ySoj6crF/pUYrvcucax6GH8IwWZPo7/luHFftLPyNejoQtZlhkbjM8t0UYd9IoJ7MhE5gxCB+haSVi4CnYn9LO9Y0qw78syl51EdbZ3WNA+/TkOKHZfl9hNiH3xdzE/kti1zvZk/Og8fTpJr+DH8YQQ9jujDGgcmy776yQt9UQdwGPrLl1C3rhOwgDFWvGCRyXHA4/tY+ZifluDjz46T2Id+Myj1dfCM2lgsidQibHP9gLtDS86Mf1EroDjR7U4OmyZvuiw69CbS65PLLf3tSPx4neBdJejfcXtpuORlGQyVw5dwZUrMy7y8Unr8eggMDJ+PLaDodOj5RMvwGj0aewxO+SYtJRlZyT8oY91xUNmdPibOC/x6+iK+e8xxvGBkdkJ/SzileCHPyJWmbiG+5Et9J34Ely8K8r2IP7y0WLC9pqfGCuvls/YV5lvqcHYCxr1RvLosTPYcy2xRuh20294GHpja7JzjNEFMgCHbadb1sGHkvkAbMnOMTm29VDdd02nldhpyfdvvMcm0g/6cfvLatpniSmT7Fyln+Odnn7e/aSkTj5/DvNHoydjb8/DjhTkFTkInaiL/zjno62P50EvmD1uxD5yKTJBf81M+zJqrJUXpA+/rOaUNceQp3zLD/o4eoHcTwmfpNLxrrry5H/q1SHeWImPvdCvtIvod5ze8aHpmPH0OZ/LLwLXl/qiG6XlHQBkbhz5DNBjx173SkbWSBw4O/O9J6wDhFJ/4QiTPVCsniKsdkh2DEeH1Q+vWAI0RNhiRehZxXzGenT2ZHgSKENMSW4/Z7NjqBv9zrA4l3I1SRD0xmlwvll5xIrTEquKcQRgwlPgBA1mZYw2ZgWO1WedZF8GB/pnMJeBgJ2MM0CyUkibs1PhSYaHYYe+oUe29h5pM2Ey8MfJpJ3JnDwJ3LJil6yNAz23sxLvtraYPIafyAswcmQN0LE8v7yCm372YaWsQq+zCWJ8npWMfzsN4/9kUubkCADaQE7cn3SdkzpydtM+XDytzKFndCRnNjPBBmfZhXGXPA//oGvTxj+Y1XPpj/GpeUHIUTLhkJfIW/fnrNz1OuPN+qXoGHWf9XDmrM+zu1fy+T+0uK9zLZ9vvSSwuOUe3NMfMJVDKln+0S8yH9D79AEE0PSRms+m1dcOGckr3eeoEEd0A/V1e9AgOrd1OhMWezS0R5ewUVwLXRgwRT7D02QZcSbm3xXdXgnulVfZ4Kcv5B5ZAM/I4wSGtk81/ELu'
             '8yyZ7aXoRXBB4rcDRuDU64xF6oYz6OOxDpS87fyP/mD366p/y1vJCw2uG32GKcb/5r/vZFAb7oM/7c9L2vgZ3BPwopuS2r9QhwFv9PXkPS3JMEgmTnTqeNLgAFXLvDMB6DvPO1Ph2gHA/UwBY0fD/1rglGwhaAH+z+K9BKEReDAptPnSk3bIHJKkY5zORzIfwB9YG15nTetsrWLxusRk3PaZq7ENnDsMD1bLP9RdWbA7LP5gSxnYtUwYdmBDH9EbJhigB5mEZ+cc0+i1/ZAzZOKH8uxnc0Y2GRL42FBLhjhyGHkuZ+9wP0E3O5mcJnrh+JZ37HPoCnx1xTQTR+Q+/A9/z4E2ZOJ4AepgN9U2jee3trPnkoFofY+rjX/fzhgrJhPxv9AXWcbHWKka1qOL/s1R+INvpp3PTqYktW79SiwDj7iPfqQ96HUs18Bz82fiNZV09vizEhNv5+DXR74dA9RS7aMq+3fHR9LgE/iPu0Q+6fctI9t+eORBIhMqtrt5rXknVlXexzG+JpoSLpW8w8ZyEF0Ynb/sk2l5yxdUw2eNDELdygKvX7iu4zm4W38KuSsPBEOP0iwAHz9DxpEndK0vE4tahk2nsn9bRba8RCyWvkpi0vVkZwragd/jestXzljfjv+ciT2ZgY7/zEN5Vx4657PNVexsdBzLd+Q4vIvus2vFk6/OHD72o8QD3sXrnbKBv/XAGb/AbPrG94tEHHjhLL/936b3Zzs79qInsn+0bWuH/1nMhp6VjC8rzNib+CLkLAPgWw62PvgKsQ6MTjA4ZFL/ljf65r51oLOYo9/ICG7EZ9N3/Ogjxrqu4bKfxY5bb2wneRw5jj+CmtCDypNtf6L7+9exgCc6bh3yLmLi/zf8Qx/s61tOyz/Uh8ofPf1Cv7f/4PM95nlf5zPtbcsvYyZo3fb6XDGkrRI6450gB53I7hXqJYMWP4m+Gm6/ODlxRZ3Rz9A+57eP/A+tYvuImSx3y+/y8pgx+ns8AXUsB2XbIyHb4DnxS2nGg7xPCP5CM8+WJB7v8Q5wJu6OZKVO20/HH5Gn0HKtpY8daHlR5dcJF0yEE38kM/cc29jzaf6hN9ABY3tmcsVw0StJb3VItpLHf5EFxZ8r48dbVpiDib+7deV4nJsCW6z7107X413L9DXyy06l+GPHXvdOoyrGQ/YbR2KHZ9MyO98gQfu/chx8xa18ti1peMnaRRbjy7MjK1n31nnLB9oQ+lz33ccRyW/Rv/YHpiV05DlV5DlanoxudsXL8SVyRc/0FQVA5sr+hbGhBV3YvOn71n1+4rewBadxH/wi12kRu5LM7NvfUQGb9di2xL4mzpMuP/z8oKdHXi05hmfegUn/GbtaL+6dj6ZzJZ44v3/4q7N0FrLB+Cbj84zj1P4m467yeHbiKyHDtZw8OvY79Cu/n6p395iexJHRg8ij4QpnvPPixv8IG3w/F14eLxpsuQ/rJT6IVuHv2FT8UezQ2NzHfjy25mhsiMLzjgsn7tDlz6WZ69hnkwBzVo93kVXqhq7Yaezecbb+PviJ1Pucd/wA34BJtiOlvNsMfLkH7YZPbZW6JfVYiW+nx/vpZ3Q2+r8y7rfNZrFgdDBe8saTuTL0M+Nk4t7LjjiJ54gd7JlDDk6YCvrhIWQu8g38xHg3n05Jj/mOPuE/bv7Tzi/9YnA8jsli68QPqvA8WjP8T/KxPI8xvn4W3naPqb/ti3lwyQityqvtImDQlp7DC7y0RxCqQ1iMb69zeQCbOs1sM3Z5JWcdrgaQpQQOzlQODFarFIYecybUdgbnWyiWymswHorQr2HMJ7fkFVvgyDU+8/fxS+54dijgYYkQUSZogJf7wdwidLVBH4NfStphwi7Xlgf9fCvVGYO7Gb3Qypex0Z6+pCzcht5eQXLDMzEbCoLpTWueo/S9s83zq5LlJHUDPPzoZXp6CGK+iDP0034JX0o/bwyXyBhO5v6UBNG7Myuk3c/AMxlmjnmhNDDSxYHvz3cJ/2WaRg5H2mJ0ht93N8iO28erXDibULGjxC8MurRdK3+B5GwmQzKIyv3wU+eSd5+BK+la2Q7/eWqwSztDw1CN6+CNqzRvc++yD9fVxnJk4Bt/+uEXfI/k1dq799R0QPpi49iT1Hnd78Wzfxf08ZYu8/Nc5/R2+5TQCJwv+frWR56eB7uMHlJGZpo7loXUoX55wnkC01yNLJUeew6oyV87DQcecT6x2cmaoHzTnSfbYV245zrBGYtx5pJk+1wqAm+3xD1o9KKMB40S9mjkSG335Gfye9MX25YdJmoouw8Psijdk3TubBHrtRe6cu120MAPLWMTqQ/cYxWjf4GPehKsCs3T6k31V+8f9Dw+F1jGf6TuPHFLYI6l8sC24dlcd+BAGfpA2zLu8FJ79yL1bf+XYm+2f4GWesjfMl+CI5xaTe8EKSnLfg+eqmUGOZhgKzAPzbEPJfZXAJ8zIDc6chxI3QWIwSP8wta/6UMGU3j1Hsylr8HTsdXFi/fzU4Yu8FeWsFzLRO66zj4NfkfEB89xBv11P/IYCMDHvNHbP6SMnLtN0wX8XF5yIy1vk56YT27py79d8jT0dhv+z5MZvG6d/bn8N3dlCcqsVXmi5W7lRZ+XRqgnHvA5kbDQ3Vnjvoqd5XNd3ISulgHHXavleSApW2eeAfp53nwStqGfGVUk9jpgw7PRMcrqiYDrHTwHOUc00Jmjj+3z6JGulkJVibkD8E2SAbRa8YfUMr9jrz1JY/kPBUtL6xKXveMvYy85Qi9CEr7lP/yZgfFn/7Kb9RX/C1mL39hpW178px3QCp8ppdLa5f6Q2b1vn0g/20fTBJ/guLePJnLt5qc3NJRYyHrbuKPlp8DPfqTv5gPXoz65//anxATl2HB70ZQ71HnJU65JLRe3fpVeABgGZOYu4RFjA/jY1xzXN7zCNlTHrdGRkWrgtU36fNCaS5ZKE1+llObdb3MtsZQ1+xzT95jMl56Fsp60+OwPC0juNX3IMUCuBl/uvOmS+vx3sbws61Oe6bjBch88oGEeZgErUEdiIrFZwLsnjacs2+Cxc+Hvi+/W33zuvvfwpPG0HKxct341fJesxcLduEBHYvah0S2gTD6Dn2E+yzRyjb4/cWmo8+QYG8UumWOWv5J9qdvKi+DTRp6NzSKeCJ3M1yOViMuieyl8CsKxl+kthQSNpSOmkJAjMKa1wEJ/GYP3lT/yF37E21TTLfXNofYRPFO+dvsf6g/f1yKGv+8H3rQPzIb8Ugls5Ju/c+89nzF3pl1JvTMCOzD95TnsGOMPHfxApKfsc6DXsb3gPu0M95Cn0f8yB6ffGYcAYz5nVJynQnP6fuN8S0VwGRrd+C15/uWrB/Cb+DR+mNMloGrKyPbQeKna/2RRJHXL48FS7BZ0u/EroffQhu95Ov5guEOZRZCxU3Xw57FD31KgtNL2037YO9G4Fj5fO5hOVDDjHeCL33w/9y5LknZgn2z2N19cLGdpi+cDLzDujR8Dlve8aeB4F/qjHfsmHm9p7Pu2p0p7GwmHGne9L5p+xdO0lG/Gs+sEnr/lfvLm9hc1fH+uQzHKZ/9OgsnlH266lBMT6W3me0LfbRt9w/yKka55nCPi6bssRQeQE0pgmjol7Ev8MVfw3ZRbOh78lJsBRst+L5IQQ9/yk/9S4ra5ojV8z3wel+lz3XD+g9al5z8+BhtBesrnmVWM9vbKYc5LT+cmYOWcvPf1lDpsdUhTWrrakp9Lu2EK20+njZKcqfEUmZLAB8a9WKZs01iYRxKc/rTF1taBd553X1fJNthTxI1eKPPNoD2wS1c930+bod8N0+A61//i/xif0/xJn3Uev3BRzYM8+s2vxm2ZPmfohRC86UdVBjRdfMZV+F6F8wmt1TQDrt4Gdrdxl+VV1eNt/a4GqLmeGwjux1k+qfONY/oPzW56ftP2b3nzcq7p1b5weW0cb9ndfW4yBZq+5ez/p3zL240phW+Bowd5/8C3ea9h7339rj/fhxY33v+S33//RyaQIfWLQW/6/r/4MTLFc2l32rj5MPDxTOoF9xunNxwp3/T6hu2mY9OgdYAsnmShjUBjbvO+AT/9+nRxZ643/7/hz+d3PWP/dd9Z/C/9fuN1t/rNv5um33x90+mt/6Hv6GHa0hft/80H+er6UhoyuqL/f9v45k/7sz968K2Pgfeb/994TV1d9JryjZs4LkLeqm5fKrcX+qSAnwO8ueodFWQCpZ3IWegNT/LMwEBwY3+YM/z9XDglRY4C/188pMij5dl+gM83zBxZQBxx6UaAc9DyOWzhJDb4SIovG1zq4HOWz4b85sWNf/q+Zfzf+jht3PELevKOZe62pMj9v+3EX14cPfVDxlQ9f3wg/ZNZ9JY9ObP6umZHcAfBDHyc4fvlE4GLLf9LzsKcP696YUtgrpN4K3SjhF6Odt3U0P7FY+vX0OTf5V/372uDx8QbE7eEL67DE3/sUHhGe8PL7/J/87fEMpZvx6GtR6bH3/YHDv2T3gPvfL4L19/0H1tEzPZ/1/8bjvf3KX/wvfxN6t/967a/2QX6VW4YJI7fSH3k8PKHHc+/6ThtWN5Mi84ea3922bNLvxKzBv7oSOT2lp8uX/I+NB0+JbNsCzt5PnPkTB8Ds7DPU/faxZXPt/0vMpdv/Q/PZHpO/PC2Td/8+1d5t/lX/u7ejPF8+uLl/XzoTvl+5rZbObrptn1jh//lz6Pzpy75Odc4YA+/KINB9/viY+7elL2L6ypx+5siodV3ecdnIyd/n3vDl5KPd/z6DfdNx9id9/hZf9r/q/eudSD9v/RWF9QjI+944SucffmtLm0fL5Yv/jT8KZu5hXfs4EzNyNGXXZDp9tL7tOUyuusWfcxFxw/XfMa3Przjhbut2FuPa+0Tbl4fEa9+j/8ow19wmZj8lsrvft6y+LfccP7rc4/fX/Zt4py//alhnfavuOmKX1Ne9Lvi2YbjegZb7OevuDBttLw3Ljff3/EHcjw25/vzTe+3nL5p'
             'Tn/h61seUiYGCO36zlV32qS8+5H9WeQ2dl//GLu/7F6evuhyz8Pcsvy3njpmvOPFPMP78kZRO85JfGE4H+8kg4//lt3395sm83n0/K1b+sf4hDpck7btrcdSOu1PMx841y97YD/8d/wg+HHZS2SH68EjtOCZifveeL75fsvrjR+8mPnVsXu3PrqR1/guLV/68Yq/3jQOTHUG/5fhNmn+yvs86xrmw82f0Vtp5JUycDSc3/J7xWl3v6FR7NXYLUGfxH6F3qMftwx+w2P+mc6GoOkSsN7yNnHlW2bf/I8/mvJF72+/9sfH4ZPYLYZdecceY4++Zetf89/hMXo68ScxMD5FN/ySJI48+j8KvEuXX0xsqwAAAABJRU5ErkJggg=='
-        ),
-        'SetupClassicIcon.ico': (
-            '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'
         ),
     }
 
