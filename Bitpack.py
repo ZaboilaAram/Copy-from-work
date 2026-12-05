@@ -6,6 +6,87 @@
     # except Exception:
         # pass
 
+# ----- w95_platform: what the platform module gave, from Python and the environment (no platform module) -------
+def _w95_platform_make():
+    import collections
+    import os as _os
+    import socket as _socket
+    import sys as _sys
+    uname_result = collections.namedtuple("uname_result", "system node release version machine processor")
+
+    class _Platform(object):
+        """platform.system() / release() / version() / machine() / processor() / node() / uname() / platform() /
+        python_version() / architecture(), without the platform module."""
+
+        @staticmethod
+        def _windows():
+            try:
+                v = _sys.getwindowsversion()
+                return v.major, v.minor, v.build
+            except AttributeError:
+                return None
+
+        @staticmethod
+        def _posix(field):
+            try:
+                return getattr(_os.uname(), field)
+            except AttributeError:
+                return ""
+
+        @classmethod
+        def system(cls):
+            return "Windows" if _os.name == "nt" else (cls._posix("sysname") or _sys.platform)
+
+        @classmethod
+        def release(cls):
+            w = cls._windows()
+            if w:
+                return "11" if w[2] >= 22000 else ("10" if w[0] >= 10 else "%d.%d" % (w[0], w[1]))
+            return cls._posix("release")
+
+        @classmethod
+        def version(cls):
+            w = cls._windows()
+            return "%d.%d.%d" % w if w else cls._posix("version")
+
+        @classmethod
+        def machine(cls):
+            if _os.name == "nt":
+                return _os.environ.get("PROCESSOR_ARCHITEW6432") or _os.environ.get("PROCESSOR_ARCHITECTURE", "")
+            return cls._posix("machine")
+
+        @classmethod
+        def processor(cls):
+            return _os.environ.get("PROCESSOR_IDENTIFIER", "") if _os.name == "nt" else cls.machine()
+
+        @staticmethod
+        def node():
+            try:
+                return _os.environ.get("COMPUTERNAME") or _socket.gethostname()
+            except OSError:
+                return ""
+
+        @classmethod
+        def uname(cls):
+            return uname_result(cls.system(), cls.node(), cls.release(), cls.version(), cls.machine(), cls.processor())
+
+        @classmethod
+        def platform(cls, *args, **kwargs):
+            return "%s-%s-%s" % (cls.system(), cls.release(), cls.version())
+
+        @staticmethod
+        def python_version():
+            return "%d.%d.%d" % tuple(_sys.version_info[:3])
+
+        @staticmethod
+        def architecture(*args, **kwargs):
+            return ("64bit" if _sys.maxsize > 2 ** 32 else "32bit", "WindowsPE" if _os.name == "nt" else "ELF")
+    return _Platform()
+
+
+w95_platform = _w95_platform_make()
+
+
 def dpi_report(where):
     pass
     # """Temporary: writes the DPI state of the process to dpi_check.txt."""
@@ -25,70 +106,32 @@ def dpi_report(where):
         # handle.write(f"{where}: {text}\n")
 
 #dpi_report("1. start")
-#from __future__ import annotations
+
 import zipfile
 import json
 import tkinter as tk
-from tkinter import PhotoImage
-from tkinter import filedialog, messagebox, Scrollbar #, ttk
-from tkinter.filedialog import askopenfilename, asksaveasfilename
+from tkinter import filedialog, messagebox
 import math
-#import pyperclip
 import random
 import shutil
 import os
 import subprocess
-import tkinter.messagebox as MB
 import datetime
-import platform
-#from tkinter.ttk import Progressbar, Scrollbar
-from getmac import getmac
-from tkinter.messagebox import showinfo
+
 import socket,sys,threading,time
 from tkinter import *
-# Importuri standard
-import argparse
 import difflib
-import mimetypes
 import filecmp
-import pandas as pd
-import numpy as np
 from tkinter import scrolledtext
 from tkinter import filedialog as fd
 from tkinter import messagebox as mb
-import os.path
-#from aspose.words import Document
-#import aspose.words as aw
-import dearpygui.dearpygui as dpg
-from cpuinfo import get_cpu_info
-#import GPUtil
 import psutil
-import humanize
 #from datetime import datetime
-from multiprocessing import Process
-from threading import Thread
-#import pyautogui
-import threading
-import cv2
 import xml.etree.ElementTree as ET
 
 # Importuri pentru interfața grafică
-try:
-    from tkinter import *
-    from tkinter.filedialog import askopenfilename, askdirectory
-    from tkinter.simpledialog import askstring
-    from tkinter.messagebox import showerror
-    from tkinter import font
-    #from tkinter import ttk
-    #from tkinter.ttk import Treeview
-except ImportError:    # Python 2 fallback
-    from Tkinter import *
-    from tkFileDialog import askopenfilename, askdirectory
-    from tkSimpleDialog import askstring
-    from tkMessageBox import showerror
-    from tkFont import Font
-    #import ttk
-    #from ttk import Treeview
+import tkinter.simpledialog          # (it stays loaded: tk.simpledialog ...)
+from tkinter import font
     
 import getpass
 #from pygame.locals import *
@@ -3173,8 +3216,8 @@ def _w95info_arch():
     env = _w95cmd_os.environ
     arch = env.get("PROCESSOR_ARCHITEW6432") or env.get("PROCESSOR_ARCHITECTURE") or ""
     if not arch and _w95cmd_os.name != "nt":
-        import platform
-        arch = platform.machine()
+
+        arch = w95_platform.machine()
     return arch.upper()
 
 
@@ -3183,8 +3226,8 @@ def w95info_windows_version():
     try:
         v = _w95cmd_sys.getwindowsversion()
     except AttributeError:
-        import platform
-        return "%s %s" % (platform.system(), platform.release())
+
+        return "%s %s" % (w95_platform.system(), w95_platform.release())
     if v.major >= 10:
         name = "Windows 11" if v.build >= 22000 else "Windows 10"
     else:
@@ -3197,8 +3240,8 @@ def w95info_cpu():
     (PROCESSOR_IDENTIFIER), the cores and the speed from psutil."""
     ident = _w95cmd_os.environ.get("PROCESSOR_IDENTIFIER", "")
     if not ident and _w95cmd_os.name != "nt":
-        import platform
-        ident = platform.processor() or platform.machine()
+
+        ident = w95_platform.processor() or w95_platform.machine()
     m = _w95cmd_re.match(r"^(\S+) Family (\d+) Model (\d+) Stepping (\d+), (\S+)", ident)
     vendor = ""
     name = ident
@@ -13639,7 +13682,7 @@ def run_instance_checker():
     import sys
     import time
     import random
-    import platform
+
     import tkinter as tk
     import tkinter.font as tkfont
     from tkinter import filedialog
@@ -13769,9 +13812,9 @@ def run_instance_checker():
         arch = (env.get("PROCESSOR_ARCHITEW6432") or env.get("PROCESSOR_ARCHITECTURE") or "").upper()
         ident = env.get("PROCESSOR_IDENTIFIER", "")
         if os.name != "nt":                                     # (only when tried on another system)
-            import platform
-            arch = arch or platform.machine().upper()
-            ident = ident or platform.processor()
+
+            arch = arch or w95_platform.machine().upper()
+            ident = ident or w95_platform.processor()
         info = {"arch": arch, "x64": arch in ("AMD64", "X86_64", "ARM64", "AARCH64"), "ident": ident, "vendor": "",
                 "family": None, "model": None, "cores": None, "threads": os.cpu_count(), "ghz": None}
         match = re.match(r"^(\S+) Family (\d+) Model (\d+) Stepping (\d+), (\S+)", ident)
@@ -32755,6 +32798,8 @@ if hardvar == 6:
     
 def bitpack_tool_screenvar():
     """The tool of: screenvar == 7"""
+    import numpy as np          # (from the header: loaded when this tool opens)
+    import cv2          # (from the header: loaded when this tool opens)
     bitpack95_validation("7")
         
     # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -63117,6 +63162,7 @@ if cmvar == 3333:
     
 def bitpack_tool_readervar():
     """The tool of: readervar == 1993"""
+    import pandas as pd          # (from the header: loaded when this tool opens)
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext #, ttk
     import os
@@ -70058,9 +70104,9 @@ def bitpack_tool_w95var():
             arch = (env.get("PROCESSOR_ARCHITEW6432") or env.get("PROCESSOR_ARCHITECTURE") or "").upper()
             ident = env.get("PROCESSOR_IDENTIFIER", "")
             if os.name != "nt":                                     # (only when tried on another system)
-                import platform
-                arch = arch or platform.machine().upper()
-                ident = ident or platform.processor()
+
+                arch = arch or w95_platform.machine().upper()
+                ident = ident or w95_platform.processor()
             info = {"arch": arch, "x64": arch in ("AMD64", "X86_64", "ARM64", "AARCH64"), "ident": ident, "vendor": "",
                     "family": None, "model": None, "cores": None, "threads": os.cpu_count(), "ghz": None}
             match = re.match(r"^(\S+) Family (\d+) Model (\d+) Stepping (\d+), (\S+)", ident)
@@ -104139,7 +104185,7 @@ def bitpack_tool_archVar():
         import zipfile
         import sqlite3
         import datetime
-        import platform
+
         import threading
         import tkinter as tk
         import tkinter.font as tkfont
@@ -118380,7 +118426,7 @@ def bitpack_tool_dosboxvar():
         import tarfile
         import zipfile
         import getpass
-        import platform
+
         import datetime
         import operator
         import threading
@@ -118940,7 +118986,7 @@ def bitpack_tool_dosboxvar():
                 self.w(datetime.datetime.now().strftime("%H:%M:%S") + "\n")
 
             def c_ver(self, args, stdin):
-                self.w("DosBox Terminal 3.0\n%s\nRuns on %s\n" % (platform.platform(), "Bitpack.exe" if getattr(
+                self.w("DosBox Terminal 3.0\n%s\nRuns on %s\n" % (w95_platform.platform(), "Bitpack.exe" if getattr(
                     sys, "frozen", False) else "Python " + sys.version.split()[0]))
 
             def c_whoami(self, args, stdin):
@@ -118950,7 +118996,7 @@ def bitpack_tool_dosboxvar():
                 self.w(socket.gethostname() + "\n")
 
             def c_uname(self, args, stdin):
-                self.w("%s %s %s\n" % (platform.system(), platform.release(), platform.machine()))
+                self.w("%s %s %s\n" % (w95_platform.system(), w95_platform.release(), w95_platform.machine()))
 
             def c_uptime(self, args, stdin):
                 seconds = int(time.time() - psutil.boot_time()) if psutil else 0
@@ -119682,7 +119728,7 @@ def bitpack_tool_dosboxvar():
             def system_info(self):
                 win = self.tool_window("System Information", "620x520")
                 text = self.text_box(win)
-                u = platform.uname()
+                u = w95_platform.uname()
                 lines = ["SYSTEM", "=" * 50, "System:       %s %s" % (u.system, u.release), "Version:      %s" % u.version,
                          "Machine:      %s" % u.machine, "Computer:     %s" % u.node, "User:         %s" % getpass.getuser(),
                          ""]
@@ -129426,6 +129472,7 @@ if topologyVAR == 555554444333000:
 def bitpack_tool_disktoolutilityvar():
     """The tool of: disktoolutilityvar == 99999999995555555555"""
     #dpi_report("4. disk tool")
+    import numpy as np          # (from the header: loaded when this tool opens)
     from random import randint
     from colorsys import hsv_to_rgb
     # from PyQt5 import QtGui, QtCore, QtWidgets
@@ -155467,6 +155514,7 @@ if codeanaliservisvar == 43434343434344444444444433333333333434343:
 
 def bitpack_tool_pdfeditorVARvar():
     """The tool of: pdfeditorVARvar == 434343434343444444444444333333333334343435"""
+    import pandas as pd          # (from the header: loaded when this tool opens)
     bitpack95_validation("434343434343444444444444333333333334343435")
     """
     PDF Editor 95
@@ -232713,6 +232761,7 @@ if stickyvar == 9879:
 
 def bitpack_tool_repbldvar():
     """The tool of: repbldvar == 88923"""
+    import pandas as pd          # (from the header: loaded when this tool opens)
     bitpack95_validation("88923")
     bitpack95_extension("0x00176")
 
@@ -238103,6 +238152,8 @@ if stprcdvar == 67768:
 def bitpack_tool_videoVAR():
     """The tool of: videoVAR == 3342109"""
     # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    import numpy as np          # (from the header: loaded when this tool opens)
+    import cv2          # (from the header: loaded when this tool opens)
     globals().get("w95_tool_icon", lambda icon: None)((
         (0, 1, 16, 2, '#000000'), (0, 2, 1, 3, '#000000'), (1, 2, 3, 3, '#ffffff'), (3, 2, 4, 3, '#000000'),
         (4, 2, 6, 3, '#ffffff'), (6, 2, 7, 3, '#000000'), (7, 2, 9, 3, '#ffffff'), (9, 2, 10, 3, '#000000'),
