@@ -7101,6 +7101,17 @@ def setup_database_ALL():
         ''')
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_time_tracker_sessions_task ON time_tracker_sessions (task_name, started)")
         
+    # ----- Bitpack Desktop (w95dist): pins, shortcuts, programs to reopen, error log, recent documents -----------
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_taskbar_pins (title TEXT PRIMARY KEY, position INTEGER NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_desktop_shortcuts (
+        title TEXT PRIMARY KEY, position INTEGER NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_session (title TEXT PRIMARY KEY, position INTEGER NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_error_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, logged_at TEXT NOT NULL, tool TEXT NOT NULL, variable TEXT,
+        error TEXT NOT NULL, details TEXT)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_recent_files (
+        path TEXT PRIMARY KEY, tool TEXT, variable TEXT, used_at TEXT NOT NULL)''')
+        
     # Tabel pentru Personal Storage - folders
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_storage_folders'")
     if cursor.fetchone() is None:
@@ -8543,6 +8554,17 @@ def setup_database_INSTANCE():
             )
         ''')
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_time_tracker_sessions_task ON time_tracker_sessions (task_name, started)")
+    
+    # ----- Bitpack Desktop (w95dist): pins, shortcuts, programs to reopen, error log, recent documents -----------
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_taskbar_pins (title TEXT PRIMARY KEY, position INTEGER NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_desktop_shortcuts (
+        title TEXT PRIMARY KEY, position INTEGER NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_session (title TEXT PRIMARY KEY, position INTEGER NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_error_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, logged_at TEXT NOT NULL, tool TEXT NOT NULL, variable TEXT,
+        error TEXT NOT NULL, details TEXT)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS w95dist_recent_files (
+        path TEXT PRIMARY KEY, tool TEXT, variable TEXT, used_at TEXT NOT NULL)''')
     
     # Tabel pentru Personal Storage - folders
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_storage_folders'")
@@ -77229,6 +77251,10 @@ def bitpack_tool_w95var():
                 ('System & Diagnostics', 'Automatic Repair - Fetcher', 'fetcher', 'repair', 'fetchervar', '', ''),
                 ('System & Diagnostics', 'Manual Repair - Shell Integrator', 'shell', 'integrator', 'shellvar', '', ''),
                 ('System & Diagnostics', 'Extension Manager', 'extension', 'manager', 'manageextensionsvar', '', ''),
+                ('System & Diagnostics', 'Close Program', 'closeprogram', 'closeprogram', 'w95closeprogram', '',
+                 'close_program_open'),
+                ('System & Diagnostics', 'Bitpack Error Log', 'errorlog', 'errorlog', 'w95errorlog', '', 'error_log_open'),
+                ('System & Diagnostics', 'Bitpack Help', 'help', 'help', 'w95help', '', 'help_open'),
                 ('File Management', 'Commander', 'commander', 'total', 'commandervar', '', ''),
                 ('File Management', 'Smart Backup Tool', 'backupmanager', 'backupmngr', 'bkvar', '', ''),
                 ('File Management', 'Folder Packer', 'fldpck', 'fldpck', 'fldpckVAR', '', ''),
@@ -78659,7 +78685,8 @@ def bitpack_tool_w95var():
             }
             PROGRAM_ICONS = {"SQLite Management Studio": "database"}
             METHOD_ICONS = {"create_file_recovery": "recover", "open_sql_explorer": "sqlstudio",
-                            "create_excel_lite": "excel", "create_calendar": "calendar"}
+                            "create_excel_lite": "excel", "create_calendar": "calendar",
+                            "close_program_open": "window", "error_log_open": "error", "help_open": "help"}
             DESKTOP_PROGRAM = ("sqlmanagerVARIABLE", "SQL Management Studio")   # on the desktop, where SQL Explorer was
             SQL_STUDIO_ICON = [(2, 0, 10, 1, BLACK), (1, 1, 11, 12, BLACK), (2, 12, 10, 13, BLACK),
                                (2, 2, 10, 12, "#ffd000"), (2, 1, 10, 3, "#fff080"), (2, 5, 10, 6, "#c09000"),
@@ -78711,6 +78738,14 @@ def bitpack_tool_w95var():
                 settings.bind("<Leave>", lambda *e: settings.config(bg=FACE, fg=BLACK), add="+")
                 settings.bind("<ButtonRelease-1>", lambda *e: (settings.config(bg=FACE, fg=BLACK), self.hide_start_menu(),
                                                                self.settings_open()))
+                self._help_icon_ready()
+                help_row = tk.Label(items, text="  Help", image=self.icons32["help"], compound="left", font=FONT,
+                                    bg=FACE, fg=BLACK, anchor="w", padx=6, pady=3, width=190)
+                help_row.pack(fill="x")
+                help_row.bind("<Enter>", lambda *e: help_row.config(bg=NAVY, fg=LIGHT), add="+")
+                help_row.bind("<Leave>", lambda *e: help_row.config(bg=FACE, fg=BLACK), add="+")
+                help_row.bind("<ButtonRelease-1>", lambda *e: (help_row.config(bg=FACE, fg=BLACK), self.hide_start_menu(),
+                                                               self.help_open()))
                 tk.Frame(items, bg=SHADOW, height=1).pack(fill="x", padx=2, pady=(3, 0))
                 tk.Frame(items, bg=LIGHT, height=1).pack(fill="x", padx=2, pady=(0, 3))
                 # the taskbar buttons: with their titles, or only their icons (Settings)
@@ -78748,6 +78783,7 @@ def bitpack_tool_w95var():
                 self._programs_row = row
                 self.rootW95dist.after_idle(self._tool_install)    # every window from now on stays in the desktop
                 self.rootW95dist.after_idle(self._programs_desktop_icons)
+                self.rootW95dist.after_idle(self._extras_start)      # F1, taskbar menu, error log, reopened programs
                 self.rootW95dist.after(2500, self._auto_config_start)   # exec dbo_bitpack --auto: its last step
 
             def _task_icon(self, title):
@@ -78785,6 +78821,7 @@ def bitpack_tool_w95var():
                 entry = next((e for e in self.PROGRAMS if e[4] == variable), None)
                 explorer = next((i for i in items if i["name"] == "SQL Explorer"), None)
                 if entry is None or explorer is None or any(i["name"] == name for i in items):
+                    self._desktop_extras_done()
                     return
                 try:
                     if "sqlstudio" not in self.icons32_selected:
@@ -78801,7 +78838,7 @@ def bitpack_tool_w95var():
                     self.arrange_desktop_icons()
                 except (tk.TclError, NameError, KeyError, ValueError):
                     pass
-                self._pins_show()                                    # (its pin, if it has one: the icon is new)
+                self._desktop_extras_done()                          # the shortcuts, then the pins (icons are new)
 
             def _pins_show_later(self):
                 if getattr(self, "_pins_show_job", None) is None:
@@ -78879,8 +78916,10 @@ def bitpack_tool_w95var():
                     widget.bind("<B1-Motion>", drag)
                 icons_only = tk.BooleanVar(master=win, value=bool(getattr(self, "_taskbar_icons_only", False)))
                 scroll = tk.BooleanVar(master=win, value=bool(getattr(self, "_taskbar_scroll", False)))
+                reopen = tk.BooleanVar(master=win, value=self._setting_get("w95dist_restore_session") != "0")
 
                 def apply_settings():
+                    self._setting_set("w95dist_restore_session", "1" if reopen.get() else "0")
                     value = bool(icons_only.get())
                     self._taskbar_icons_only = value
                     self._setting_set("w95dist_taskbar_icons_only", "1" if value else "0")
@@ -78960,6 +78999,14 @@ def bitpack_tool_w95var():
                               bd=2, highlightthickness=0, takefocus=0,
                               command=lambda s=step: move(s)).pack(pady=(0, 4))
                 fill_pins()
+                start_group = tk.LabelFrame(body, text=" Start ", font=FONT, bg=FACE, fg=BLACK, bd=2, relief="groove")
+                start_group.pack(fill="x", pady=(8, 0))
+                tk.Checkbutton(start_group, text="Reopen the programs that were open when Bitpack Desktop closed",
+                               variable=reopen, command=lambda: apply_button.config(state="normal"), font=FONT,
+                               bg=FACE, activebackground=FACE, selectcolor=LIGHT, highlightthickness=0, takefocus=0
+                               ).pack(anchor="w", padx=8, pady=(6, 2))
+                tk.Label(start_group, text="They open one after another, a few seconds after the desktop starts.",
+                         font=FONT, bg=FACE, fg=SHADOW, justify="left").pack(anchor="w", padx=26, pady=(0, 8))
                 buttons = tk.Frame(win, bg=FACE)
                 buttons.pack(fill="x", padx=10, pady=(0, 10))
                 apply_button = tk.Button(buttons, text="Apply", width=9, font=FONT, bg=FACE, activebackground=FACE,
@@ -79155,9 +79202,11 @@ def bitpack_tool_w95var():
             def _desktop_pin_menu(self, item, x, y):
                 key = "desktop:" + item["name"]
                 pinned = key in self._pins_load()
-                self._context_menu([("Open", lambda: self._desktop_item_open(item), True), None,
-                                    ("Unpin from Taskbar" if pinned else "Pin to Taskbar",
-                                     lambda: self._pin_toggle_key(key), False)], x, y)
+                menu = [("Open", lambda: self._desktop_item_open(item), True), None,
+                        ("Unpin from Taskbar" if pinned else "Pin to Taskbar", lambda: self._pin_toggle_key(key), False)]
+                if item.get("shortcut"):
+                    menu += [None, ("Delete", lambda: self._shortcut_remove(item), False)]
+                self._context_menu(menu, x, y)
 
             def _desktop_item_open(self, item):
                 """Opens a desktop icon as its double-click does (whatever the icon is bound to)."""
@@ -79232,9 +79281,12 @@ def bitpack_tool_w95var():
                     if before is not None:
                         before()
                     action()
-                self._context_menu([("Open", lambda: run(lambda: self.open_program(entry)), True), None,
-                                    ("Unpin from Taskbar" if pinned else "Pin to Taskbar",
-                                     lambda: run(lambda: self._pin_toggle(entry)), False)], x, y)
+                menu = [("Open", lambda: run(lambda: self.open_program(entry)), True), None,
+                        ("Unpin from Taskbar" if pinned else "Pin to Taskbar", lambda: run(lambda: self._pin_toggle(entry)),
+                         False)]
+                if not any(i.get("shortcut") == entry[1] for i in getattr(self, "desktop_items", [])):
+                    menu.append(("Create Shortcut on Desktop", lambda: run(lambda: self._shortcut_add(entry)), False))
+                self._context_menu(menu, x, y)
 
             def _entry_of_window(self, window, title):
                 """The Start > Programs entry of a taskbar window (a tool, or a program of this desktop)."""
@@ -79604,7 +79656,7 @@ def bitpack_tool_w95var():
                 """Tickets, Knowledge Base articles and contacts, read from Config/dbo_bitpack.db (only read)."""
                 import sqlite3
                 import pathlib
-                data = {"tickets": [], "kb": [], "contacts": []}
+                data = {"tickets": [], "kb": [], "contacts": [], "recent": [], "notes": []}
                 path = os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config", "dbo_bitpack.db")
                 if not os.path.exists(path):
                     return data
@@ -79667,6 +79719,22 @@ def bitpack_tool_w95var():
                                                                                           "position", "phone",
                                                                                           "details")))
                             data["contacts"].append(record)
+                    if "w95dist_recent_files" in tables:
+                        for path_, tool_, variable_, used_ in conn.execute(
+                                "SELECT path, tool, variable, used_at FROM w95dist_recent_files ORDER BY used_at DESC "
+                                "LIMIT ?", (self.RECENT_KEEP,)):
+                            record = {"path": str(path_), "tool": tool_ or "", "variable": variable_ or "",
+                                      "used_at": used_ or ""}
+                            record["_find"] = fold("%s %s %s" % (os.path.basename(record["path"]), record["path"],
+                                                                 record["tool"]))
+                            data["recent"].append(record)
+                    if "sticky_notes" in tables and "content" in columns("sticky_notes"):
+                        for note_id, content in conn.execute("SELECT rowid, substr(content, 1, 4000) FROM sticky_notes "
+                                                             "ORDER BY rowid LIMIT 2000"):
+                            record = {"id": note_id, "text": "" if content is None else str(content)}
+                            record["_find"] = fold(record["text"][:1000])
+                            if record["text"].strip():
+                                data["notes"].append(record)
                 except sqlite3.Error:
                     pass
                 finally:
@@ -79759,6 +79827,65 @@ def bitpack_tool_w95var():
                                                    "click": close_then(lambda r=record:
                                                                        self._search_show("contact", r))}))
                 groups.append(("Contacts", found))
+                # the documents the tools opened or saved
+                found = []
+                for record in data.get("recent", []):
+                    if hit(record["_find"]):
+                        name = os.path.basename(record["path"]) or record["path"]
+                        found.append(((0, ""), {"text": name[:50] + ("  (%s)" % record["tool"][:30] if record["tool"]
+                                                                     else ""),
+                                                "image": icon_of(variable=record["variable"]) if record["variable"]
+                                                else self.icons16["window"],
+                                                "click": close_then(lambda r=record: self._recent_open(r))}))
+                groups.append(("Documents", found))
+                # the Sticky Notes
+                found = []
+                note_icon = icon_of(variable="stickyvar")
+                for record in data.get("notes", []):
+                    if hit(record["_find"]):
+                        first = record["text"].strip().split("\n")[0][:60]
+                        found.append((rank(first), {"text": first, "image": note_icon,
+                                                    "click": close_then(lambda r=record: self._search_show("note", r))}))
+                groups.append(("Notes", found))
+                # the commands of the Command Prompt (typed there; Enter is left to the user)
+                found, commands = [], list(self.SEARCH_COMMANDS)
+                for _group, listed in (globals().get("_W95CMD_HELP") or ()):
+                    for item in listed:
+                        commands.append((str(item[0]).lower(), str(item[-1])))
+                terminal_icon = self.icons16.get("terminal", self.icons16["window"])
+                for command, about in commands:
+                    if hit(fold(command + " " + about)):
+                        found.append((rank(command), {"text": "%s  -  %s" % (command, about[:48]), "image": terminal_icon,
+                                                      "click": close_then(lambda c=command: self._command_prompt_with(c))}))
+                groups.append(("Commands", found))
+                # the settings of the desktop
+                found = []
+                for label, words_ in self.SEARCH_SETTINGS:
+                    if hit(fold(label + " " + words_ + " settings")):
+                        found.append((rank(label), {"text": label, "image": self.icons16.get("settings",
+                                                                                             self.icons16["window"]),
+                                                    "click": close_then(self.settings_open)}))
+                groups.append(("Settings", found))
+                # the pages and the programs of Help
+                found = []
+                try:
+                    pages = self._help_topics()
+                except Exception:
+                    pages = []
+                for number, (head, page) in enumerate(pages):
+                    if hit(fold(head)):
+                        found.append((rank(head), {"text": head, "image": self.icons16.get("help", self.icons16["window"]),
+                                                   "click": close_then(lambda n=number: self.help_open(topic=n))}))
+                    for line_no, line in enumerate(page.split("\n"), 1):
+                        stripped = line.strip()
+                        if stripped.startswith("- ") and not line.startswith("    "):
+                            name = stripped[2:].split(" (")[0].strip()
+                            if name and hit(fold(name)):
+                                found.append((rank(name), {"text": "%s  (Help: %s)" % (name[:40], head[:24]),
+                                                           "image": self.icons16.get("help", self.icons16["window"]),
+                                                           "click": close_then(lambda n=number, l=line_no:
+                                                                               self.help_open(topic=n, line=l))}))
+                groups.append(("Help", found))
 
                 items = []
                 for title, found in groups:
@@ -79808,6 +79935,20 @@ def bitpack_tool_w95var():
                     lines = [("Title", record["title"])]
                     body = record["text"]
                     program = self._search_program(variable="kbbbvar")
+                elif kind == "note":
+                    title = "Sticky Note #%s" % record.get("id", "")
+                    lines = []
+                    body = record.get("text", "")
+                    program = self._search_program(variable="stickyvar")
+                elif kind == "file":
+                    path = record["path"]
+                    title = "Document - %s" % (os.path.basename(path) or path)
+                    lines = [("File", path), ("Folder", os.path.dirname(path)),
+                             ("Used by", record.get("tool") or "a program of the desktop"),
+                             ("Last used", record.get("used_at", "")),
+                             ("Exists", "yes" if os.path.exists(path) else "no (moved or deleted)")]
+                    body = ""
+                    program = self._search_program(variable=record.get("variable")) if record.get("variable") else None
                 else:
                     name = ("%s %s" % (record.get("surname", ""), record.get("name", ""))).strip()
                     title = "Contact - %s" % (name or "(no name)")
@@ -79857,16 +79998,56 @@ def bitpack_tool_w95var():
                 return globals().get("w95var") == 1998 and self._program_flags()[0]
 
             def auto_config_help(self):
-                """The help lines of the Command Prompt for exec dbo_bitpack --auto (only where it can run)."""
-                if not self._auto_allowed():
-                    return []
-                return ["  exec dbo_bitpack --auto - Auto configuration: the login comes back, Extension Manager turns",
-                        "                            on every extension, then w95dist runs the configuration commands"]
+                """The help lines of the Command Prompt for exec dbo_bitpack --skiptow95dist (w95dist) and
+                exec dbo_bitpack --auto (only where it can run)."""
+                lines = []
+                if globals().get("w95var") == 1998:
+                    lines += ["  exec dbo_bitpack --skiptow95dist - Start Bitpack straight in w95dist (no Reading Pane,",
+                              "                            no login window); add --disable to turn it off"]
+                if self._auto_allowed():
+                    lines += ["  exec dbo_bitpack --auto - Auto configuration: the login comes back, Extension Manager turns",
+                              "                            on every extension, then w95dist runs the configuration commands"]
+                return lines
+
+            SKIP_KEY = "w95dist_skip_login"
+
+            def skip_login_command(self, disable, write):
+                """exec dbo_bitpack --skiptow95dist [--disable]: Bitpack starts straight in w95dist, or as before."""
+                if globals().get("w95var") != 1998:
+                    write("exec dbo_bitpack --skiptow95dist is available in w95dist only.\n\n")
+                    return True
+                was_on = self._setting_get(self.SKIP_KEY) == "1"
+                if disable:
+                    if not self._setting_set(self.SKIP_KEY, "0"):
+                        write("The setting could not be saved in Config/dbo_bitpack.db.\n\n")
+                    elif was_on:
+                        write("Done. From the next start Bitpack shows the Reading Pane and the login window again.\n\n")
+                    else:
+                        write("It was not on: Bitpack already starts with the Reading Pane and the login window.\n\n")
+                    return True
+                if globals().get("w95_skip_login") is None:
+                    write("This Bitpack.py cannot start straight in w95dist yet: run\n"
+                          "  python bitpack_patch_no_ctypes_tooltip.py\n"
+                          "in the Bitpack folder, then type the command again.\n\n")
+                    return True
+                if not self._setting_set(self.SKIP_KEY, "1"):
+                    write("The setting could not be saved in Config/dbo_bitpack.db.\n\n")
+                    return True
+                write(("It was already on. " if was_on else "Done. ") +
+                      "From the next start Bitpack opens w95dist directly:\n"
+                      "  - no Reading Pane and no login window\n"
+                      "  - Bitpack Manager (first setup) and the master password still show when they are due\n"
+                      "  - to turn it off: exec dbo_bitpack --skiptow95dist --disable\n\n")
+                return True
 
             def auto_config_command(self, command, write):
-                """exec dbo_bitpack --auto in the Command Prompt -> True when it was this command (handled here). It runs
-                in w95dist with or without exec dbo_bitpack --admin; only its help line waits for --admin."""
-                if command.strip().lower() != "exec dbo_bitpack --auto":
+                """exec dbo_bitpack --auto (and --skiptow95dist) in the Command Prompt -> True when it was one of them
+                (handled here). --auto runs in w95dist with or without exec dbo_bitpack --admin; only its help line
+                waits for --admin."""
+                words = " ".join(command.strip().lower().split())
+                if words in ("exec dbo_bitpack --skiptow95dist", "exec dbo_bitpack --skiptow95dist --disable"):
+                    return self.skip_login_command(words.endswith("--disable"), write)
+                if words != "exec dbo_bitpack --auto":
                     return False
                 if globals().get("w95var") != 1998:
                     write("exec dbo_bitpack --auto is available in w95dist only.\n\n")
@@ -80694,6 +80875,7 @@ def bitpack_tool_w95var():
                     pass
                 except Exception as exc:
                     self._tool_close(session)
+                    self._error_log_add(title, variable, exc, traceback.format_exc())
                     detail = traceback.format_exc().strip().splitlines()
                     self.message(title, "%s stopped with an error:\n%s: %s\n\n%s" % (
                         title, type(exc).__name__, exc, "\n".join(detail[-3:])), "error")
@@ -80932,6 +81114,7 @@ def bitpack_tool_w95var():
 
             def _tool_close_all(self):
                 """Bitpack Desktop closes: every tool window first (their waiting loops end, so the desktop ends)."""
+                self._session_closing()                              # (the programs to reopen next time)
                 for session in list(getattr(self, "_tool_sessions", [])):
                     session.exited = True
                     self._tool_close(session)
@@ -81179,6 +81362,991 @@ def bitpack_tool_w95var():
                         self.open_windows.pop(i)
                         break
                 getattr(self, "_maximized", {}).pop(str(root), None)
+            # ----- more of Bitpack Desktop: Help, Close Program, Error Log, desktop shortcuts, reopened programs ----
+            HELP_ICON = [(2, 1, 12, 15, BLACK), (3, 2, 11, 14, "#ffff80"), (3, 2, 4, 14, "#c0a000"),
+                         (12, 2, 14, 15, BLACK), (12, 3, 13, 14, LIGHT), (6, 4, 9, 5, NAVY), (5, 5, 6, 7, NAVY),
+                         (9, 5, 10, 7, NAVY), (8, 7, 9, 8, NAVY), (7, 8, 8, 10, NAVY), (7, 11, 8, 13, NAVY)]
+            SEARCH_COMMANDS = (
+                ("exec class mail_client:95", "Bitpack Email client activation"),
+                ("exec class games:95", "Bitpack Games activation (Tetris, Snake, Minesweeper, Pong)"),
+                ("exec class games:0", "Bitpack Games deactivation"),
+                ("exec class games --status", "Are Bitpack Games activated?"),
+                ("exec dbo_bitpack --export", "Export the database as a bpk95 script to Config/init.bpk95"),
+                ("exec dbo_bitpack --export --sql", "Export the database as an SQL script to Config/init.sql"),
+                ("exec dbo_bitpack --import", "Rebuild the database from Config/init.bpk95"),
+                ("exec dbo_bitpack --import --sql", "Rebuild the database from Config/init.sql"),
+                ("exec bitpack_assets", "Create the Bitpack assets folder"),
+                ("exec sql_management_studio_variable", "Create the SQL Management Studio environment variable"),
+                ("exec bitpack_splash_image:0", "Disable splash images"),
+                ("exec bitpack_splash_image:1", "Enable splash images"),
+                ("exec dbo_bitpack --skiptow95dist", "Start Bitpack straight in w95dist (add --disable to turn it off)"),
+            )
+            SEARCH_SETTINGS = (
+                ("Show only icons on the taskbar buttons", "taskbar icons buttons narrow"),
+                ("Show a scrollbar on the taskbar", "taskbar scrollbar scroll buttons"),
+                ("Pinned to the taskbar", "pin pinned taskbar unpin order"),
+                ("Reopen the programs at start", "restore session reopen start programs open"),
+            )
+            RECENT_KEEP = 200                                       # documents remembered for the search
+            ERROR_LOG_KEEP = 1000                                   # errors kept in w95dist_error_log
+
+            def _extras_start(self):
+                """At the start of the desktop (after the tool host): F1, the taskbar menu, the error log, the
+                documents of the tools, the programs to reopen."""
+                self._help_icon_ready()
+                root = self.rootW95dist
+                root.bind_all("<F1>", self._help_key, add="+")
+                root.bind_all("<Control-Alt-End>", lambda e: self.close_program_open(), add="+")
+                for widget in (getattr(self, "taskbar", None), getattr(self, "_taskbar_canvas", None),
+                               getattr(self, "taskbar_windows_frame", None), getattr(self, "_pins_frame", None)):
+                    if widget is not None:
+                        widget.bind("<Button-3>", self._taskbar_menu, add="+")
+                self._error_hook()
+                self._recent_install()
+                root.after(3500, self._session_restore)
+
+            def _show_own(self, box, kind):
+                """Shows a window of the desktop, with its own icon on its taskbar button."""
+                self.add_window(box)
+                for _title, window, button in self.open_windows:
+                    if window is box.top and kind in self.icons16:
+                        try:
+                            button.config(image=self.icons16[kind])
+                        except tk.TclError:
+                            pass
+
+            def _db(self, create=None):
+                """Config/dbo_bitpack.db of the desktop (create: a CREATE TABLE IF NOT EXISTS to run first)."""
+                import sqlite3
+                conn = sqlite3.connect(os.path.join(getattr(self, "bitpack_home", os.getcwd()), "Config",
+                                                    "dbo_bitpack.db"), timeout=3)
+                if create:
+                    conn.execute(create)
+                return conn
+
+            def _taskbar_menu(self, event):
+                """Right-click on an empty part of the taskbar."""
+                if event.widget.winfo_class() == "Button":
+                    return
+                self._context_menu([("Close Program...", self.close_program_open, False),
+                                    ("Error Log", self.error_log_open, False),
+                                    ("Help", lambda: self.help_open(), False), None,
+                                    ("Properties", self.settings_open, False)], event.x_root, event.y_root)
+
+            # ----- desktop shortcuts (table w95dist_desktop_shortcuts) ---------------------------------------------
+            SHORTCUT_TABLE = ("CREATE TABLE IF NOT EXISTS w95dist_desktop_shortcuts (title TEXT PRIMARY KEY, "
+                              "position INTEGER NOT NULL)")
+
+            def _shortcuts_load(self):
+                try:
+                    conn = self._db(self.SHORTCUT_TABLE)
+                    try:
+                        return conn.execute("SELECT title, position FROM w95dist_desktop_shortcuts "
+                                            "ORDER BY position, title").fetchall()
+                    finally:
+                        conn.close()
+                except Exception:
+                    return []
+
+            def _shortcuts_save(self):
+                """The place of every shortcut: its number among the icons of the left side."""
+                left = [i for i in self.desktop_items if i["side"] != "right"]
+                rows = [(i["shortcut"], left.index(i)) for i in left if i.get("shortcut")]
+                try:
+                    conn = self._db(self.SHORTCUT_TABLE)
+                    try:
+                        with conn:
+                            conn.execute("DELETE FROM w95dist_desktop_shortcuts")
+                            conn.executemany("INSERT INTO w95dist_desktop_shortcuts (title, position) VALUES (?, ?)",
+                                             rows)
+                    finally:
+                        conn.close()
+                    return True
+                except Exception:
+                    return False
+
+            def _shortcut_kind(self, entry):
+                """The 32 x 32 icon of a program on the desktop: the icon of Start > Programs, twice as big."""
+                group, title, user, password, variable, extension, method = entry
+                if method and method in self.METHOD_ICONS and self.METHOD_ICONS[method] in ICONS:
+                    return self.METHOD_ICONS[method]
+                art = self.PROGRAM_ICON_ART.get(variable)
+                if art:
+                    kind = "program_" + variable
+                    ICONS.setdefault(kind, list(art))
+                    return kind
+                kinds = dict(self.PROGRAM_GROUPS)
+                return kinds.get(group) if kinds.get(group) in ICONS else "window"
+
+            def _shortcut_make(self, entry, position=None):
+                canvas, items = self.desktop_frame, self.desktop_items
+                title = entry[1]
+                name = title if not any(i["name"] == title for i in items) else "Shortcut to " + title
+                item = self.create_desktop_icon(name, 0, 0, self._shortcut_kind(entry))
+                item["shortcut"] = title
+                items.remove(item)
+                left = [i for i in items if i["side"] != "right"]
+                if position is None or position >= len(left):
+                    items.append(item)
+                else:
+                    items.insert(items.index(left[max(0, position)]), item)
+                drag = {}
+
+                def press(event):
+                    drag.update(x=event.x, y=event.y, moved=False)
+
+                def motion(event):
+                    if not drag:
+                        return
+                    dx, dy = event.x - drag["x"], event.y - drag["y"]
+                    if not drag["moved"] and abs(dx) + abs(dy) < 5:
+                        return
+                    drag["moved"] = True
+                    for tag in (item["picture"], item["text"], item["back"]):
+                        canvas.move(tag, dx, dy)
+                    drag["x"], drag["y"] = event.x, event.y
+
+                def release(event):
+                    if not drag.pop("moved", False):
+                        drag.clear()
+                        return
+                    drag.clear()
+                    self._shortcut_drop(item, event.x, event.y)
+                for tag in (item["picture"], item["text"]):
+                    canvas.tag_bind(tag, "<Double-Button-1>", lambda e, en=entry: self.open_program(en))
+                    canvas.tag_bind(tag, "<ButtonPress-1>", press, add="+")
+                    canvas.tag_bind(tag, "<B1-Motion>", motion, add="+")
+                    canvas.tag_bind(tag, "<ButtonRelease-1>", release, add="+")
+                return item
+
+            def _shortcut_drop(self, item, x, y):
+                """A shortcut let go on the desktop: it takes that place in the columns of icons (auto arrange)."""
+                canvas, items = self.desktop_frame, self.desktop_items
+                cell_w, cell_h = 88, 74
+                rows = max(1, (max(canvas.winfo_height(), 200) - 8) // cell_h)
+                column, row = max(0, int((x - 8) // cell_w)), max(0, int((y - 8) // cell_h))
+                index = column * rows + min(row, rows - 1)
+                items.remove(item)
+                left = [i for i in items if i["side"] != "right"]
+                if index >= len(left):
+                    items.append(item)
+                else:
+                    items.insert(items.index(left[index]), item)
+                self.arrange_desktop_icons()
+                self._shortcuts_save()
+
+            def _shortcut_add(self, entry):
+                if any(i.get("shortcut") == entry[1] for i in self.desktop_items):
+                    self.message("Create Shortcut", "%s already has a shortcut on the desktop." % entry[1], "info")
+                    return
+                try:
+                    self._shortcut_make(entry)
+                    self.arrange_desktop_icons()
+                except (tk.TclError, KeyError, ValueError) as exc:
+                    self.message("Create Shortcut", "The shortcut could not be made: %s" % exc, "warning")
+                    return
+                self._shortcuts_save()
+
+            def _shortcut_remove(self, item):
+                canvas = self.desktop_frame
+                for tag in (item["picture"], item["text"], item["back"]):
+                    canvas.delete(tag)
+                if item in self.desktop_items:
+                    self.desktop_items.remove(item)
+                if getattr(self, "selected_icon", None) is item:
+                    self.selected_icon = None
+                key = "desktop:" + item["name"]
+                pins = self._pins_load(everything=True)
+                if key in pins:
+                    pins.remove(key)
+                    self._pins_save(pins)
+                self.arrange_desktop_icons()
+                self._shortcuts_save()
+                self._pins_show()
+
+            def _shortcuts_show(self):
+                """The shortcuts saved, at the start of the desktop."""
+                if getattr(self, "_shortcuts_done", False):
+                    return
+                self._shortcuts_done = True
+                entries = {e[1]: e for e in self.PROGRAMS}
+                made = False
+                for title, position in self._shortcuts_load():
+                    entry = entries.get(title)
+                    if entry is None:
+                        continue
+                    try:
+                        self._shortcut_make(entry, position)
+                        made = True
+                    except (tk.TclError, KeyError, ValueError):
+                        pass
+                if made:
+                    self.arrange_desktop_icons()
+
+            def _desktop_extras_done(self):
+                self._shortcuts_show()
+                self._pins_show()
+
+            # ----- the programs open at the last close: open again (table w95dist_session) ------------------------
+            SESSION_TABLE = ("CREATE TABLE IF NOT EXISTS w95dist_session (title TEXT PRIMARY KEY, "
+                             "position INTEGER NOT NULL)")
+
+            def _session_titles_now(self):
+                """The programs open now: every tool still running (also minimized, or with its window hidden or
+                off the taskbar), then the programs of the desktop itself that have a window; and the ones still
+                waiting to be reopened."""
+                titles = []
+                for session in list(getattr(self, "_tool_sessions", [])):
+                    try:
+                        alive = self._tool_alive(session) and not session.exited
+                    except Exception:
+                        alive = False
+                    entry = self._search_program(variable=session.variable) if alive else None
+                    if entry is not None and entry[1] not in titles:
+                        titles.append(entry[1])
+                for title, window, _button in list(getattr(self, "open_windows", [])):
+                    try:
+                        entry = self._entry_of_window(window, title)
+                    except Exception:
+                        entry = None
+                    if entry is not None and entry[1] not in titles:
+                        titles.append(entry[1])
+                for title in getattr(self, "_session_pending", []):  # (not reopened yet: kept for next time)
+                    if title not in titles:
+                        titles.append(title)
+                return titles
+
+            def _session_save(self, titles):
+                if titles == getattr(self, "_session_last", None):
+                    return
+                try:
+                    conn = self._db(self.SESSION_TABLE)
+                    try:
+                        with conn:
+                            conn.execute("DELETE FROM w95dist_session")
+                            conn.executemany("INSERT INTO w95dist_session (title, position) VALUES (?, ?)",
+                                             [(t, i) for i, t in enumerate(titles)])
+                    finally:
+                        conn.close()
+                    self._session_last = list(titles)
+                except Exception:
+                    pass
+
+            def _session_watch(self):
+                """Every few seconds: the programs open now (kept also if Bitpack stops without Shut Down)."""
+                if getattr(self, "_session_closed", False):
+                    return
+                self._session_watching = True
+                self._session_save(self._session_titles_now())
+                try:
+                    self.rootW95dist.after(4000, self._session_watch)
+                except tk.TclError:
+                    pass
+
+            def _session_closing(self):
+                """Bitpack Desktop closes: the programs still open are the ones to reopen next time."""
+                if getattr(self, "_session_watching", False) and not getattr(self, "_session_closed", False):
+                    self._session_last = None                        # (written now, whatever was written before)
+                    self._session_save(self._session_titles_now())
+                self._session_closed = True
+
+            def _session_restore(self):
+                if getattr(self, "_session_closed", False):
+                    return
+                plan = globals().get("w95_auto_plan")
+                try:
+                    busy = bool(plan()) if plan is not None else False
+                except Exception:
+                    busy = False
+                titles = []
+                if self._setting_get("w95dist_restore_session") != "0" and not busy:
+                    try:
+                        conn = self._db(self.SESSION_TABLE)
+                        try:
+                            titles = [r[0] for r in conn.execute("SELECT title FROM w95dist_session "
+                                                                 "ORDER BY position, title")]
+                        finally:
+                            conn.close()
+                    except Exception:
+                        titles = []
+                    self._session_last = list(titles)
+                entries = {e[1]: e for e in self.PROGRAMS}
+                todo = [entries[t] for t in titles if t in entries and t not in self._session_titles_now()]
+                self._session_pending = [e[1] for e in todo]
+                for number, entry in enumerate(todo):
+                    self.rootW95dist.after(number * 900, lambda e=entry: self._session_open(e))
+                self.rootW95dist.after(1000, self._session_watch)
+
+            def _session_open(self, entry):
+                if getattr(self, "_session_closed", False):
+                    return
+                pending = getattr(self, "_session_pending", [])
+                if entry[1] in pending:
+                    pending.remove(entry[1])
+                try:
+                    self.open_program(entry)
+                except Exception as exc:
+                    self._error_log_add(entry[1], entry[4], exc)
+
+            # ----- Close Program: the programs running in the desktop, End Task -----------------------------------
+            def close_program_open(self):
+                if self._focus_existing("close-program"):
+                    return
+                box = W95Window(self, "close-program", "Close Program", "window", 380, 320, resizable=False)
+                body = tk.Frame(box.body, bg=FACE)
+                body.pack(fill="both", expand=True, padx=8, pady=8)
+                well = tk.Frame(body, bg=LIGHT, bd=2, relief="sunken")
+                well.pack(fill="both", expand=True)
+                bar = tk.Scrollbar(well, orient="vertical")
+                bar.pack(side="right", fill="y")
+                listing = tk.Listbox(well, font=FONT, bg=LIGHT, fg=BLACK, bd=0, highlightthickness=0,
+                                     selectbackground=NAVY, selectforeground=LIGHT, activestyle="none",
+                                     exportselection=False, yscrollcommand=bar.set, height=10)
+                listing.pack(side="left", fill="both", expand=True)
+                bar.config(command=listing.yview)
+                tk.Label(body, text="End Task closes the program you choose; its unsaved work is lost.\n"
+                                    "Bitpack Desktop and the other programs keep running.",
+                         font=FONT, bg=FACE, fg=BLACK, justify="left").pack(anchor="w", pady=(6, 4))
+                row = tk.Frame(body, bg=FACE)
+                row.pack(pady=(2, 0))
+                tasks = []
+
+                def fill():
+                    picked = listing.curselection()
+                    chosen = tasks[picked[0]][0] if picked and picked[0] < len(tasks) else None
+                    tasks[:] = self._close_program_tasks(box.top)
+                    listing.delete(0, "end")
+                    for label, _kind, _what in tasks:
+                        listing.insert("end", "  " + label)
+                    labels = [t[0] for t in tasks]
+                    if chosen in labels:
+                        listing.selection_set(labels.index(chosen))
+                    elif tasks and not picked:
+                        listing.selection_set(0)
+
+                def end_task():
+                    picked = listing.curselection()
+                    if not picked or picked[0] >= len(tasks):
+                        return
+                    self._close_program_end(*tasks[picked[0]][1:])
+                    self.rootW95dist.after(300, fill)
+
+                def refresh():
+                    try:
+                        if box.top.winfo_exists():
+                            fill()
+                            box.top.after(1500, refresh)
+                    except tk.TclError:
+                        pass
+                self.w95_button(row, "End Task", end_task, width=10, default=True).pack(side="left", padx=3)
+                self.w95_button(row, "Shut Down", lambda: (box.close(), self.shutdown_computer()),
+                                width=10).pack(side="left", padx=3)
+                self.w95_button(row, "Cancel", box.close, width=10).pack(side="left", padx=3)
+                listing.bind("<Double-Button-1>", lambda e: end_task())
+                box.top.bind("<Escape>", lambda e: box.close())
+                box.top.bind("<Delete>", lambda e: end_task())
+                fill()
+                self._show_own(box, "window")
+                box.top.after(1500, refresh)
+
+            def _close_program_tasks(self, own):
+                """(label, "tool", session) for each tool running, (label, "window", window) for the windows of the
+                desktop itself."""
+                tasks = []
+                for session in list(getattr(self, "_tool_sessions", [])):
+                    try:
+                        if not self._tool_alive(session):
+                            continue
+                    except Exception:
+                        continue
+                    count = len(session.roots)
+                    tasks.append(("%s%s" % (session.title, "" if count < 2 else "  (%d windows)" % count),
+                                  "tool", session))
+                for title, window, _button in list(getattr(self, "open_windows", [])):
+                    if window is own or getattr(window, "_tool_session", None) is not None:
+                        continue
+                    tasks.append((title, "window", window))
+                return tasks
+
+            def _close_program_end(self, kind, what):
+                if kind == "tool":
+                    what.exited = True
+                    self._tool_close(what)
+                    return
+                for key, box in list(getattr(self, "w95_windows", {}).items()):
+                    if getattr(box, "top", None) is what:
+                        box.close()
+                        return
+                title = next((t for t, w, _b in self.open_windows if w is what), "")
+                self.close_window(title, what)
+
+            # ----- the error log (table w95dist_error_log) --------------------------------------------------------
+            ERROR_TABLE = ("CREATE TABLE IF NOT EXISTS w95dist_error_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                           "logged_at TEXT NOT NULL, tool TEXT NOT NULL, variable TEXT, error TEXT NOT NULL, "
+                           "details TEXT)")
+
+            def _error_log_add(self, tool, variable, exc, details=None):
+                import time as _time
+                import traceback as _tb
+                if details is None:
+                    details = "".join(_tb.format_exception(type(exc), exc, exc.__traceback__))
+                try:
+                    conn = self._db(self.ERROR_TABLE)
+                    try:
+                        with conn:
+                            conn.execute("INSERT INTO w95dist_error_log (logged_at, tool, variable, error, details) "
+                                         "VALUES (?, ?, ?, ?, ?)",
+                                         (_time.strftime("%Y-%m-%d %H:%M:%S"), str(tool or "Bitpack Desktop"),
+                                          str(variable or ""), ("%s: %s" % (type(exc).__name__, exc))[:500],
+                                          str(details)[-20000:]))
+                            conn.execute("DELETE FROM w95dist_error_log WHERE id <= (SELECT MAX(id) FROM "
+                                         "w95dist_error_log) - ?", (self.ERROR_LOG_KEEP,))
+                    finally:
+                        conn.close()
+                except Exception:
+                    pass
+                self._error_log_refresh()
+
+            def _error_hook(self):
+                """An error inside a Tk callback (a button, an after) of a tool or of the desktop: in the log too."""
+                root = self.rootW95dist
+                shown = root.report_callback_exception
+                if getattr(shown, "_w95_logged", False):
+                    return
+                desk = self
+
+                def report(exc, value, tb):
+                    if not isinstance(value, desk.ToolExit):
+                        import traceback as _tb
+                        session, frame = None, tb
+                        sessions = list(getattr(desk, "_tool_sessions", []))
+                        while frame is not None and session is None:
+                            code = frame.tb_frame.f_code
+                            session = next((s for s in sessions if code in s.codes), None)
+                            frame = frame.tb_next
+                        desk._error_log_add(session.title if session else "Bitpack Desktop",
+                                            session.variable if session else "", value,
+                                            "".join(_tb.format_exception(exc, value, tb)))
+                    return shown(exc, value, tb)
+                report._w95_logged = True
+                root.report_callback_exception = report
+
+            def _error_log_rows(self, limit=500):
+                try:
+                    conn = self._db(self.ERROR_TABLE)
+                    try:
+                        return conn.execute("SELECT id, logged_at, tool, variable, error, details FROM "
+                                            "w95dist_error_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+                    finally:
+                        conn.close()
+                except Exception:
+                    return []
+
+            def _error_log_refresh(self):
+                fill = getattr(self, "_error_log_fill", None)
+                if fill is not None:
+                    try:
+                        self.rootW95dist.after_idle(fill)
+                    except tk.TclError:
+                        pass
+
+            def _error_log_text(self, rows):
+                parts = []
+                for _id, when, tool, variable, error, details in rows:
+                    parts.append("%s  %s%s\n%s\n\n%s" % (when, tool, " (%s)" % variable if variable else "", error,
+                                                         (details or "").strip()))
+                return ("\n\n" + "-" * 78 + "\n\n").join(parts) + "\n"
+
+            def error_log_open(self):
+                if self._focus_existing("error-log"):
+                    return
+                box = W95Window(self, "error-log", "Bitpack Error Log", "error", 680, 460, resizable=True)
+                buttons = tk.Frame(box.body, bg=FACE)
+                buttons.pack(side="bottom", fill="x", padx=8, pady=(4, 8))
+                top = tk.Frame(box.body, bg=FACE)
+                top.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+                count = tk.Label(top, text="", font=FONT, bg=FACE, fg=BLACK, anchor="w")
+                count.pack(fill="x", pady=(0, 3))
+                well = tk.Frame(top, bg=LIGHT, bd=2, relief="sunken")
+                well.pack(fill="both", expand=True)
+                bar = tk.Scrollbar(well, orient="vertical")
+                bar.pack(side="right", fill="y")
+                listing = tk.Listbox(well, font=("Courier New", 9), bg=LIGHT, fg=BLACK, bd=0, highlightthickness=0,
+                                     selectbackground=NAVY, selectforeground=LIGHT, activestyle="none",
+                                     exportselection=False, yscrollcommand=bar.set, height=8)
+                listing.pack(side="left", fill="both", expand=True)
+                bar.config(command=listing.yview)
+                well2 = tk.Frame(top, bg=LIGHT, bd=2, relief="sunken")
+                well2.pack(fill="both", expand=True, pady=(6, 0))
+                bar2 = tk.Scrollbar(well2, orient="vertical")
+                bar2.pack(side="right", fill="y")
+                detail = tk.Text(well2, font=("Courier New", 9), bg=LIGHT, fg=BLACK, bd=0, highlightthickness=0,
+                                 wrap="none", height=9, yscrollcommand=bar2.set, padx=4, pady=3)
+                detail.pack(side="left", fill="both", expand=True)
+                bar2.config(command=detail.yview)
+                rows = []
+
+                def show(event=None):
+                    picked = listing.curselection()
+                    detail.config(state="normal")
+                    detail.delete("1.0", "end")
+                    if picked and picked[0] < len(rows):
+                        detail.insert("1.0", self._error_log_text([rows[picked[0]]]))
+                    detail.config(state="disabled")
+
+                def fill():
+                    try:
+                        if not box.top.winfo_exists():
+                            return
+                    except tk.TclError:
+                        return
+                    rows[:] = self._error_log_rows()
+                    listing.delete(0, "end")
+                    for _id, when, tool, _variable, error, _details in rows:
+                        listing.insert("end", " %s  %-28s %s" % (when, tool[:28], error.replace("\n", " ")[:90]))
+                    count.config(text="%d error(s) recorded%s" % (len(rows), "" if rows else
+                                                                  ": nothing went wrong so far."))
+                    if rows:
+                        listing.selection_set(0)
+                    show()
+                self._error_log_fill = fill
+
+                def copy(everything=False):
+                    picked = listing.curselection()
+                    chosen = rows if everything or not picked else [rows[picked[0]]]
+                    if not chosen:
+                        return
+                    self.rootW95dist.clipboard_clear()
+                    self.rootW95dist.clipboard_append(self._error_log_text(chosen))
+
+                def save():
+                    if not rows:
+                        return
+                    import tkinter.filedialog as dialogs
+                    path = dialogs.asksaveasfilename(parent=box.top, title="Save the Error Log",
+                                                     defaultextension=".txt", initialfile="bitpack_error_log.txt",
+                                                     filetypes=[("Text files", "*.txt"), ("All files", "*.*")])
+                    if path:
+                        try:
+                            with open(path, "w", encoding="utf-8") as fh:
+                                fh.write(self._error_log_text(rows))
+                        except OSError as exc:
+                            self.message("Error Log", "The log could not be saved: %s" % exc, "error")
+
+                def clear():
+                    def answer(value):
+                        if value != "Yes":
+                            return
+                        try:
+                            conn = self._db(self.ERROR_TABLE)
+                            try:
+                                with conn:
+                                    conn.execute("DELETE FROM w95dist_error_log")
+                            finally:
+                                conn.close()
+                        except Exception:
+                            pass
+                        fill()
+                    self.message("Error Log", "Delete all the errors recorded?", "question", ("Yes", "No"), 1, answer)
+
+                def closed():
+                    self._error_log_fill = None
+                    return None
+                box.on_close = closed
+                for text, command in (("Copy", copy), ("Copy All", lambda: copy(True)), ("Save As...", save),
+                                      ("Clear Log", clear), ("Refresh", fill)):
+                    self.w95_button(buttons, text, command, width=10).pack(side="left", padx=(0, 6))
+                self.w95_button(buttons, "Close", box.close, width=10).pack(side="right")
+                listing.bind("<<ListboxSelect>>", show)
+                box.top.bind("<Escape>", lambda e: box.close())
+                fill()
+                self._show_own(box, "error")
+
+            # ----- the documents the tools open and save (Search > Documents) -------------------------------------
+            RECENT_TABLE = ("CREATE TABLE IF NOT EXISTS w95dist_recent_files (path TEXT PRIMARY KEY, tool TEXT, "
+                            "variable TEXT, used_at TEXT NOT NULL)")
+
+            def _recent_install(self):
+                """Open / Save As of every tool: the file chosen is remembered (the dialogs stay the same)."""
+                import tkinter.filedialog as dialogs
+                desk = self
+                holders = [vars(dialogs), globals()]
+                for name in ("askopenfilename", "askopenfilenames", "asksaveasfilename"):
+                    real = getattr(dialogs, name, None)
+                    if real is None or getattr(real, "_w95_recent", False):
+                        continue
+
+                    def wrapper(*args, _real=real, _name=name, **options):
+                        session = desk._tool_session_of_frame(sys._getframe(1))
+                        wanted = getattr(desk, "_recent_wanted", None)
+                        if wanted and session is not None and session.variable == wanted[0] and \
+                                _name.startswith("askopen"):
+                            import time as _time
+                            desk._recent_wanted = None
+                            if _time.time() < wanted[2]:
+                                options["initialdir"] = os.path.dirname(wanted[1])
+                                options.setdefault("initialfile", os.path.basename(wanted[1]))
+                        result = _real(*args, **options)
+                        try:
+                            paths = [result] if isinstance(result, str) else list(result or ())
+                            desk._recent_add([p for p in paths if isinstance(p, str) and p], session)
+                        except Exception:
+                            pass
+                        return result
+                    wrapper._w95_recent = True
+                    for holder in holders:
+                        if holder.get(name) == real:      # (a bound method: equal, not the same)
+                            holder[name] = wrapper
+
+            def _recent_add(self, paths, session):
+                if not paths:
+                    return
+                import time as _time
+                when = _time.strftime("%Y-%m-%d %H:%M:%S")
+                tool = session.title if session is not None else ""
+                variable = session.variable if session is not None else ""
+                try:
+                    conn = self._db(self.RECENT_TABLE)
+                    try:
+                        with conn:
+                            for path in paths[:50]:
+                                conn.execute("INSERT OR REPLACE INTO w95dist_recent_files (path, tool, variable, "
+                                             "used_at) VALUES (?, ?, ?, ?)", (os.path.abspath(path), tool,
+                                                                               variable, when))
+                            conn.execute("DELETE FROM w95dist_recent_files WHERE path NOT IN (SELECT path FROM "
+                                         "w95dist_recent_files ORDER BY used_at DESC LIMIT ?)", (self.RECENT_KEEP,))
+                    finally:
+                        conn.close()
+                except Exception:
+                    pass
+
+            def _recent_open(self, record):
+                """A document of the search: its tool opens, and its next Open window starts at this file."""
+                import time as _time
+                entry = self._search_program(variable=record.get("variable")) if record.get("variable") else None
+                if entry is not None and self._program_target(entry[4], entry[6]) is not None:
+                    self._recent_wanted = (entry[4], record["path"], _time.time() + 300)
+                    self.open_program(entry)
+                    return
+                self._search_show("file", record)
+
+            # ----- the Command Prompt with a command typed (Search > Commands) ------------------------------------
+            def _command_prompt_with(self, command):
+                """Opens the Command Prompt and types the command; Enter is left to the user."""
+                try:
+                    self.create_terminal()
+                except Exception as exc:
+                    self.message("Command Prompt", "The Command Prompt could not be opened: %s" % exc, "warning")
+                    return
+                window = next((w for t, w, _b in reversed(self.open_windows) if t == "Command Prompt"), None)
+                stack, text = ([window] if window is not None else []), None
+                while stack and text is None:
+                    widget = stack.pop()
+                    for child in widget.winfo_children():
+                        if child.winfo_class() == "Text":
+                            text = child
+                            break
+                        stack.append(child)
+                if text is None:
+                    return
+
+                def put():
+                    try:
+                        text.insert("end", command)
+                        text.mark_set("insert", "end")
+                        text.see("end")
+                        text.focus_force()
+                    except tk.TclError:
+                        pass
+                self.rootW95dist.after(300, put)
+
+            # ----- Help: the User Guide as Windows 95 help (Contents / Index / Find), F1 in every tool ------------
+            def _help_icon_ready(self):
+                ICONS.setdefault("help", self.HELP_ICON)
+                for size, icons in ((1, self.icons16), (2, self.icons32)):
+                    if "help" not in icons:
+                        icons["help"] = make_icon("help", size)
+                if "help" not in self.icons32_selected:
+                    try:
+                        self.icons32_selected["help"] = make_selected_icon("help", 2)
+                    except (NameError, tk.TclError):
+                        pass
+
+            def _help_topics(self):
+                """[(title, text), ...]: the pages of the User Guide (the texts of run_reading_pane), or - when it
+                is not in this Bitpack - a page for each group of Start > Programs."""
+                topics = getattr(self, "_help_cache", None)
+                if topics is not None:
+                    return topics
+                guide = None
+                seen, todo = set(), []
+                tools = getattr(self, "bitpack_tools", None) or globals()
+                for value in list(tools.values()):
+                    code = getattr(value, "__code__", None)
+                    if code is not None:
+                        todo.append(code)
+                while todo and guide is None:
+                    code = todo.pop()
+                    if id(code) in seen:
+                        continue
+                    seen.add(id(code))
+                    if code.co_name == "run_reading_pane":
+                        guide = code
+                        break
+                    todo.extend(c for c in code.co_consts if hasattr(c, "co_code"))
+                topics = []
+                if guide is not None:
+                    for const in guide.co_consts:
+                        if isinstance(const, str) and len(const) > 300 and "\n" in const:
+                            head = const.strip().split("\n", 1)[0].strip()
+                            if head and head == head.upper() and any(ch.isalpha() for ch in head):
+                                title = " ".join(w if w in ("&", "-") else w.capitalize() for w in head.split())
+                                topics.append((title.replace("Dbo_bitpack.db", "dbo_bitpack.db"), const.strip()))
+                if not topics:
+                    admin, mail = self._program_flags()
+                    for group, _kind, entries in self.programs_catalog():
+                        lines = [group.upper(), ""]
+                        for title, entry, _ready in entries:
+                            lines += ["- %s (%s/%s)" % (title, entry[2], entry[3]), ""]
+                        topics.append((group, "\n".join(lines)))
+                self._help_cache = topics
+                return topics
+
+            def _help_place(self, entry):
+                """(topic number, line number) of a program in the guide: its line "- <title> (<account>)"."""
+                fold = self._search_fold
+                title, account = fold(entry[1]), fold("(%s/%s)" % (entry[2], entry[3]))
+                best = None
+                for number, (_head, text) in enumerate(self._help_topics()):
+                    for line_no, line in enumerate(text.split("\n"), 1):
+                        low = fold(line.strip())
+                        if not low.startswith("- "):
+                            continue
+                        if low[2:].startswith(title):
+                            return number, line_no
+                        if best is None and account in low:
+                            best = (number, line_no)
+                return best
+
+            def _help_key(self, event):
+                """F1: the help of the program the keyboard is in (a tool with its own F1 keeps it)."""
+                widget = event.widget
+                if isinstance(widget, str):
+                    return
+                try:
+                    for holder in (widget, widget.winfo_toplevel()):
+                        if holder.bind("<F1>") or holder.bind("<Key-F1>"):
+                            return
+                except tk.TclError:
+                    return
+                session = self._tool_session_of_widget(widget)
+                entry = self._search_program(variable=session.variable) if session is not None else None
+                self.help_open(entry)
+
+            def help_open(self, entry=None, topic=None, line=None):
+                """Bitpack Help: Contents, Index and Find at the left, the page at the right."""
+                if entry is not None:
+                    place = self._help_place(entry)
+                    if place is not None:
+                        topic, line = place
+                start_topic, start_line = topic, line
+                window = self.w95_windows.get("help")
+                if window is not None and getattr(window, "_help_go", None) is not None:
+                    window.restore()
+                    window._help_go(start_topic, start_line)
+                    return
+                self._help_icon_ready()
+                topics = self._help_topics()
+                box = W95Window(self, "help", "Bitpack Help", "help", 760, 500, resizable=True)
+                body = tk.Frame(box.body, bg=FACE)
+                body.pack(fill="both", expand=True, padx=6, pady=6)
+                left = tk.Frame(body, bg=FACE, width=230)
+                left.pack(side="left", fill="y")
+                left.pack_propagate(False)
+                tabs_row = tk.Frame(left, bg=FACE)
+                tabs_row.pack(fill="x")
+                pages = tk.Frame(left, bg=FACE, bd=2, relief="raised")
+                pages.pack(fill="both", expand=True)
+                right = tk.Frame(body, bg=FACE)
+                right.pack(side="left", fill="both", expand=True, padx=(6, 0))
+                tools = tk.Frame(right, bg=FACE)
+                tools.pack(fill="x", pady=(0, 4))
+                well = tk.Frame(right, bg=LIGHT, bd=2, relief="sunken")
+                well.pack(fill="both", expand=True)
+                bar = tk.Scrollbar(well, orient="vertical")
+                bar.pack(side="right", fill="y")
+                view = tk.Text(well, font=FONT, bg=LIGHT, fg=BLACK, bd=0, highlightthickness=0, wrap="word",
+                               yscrollcommand=bar.set, padx=8, pady=6, spacing1=1, cursor="arrow")
+                view.pack(side="left", fill="both", expand=True)
+                bar.config(command=view.yview)
+                view.tag_configure("head", font=FONT_B, foreground=NAVY, spacing1=6, spacing3=3)
+                view.tag_configure("item", font=FONT_B)
+                view.tag_configure("found", background="#ffff80")
+                view.tag_configure("here", background="#c0e0ff")
+                state = {"topic": None, "back": []}
+
+                def show(number, line_no=None, words=(), remember=True):
+                    if number is None or not (0 <= number < len(topics)):
+                        number = 0
+                    if remember and state["topic"] is not None and state["topic"] != number:
+                        state["back"].append(state["topic"])
+                    state["topic"] = number
+                    head, text = topics[number]
+                    box.set_title("Bitpack Help - %s" % head)
+                    view.config(state="normal")
+                    view.delete("1.0", "end")
+                    for raw in text.split("\n"):
+                        stripped = raw.strip()
+                        tag = ()
+                        if stripped and stripped == stripped.upper() and any(c.isalpha() for c in stripped) \
+                                and not stripped.startswith("-"):
+                            tag = ("head",)
+                        elif stripped.startswith("- ") and not raw.startswith("    "):
+                            tag = ("item",)
+                        view.insert("end", raw + "\n", tag)
+                    for word in words:
+                        start = "1.0"
+                        while True:
+                            start = view.search(word, start, "end", nocase=True)
+                            if not start:
+                                break
+                            end = "%s+%dc" % (start, len(word))
+                            view.tag_add("found", start, end)
+                            start = end
+                    if line_no:
+                        view.tag_add("here", "%d.0" % line_no, "%d.0" % (line_no + 2))
+                        view.see("%d.0" % min(line_no + 8, int(view.index("end").split(".")[0])))
+                        view.see("%d.0" % line_no)
+                    else:
+                        view.see("1.0")
+                    view.config(state="disabled")
+                    contents.selection_clear(0, "end")
+                    contents.selection_set(number)
+                    contents.see(number)
+                    back_button.config(state="normal" if state["back"] else "disabled")
+
+                def back():
+                    if state["back"]:
+                        show(state["back"].pop(), remember=False)
+
+                def copy():
+                    self.rootW95dist.clipboard_clear()
+                    self.rootW95dist.clipboard_append(view.get("1.0", "end-1c"))
+                back_button = self.w95_button(tools, "Back", back, width=8, state="disabled")
+                back_button.pack(side="left")
+                self.w95_button(tools, "Copy", copy, width=8).pack(side="left", padx=(4, 0))
+
+                # the three tabs, as in Help Topics of Windows 95
+                frames, tab_labels = {}, {}
+
+                def tab(name):
+                    for key, frame in frames.items():
+                        frame.pack_forget()
+                        tab_labels[key].config(relief="flat" if key != name else "raised", font=FONT_B if key == name
+                                               else FONT, pady=3 if key == name else 1)
+                    frames[name].pack(fill="both", expand=True, padx=4, pady=4)
+                for name in ("Contents", "Index", "Find"):
+                    label = tk.Label(tabs_row, text=name, font=FONT, bg=FACE, fg=BLACK, bd=2, relief="flat", padx=8)
+                    label.pack(side="left", anchor="s")
+                    label.bind("<Button-1>", lambda e, n=name: tab(n))
+                    tab_labels[name] = label
+                    frames[name] = tk.Frame(pages, bg=FACE)
+
+                def listbox(parent):
+                    holder = tk.Frame(parent, bg=LIGHT, bd=2, relief="sunken")
+                    holder.pack(fill="both", expand=True)
+                    scroll = tk.Scrollbar(holder, orient="vertical")
+                    scroll.pack(side="right", fill="y")
+                    box_ = tk.Listbox(holder, font=FONT, bg=LIGHT, fg=BLACK, bd=0, highlightthickness=0,
+                                      selectbackground=NAVY, selectforeground=LIGHT, activestyle="none",
+                                      exportselection=False, yscrollcommand=scroll.set)
+                    box_.pack(side="left", fill="both", expand=True)
+                    scroll.config(command=box_.yview)
+                    return box_
+                # Contents
+                contents = listbox(frames["Contents"])
+                for head, _text in topics:
+                    contents.insert("end", " " + head)
+                contents.bind("<<ListboxSelect>>", lambda e: show(contents.curselection()[0])
+                              if contents.curselection() and contents.curselection()[0] != state["topic"] else None)
+                # Index: the programs and the titles, by their first letters
+                index = []
+                for number, (head, text) in enumerate(topics):
+                    index.append((head, number, None))
+                    for line_no, line in enumerate(text.split("\n"), 1):
+                        stripped = line.strip()
+                        if stripped.startswith("- ") and not line.startswith("    "):
+                            name = stripped[2:].split(" (")[0].split(" - ")[0].strip()
+                            if 2 <= len(name) <= 60:
+                                index.append((name, number, line_no))
+                index.sort(key=lambda item: self._search_fold(item[0]))
+                tk.Label(frames["Index"], text="Type the first few letters:", font=FONT, bg=FACE,
+                         anchor="w").pack(fill="x")
+                typed = tk.Entry(frames["Index"], font=FONT, bg=LIGHT, relief="sunken", bd=2)
+                typed.pack(fill="x", pady=(2, 6))
+                index_list = listbox(frames["Index"])
+                for name, _n, _l in index:
+                    index_list.insert("end", " " + name)
+
+                def index_find(event=None):
+                    start = self._search_fold(typed.get().strip())
+                    if not start:
+                        return
+                    at = next((i for i, item in enumerate(index) if self._search_fold(item[0]).startswith(start)),
+                              None)
+                    if at is not None:
+                        index_list.selection_clear(0, "end")
+                        index_list.selection_set(at)
+                        index_list.see(at)
+
+                def index_show(event=None):
+                    picked = index_list.curselection()
+                    if picked:
+                        _name, number, line_no = index[picked[0]]
+                        show(number, line_no)
+                typed.bind("<KeyRelease>", index_find)
+                typed.bind("<Return>", lambda e: index_show())
+                index_list.bind("<<ListboxSelect>>", index_show)
+                # Find: the pages with all the words typed
+                tk.Label(frames["Find"], text="Type the words to find:", font=FONT, bg=FACE,
+                         anchor="w").pack(fill="x")
+                words_box = tk.Entry(frames["Find"], font=FONT, bg=LIGHT, relief="sunken", bd=2)
+                words_box.pack(fill="x", pady=(2, 6))
+                found_list = listbox(frames["Find"])
+                found = []
+
+                def find(event=None):
+                    words = [w for w in self._search_fold(words_box.get()).split() if len(w) > 1]
+                    found[:] = []
+                    found_list.delete(0, "end")
+                    if not words:
+                        return
+                    for number, (head, text) in enumerate(topics):
+                        low = self._search_fold(text)
+                        if all(w in low for w in words):
+                            found.append((number, sum(low.count(w) for w in words)))
+                    found.sort(key=lambda item: -item[1])
+                    for number, hits in found:
+                        found_list.insert("end", " %s  (%d)" % (topics[number][0], hits))
+                    if not found:
+                        found_list.insert("end", " (no page has all these words)")
+
+                def find_show(event=None):
+                    picked = found_list.curselection()
+                    if picked and picked[0] < len(found):
+                        words = [w for w in words_box.get().split() if len(w) > 1]
+                        show(found[picked[0]][0], None, words)
+                words_box.bind("<KeyRelease>", find)
+                found_list.bind("<<ListboxSelect>>", find_show)
+                box.top.bind("<Escape>", lambda e: box.close())
+
+                def go(number, line_no=None):
+                    show(number if number is not None else state["topic"] or 0, line_no)
+                box._help_go = go
+                tab("Contents")
+                show(start_topic if start_topic is not None else 0, start_line, remember=False)
+                self._show_own(box, "help")
+
             # ----- end of Start > Programs -----
 
             
