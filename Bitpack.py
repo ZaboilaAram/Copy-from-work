@@ -1,3 +1,5104 @@
+
+
+def bitpack_tool_tichetvar():
+    """The tool of: tichetvar == 8796"""
+    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
+    globals().get("w95_tool_icon", lambda icon: None)((
+        (0, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 5, 5, '#ffd000'), (5, 4, 6, 5, '#000000'),
+        (6, 4, 15, 5, '#ffd000'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffd000'),
+        (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 5, 7, '#ffd000'), (5, 6, 6, 7, '#000000'),
+        (6, 6, 7, 7, '#ffd000'), (7, 6, 14, 7, '#800000'), (14, 6, 15, 7, '#ffd000'), (15, 6, 16, 7, '#000000'),
+        (1, 7, 15, 8, '#ffd000'), (1, 8, 5, 9, '#ffd000'), (5, 8, 6, 9, '#000000'), (6, 8, 15, 9, '#ffd000'),
+        (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffd000'), (7, 9, 12, 10, '#800000'), (12, 9, 15, 10, '#ffd000'),
+        (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 5, 11, '#ffd000'), (5, 10, 6, 11, '#000000'),
+        (6, 10, 15, 11, '#ffd000'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#ffd000'),
+        (15, 11, 16, 12, '#000000'), (0, 12, 16, 13, '#000000'),
+    ))
+    bitpack95_validation("8796")
+    
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    # WINDOWS 95 DIALOGS - they take the place of the Windows message boxes, input boxes and colour dialog
+    # (messagebox / simpledialog / colorchooser: the same functions, arguments and returned values), and
+    # W95Toplevel gives the other windows of the tool the Windows 95 title bar.
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    import tkinter as _w95_tk
+    import tkinter.font as _w95_tkfont
+    import tkinter.messagebox as _w95_native_messagebox
+    import tkinter.simpledialog as _w95_native_simpledialog
+    import tkinter.colorchooser as _w95_native_colorchooser
+
+
+    class _W95Base(object):
+        FACE, SHADOW, LIGHT, NAVY, BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#000000"
+        FONT = ("MS Sans Serif", 8)
+        FONT_B = ("MS Sans Serif", 8, "bold")
+
+        @staticmethod
+        def parent_of(parent):
+            if parent is not None:
+                try:
+                    return parent.winfo_toplevel()
+                except (_w95_tk.TclError, AttributeError):
+                    pass
+            root = _w95_tk._default_root
+            if root is None:
+                return None
+            try:
+                focus = root.focus_get()
+                if focus is not None:
+                    return focus.winfo_toplevel()
+            except (KeyError, _w95_tk.TclError):
+                pass
+            return root
+
+        def window(self, parent, title, on_close):
+            win = _w95_tk.Toplevel(parent)
+            win.withdraw()
+            win.overrideredirect(True)
+            win.configure(bg=self.FACE, bd=2, relief="raised")
+            try:
+                win.transient(parent)
+            except _w95_tk.TclError:
+                pass
+            win.attributes("-topmost", True)
+            bar = _w95_tk.Frame(win, bg=self.NAVY, height=20)
+            bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
+            bar.pack_propagate(False)
+            label = _w95_tk.Label(bar, text=title or "", bg=self.NAVY, fg=self.LIGHT, font=self.FONT_B, anchor="w")
+            label.pack(side="left", padx=4, fill="x", expand=True)
+            win._w95_pixel = _w95_tk.PhotoImage(master=win, width=1, height=1)
+            marlett = "Marlett" in _w95_tkfont.families(win)
+            _w95_tk.Button(bar, text="r" if marlett else "X", font=("Marlett", 7) if marlett else self.FONT_B,
+                           image=win._w95_pixel, compound="center", width=12, height=10, padx=0, pady=0, bg=self.FACE,
+                           fg=self.BLACK, bd=2, relief="raised", highlightthickness=0, takefocus=0,
+                           activebackground=self.FACE, command=on_close).pack(side="right", padx=2)
+
+            def press(event):
+                win._w95_drag = (event.x_root - win.winfo_x(), event.y_root - win.winfo_y())
+
+            def drag(event):
+                win.geometry("+%d+%d" % (event.x_root - win._w95_drag[0], event.y_root - win._w95_drag[1]))
+            for widget in (bar, label):
+                widget.bind("<ButtonPress-1>", press)
+                widget.bind("<B1-Motion>", drag)
+            return win
+
+        def icon(self, master, kind):
+            c = _w95_tk.Canvas(master, width=34, height=34, bg=self.FACE, highlightthickness=0)
+            if kind == "error":
+                c.create_oval(2, 2, 32, 32, fill="#ff0000", outline="#800000")
+                c.create_line(11, 11, 23, 23, fill="white", width=3)
+                c.create_line(23, 11, 11, 23, fill="white", width=3)
+            elif kind == "warning":
+                c.create_polygon(17, 2, 32, 30, 2, 30, fill="#ffff00", outline=self.BLACK)
+                c.create_text(17, 20, text="!", fill=self.BLACK, font=("Times New Roman", 15, "bold"))
+            else:
+                c.create_oval(2, 2, 32, 32, fill=self.LIGHT, outline=self.BLACK)
+                c.create_text(17, 17, text="?" if kind == "question" else "i", fill="#0000ff",
+                              font=("Times New Roman", 17, "bold"))
+            return c
+
+        def button(self, master, text, command, default=False, width=9):
+            return _w95_tk.Button(master, text=text, command=command, width=width, font=self.FONT_B if default else self.FONT,
+                                  bg=self.FACE, fg=self.BLACK, activebackground=self.FACE, relief="raised", bd=2,
+                                  highlightthickness=1 if default else 0, highlightbackground=self.BLACK, takefocus=0)
+
+        def run(self, win, parent, focus=None):
+            """Centred over the window that asked, in front, modal; the previous modal window gets its grab back."""
+            win.update_idletasks()
+            w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            try:
+                if parent is not None and parent.winfo_viewable():
+                    x = parent.winfo_rootx() + max(0, (parent.winfo_width() - w) // 2)
+                    y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 3)
+                else:
+                    raise _w95_tk.TclError("no parent")
+            except _w95_tk.TclError:
+                x, y = (win.winfo_screenwidth() - w) // 2, (win.winfo_screenheight() - h) // 3
+            x = max(0, min(x, win.winfo_screenwidth() - w))
+            y = max(0, min(y, win.winfo_screenheight() - h - 30))
+            win.geometry("+%d+%d" % (x, y))
+            previous = None
+            try:
+                previous = win.grab_current()
+            except (_w95_tk.TclError, KeyError):
+                previous = None
+            win.deiconify()
+            win.lift()
+            (focus or win).focus_force()
+
+            def take_clicks():
+                try:
+                    if win.winfo_exists() and win.winfo_viewable():
+                        win.grab_set()
+                except _w95_tk.TclError:
+                    pass
+            job = win.after(100, take_clicks)
+            win.bind("<Destroy>", lambda e, w=win, j=job: w.after_cancel(j) if e.widget is w else None, add="+")
+            win.wait_window()
+            if previous is not None:
+                try:
+                    if previous.winfo_exists():
+                        previous.grab_set()
+                        previous.focus_force()
+                except _w95_tk.TclError:
+                    pass
+            elif parent is not None:
+                try:
+                    parent.focus_force()
+                except _w95_tk.TclError:
+                    pass
+
+        def box(self, title, text, kind, buttons, default=0, parent=None, detail=None, entry=None, show=None):
+            """-> (button pressed, text typed)."""
+            parent = self.parent_of(parent)
+            if parent is None:                                    # no window open yet: the Windows box is the only way
+                return None, None
+            result = {"value": buttons[-1], "text": None}
+            field = {}
+
+            def answer(value):
+                result["value"] = value
+                if "entry" in field:
+                    result["text"] = field["entry"].get()
+                win.destroy()
+            win = self.window(parent, title, lambda: answer(buttons[-1]))
+            body = _w95_tk.Frame(win, bg=self.FACE)
+            body.pack(fill="both", expand=True, padx=14, pady=(12, 6))
+            self.icon(body, kind).pack(side="left", anchor="n", padx=(0, 12))
+            right = _w95_tk.Frame(body, bg=self.FACE)
+            right.pack(side="left", fill="both", expand=True)
+            _w95_tk.Label(right, text=text or "", font=self.FONT, bg=self.FACE, justify="left",
+                          wraplength=420).pack(anchor="w")
+            if detail:
+                _w95_tk.Label(right, text=detail, font=self.FONT, bg=self.FACE, fg=self.SHADOW, justify="left",
+                              wraplength=420).pack(anchor="w", pady=(6, 0))
+            if entry is not None:
+                e = _w95_tk.Entry(right, font=self.FONT, bg=self.LIGHT, relief="sunken", bd=2, highlightthickness=0,
+                                  width=42, show=show or "")
+                e.insert(0, entry)
+                e.select_range(0, "end")
+                e.pack(anchor="w", pady=(8, 0), fill="x")
+                e.bind("<Return>", lambda ev: answer(buttons[0]))
+                field["entry"] = e
+            row = _w95_tk.Frame(win, bg=self.FACE)
+            row.pack(pady=(6, 12))
+            for index, label in enumerate(buttons):
+                self.button(row, label, lambda v=label: answer(v), default=index == default).pack(side="left", padx=4)
+            win.bind("<Return>", lambda ev: answer(buttons[default]))
+            win.bind("<Escape>", lambda ev: answer(buttons[-1]))
+            for index, label in enumerate(buttons):                # Y / N / C ... like the Windows 95 boxes
+                win.bind("<Key-%s>" % label[0].lower(), lambda ev, v=label: answer(v) if "entry" not in field else None)
+            try:
+                win.bell()
+            except _w95_tk.TclError:
+                pass
+            self.run(win, parent, field.get("entry"))
+            return result["value"], result["text"]
+
+
+    class _W95MessageBox(_W95Base):
+        """messagebox.showinfo / showwarning / showerror / askquestion / askyesno / askokcancel / askyesnocancel /
+        askretrycancel with the Windows 95 look."""
+
+        @staticmethod
+        def _args(args, kwargs):
+            title = kwargs.pop("title", args[0] if len(args) > 0 else "")
+            message = kwargs.pop("message", args[1] if len(args) > 1 else "")
+            return title, message, kwargs
+
+        def _ask(self, native, kind, buttons, args, kwargs):
+            title, message, opts = self._args(args, kwargs)
+            default = opts.get("default")
+            index = 0
+            if default is not None:
+                for i, b in enumerate(buttons):
+                    if b.lower() == str(default).lower():
+                        index = i
+            icon = {"error": "error", "warning": "warning", "info": "info", "question": "question"}.get(
+                str(opts.get("icon", "")).lower(), kind)
+            value, _text = self.box(title, message, icon, buttons, index, opts.get("parent"), opts.get("detail"))
+            if value is None:                                      # no Tk window: the Windows one
+                return getattr(_w95_native_messagebox, native)(title, message, **opts)
+            return value
+
+        def showinfo(self, *args, **kwargs):
+            self._ask("showinfo", "info", ("OK",), args, kwargs)
+            return "ok"
+
+        def showwarning(self, *args, **kwargs):
+            self._ask("showwarning", "warning", ("OK",), args, kwargs)
+            return "ok"
+
+        def showerror(self, *args, **kwargs):
+            self._ask("showerror", "error", ("OK",), args, kwargs)
+            return "ok"
+
+        def askquestion(self, *args, **kwargs):
+            value = self._ask("askquestion", "question", ("Yes", "No"), args, kwargs)
+            return value if value in ("yes", "no") else ("yes" if value == "Yes" else "no")
+
+        def askyesno(self, *args, **kwargs):
+            value = self._ask("askyesno", "question", ("Yes", "No"), args, kwargs)
+            return value if isinstance(value, bool) else value == "Yes"
+
+        def askokcancel(self, *args, **kwargs):
+            value = self._ask("askokcancel", "question", ("OK", "Cancel"), args, kwargs)
+            return value if isinstance(value, bool) else value == "OK"
+
+        def askretrycancel(self, *args, **kwargs):
+            value = self._ask("askretrycancel", "warning", ("Retry", "Cancel"), args, kwargs)
+            return value if isinstance(value, bool) else value == "Retry"
+
+        def askyesnocancel(self, *args, **kwargs):
+            value = self._ask("askyesnocancel", "question", ("Yes", "No", "Cancel"), args, kwargs)
+            if value is None or isinstance(value, bool):
+                return value
+            return None if value == "Cancel" else value == "Yes"
+
+        def __getattr__(self, name):                                # constants (YES, OK, WARNING ...) as in tkinter
+            return getattr(_w95_native_messagebox, name)
+
+
+    class _W95SimpleDialog(_W95Base):
+        """simpledialog.askstring / askinteger / askfloat with the Windows 95 look."""
+
+        def _ask(self, title, prompt, kwargs, convert, kind):
+            initial = kwargs.get("initialvalue")
+            low, high = kwargs.get("minvalue"), kwargs.get("maxvalue")
+            text = "" if initial is None else str(initial)
+            while True:
+                value, typed = self.box(title, prompt, "question", ("OK", "Cancel"), 0, kwargs.get("parent"),
+                                        entry=text, show=kwargs.get("show"))
+                if value is None:
+                    return getattr(_w95_native_simpledialog, "ask" + kind)(title, prompt, **kwargs)
+                if value != "OK":
+                    return None
+                if convert is None:
+                    return typed
+                try:
+                    number = convert(typed.strip().replace(",", ".") if kind == "float" else typed.strip())
+                except ValueError:
+                    _W95_MESSAGEBOX.showwarning("Illegal value", "Not %s.\nPlease try again." % (
+                        "an integer" if kind == "integer" else "a number"), parent=kwargs.get("parent"))
+                    text = typed
+                    continue
+                if low is not None and number < low:
+                    _W95_MESSAGEBOX.showwarning("Too small", "The allowed minimum value is %s.\nPlease try again." % low,
+                                                parent=kwargs.get("parent"))
+                    text = typed
+                    continue
+                if high is not None and number > high:
+                    _W95_MESSAGEBOX.showwarning("Too large", "The allowed maximum value is %s.\nPlease try again." % high,
+                                                parent=kwargs.get("parent"))
+                    text = typed
+                    continue
+                return number
+
+        def askstring(self, title, prompt, **kwargs):
+            return self._ask(title, prompt, kwargs, None, "string")
+
+        def askinteger(self, title, prompt, **kwargs):
+            return self._ask(title, prompt, kwargs, int, "integer")
+
+        def askfloat(self, title, prompt, **kwargs):
+            return self._ask(title, prompt, kwargs, float, "float")
+
+        def __getattr__(self, name):
+            return getattr(_w95_native_simpledialog, name)
+
+
+    class _W95ColorChooser(_W95Base):
+        """colorchooser.askcolor with the Windows 95 'Color' dialog: basic and custom colours, the spectrum and the
+        luminance bar, Red / Green / Blue and hex. Returns ((r, g, b), '#rrggbb') or (None, None), as tkinter does.
+        The custom colours are the ones of the Bitpack Color Picker (when its table exists)."""
+        BASIC = ["#ff8080", "#ffff80", "#80ff80", "#00ff80", "#80ffff", "#0080ff", "#ff80c0", "#ff80ff",
+                 "#ff0000", "#ffff00", "#80ff00", "#00ff40", "#00ffff", "#0080c0", "#8080c0", "#ff00ff",
+                 "#804040", "#ff8040", "#00ff00", "#008080", "#004080", "#8080ff", "#800040", "#ff0080",
+                 "#800000", "#ff8000", "#008000", "#008040", "#0000ff", "#0000a0", "#800080", "#8000ff",
+                 "#400000", "#804000", "#004000", "#004040", "#000080", "#000040", "#400040", "#400080",
+                 "#000000", "#808000", "#808040", "#808080", "#408080", "#c0c0c0", "#400040", "#ffffff"]
+        DB = "Config/dbo_bitpack.db"
+
+        def __init__(self):
+            self.custom = None
+            self.spectrum_rows = None
+
+        def _load_custom(self):
+            if self.custom is not None:
+                return
+            self.custom = ["#ffffff"] * 16
+            try:
+                import sqlite3
+                import os as _os
+                if _os.path.exists(self.DB):
+                    conn = sqlite3.connect(self.DB, timeout=3)
+                    try:
+                        for pos, hx in conn.execute("SELECT position, hex FROM color_picker_colors WHERE kind = 'custom'"):
+                            if 0 <= pos < 16:
+                                self.custom[pos] = hx
+                    finally:
+                        conn.close()
+            except Exception:
+                pass
+
+        def _save_custom(self):
+            try:
+                import sqlite3
+                import os as _os
+                if not _os.path.isdir(_os.path.dirname(self.DB)):
+                    return
+                conn = sqlite3.connect(self.DB, timeout=3)
+                try:
+                    with conn:
+                        conn.execute("CREATE TABLE IF NOT EXISTS color_picker_colors (kind TEXT NOT NULL, position INTEGER "
+                                     "NOT NULL, hex TEXT NOT NULL, PRIMARY KEY (kind, position))")
+                        conn.execute("DELETE FROM color_picker_colors WHERE kind = 'custom'")
+                        conn.executemany("INSERT INTO color_picker_colors (kind, position, hex) VALUES ('custom', ?, ?)",
+                                         list(enumerate(self.custom)))
+                finally:
+                    conn.close()
+            except Exception:
+                pass
+
+        @staticmethod
+        def _rgb(colour, widget):
+            try:
+                r, g, b = widget.winfo_rgb(colour)
+                return r // 257, g // 257, b // 257
+            except (_w95_tk.TclError, TypeError):
+                return None
+
+        @staticmethod
+        def _hex(rgb):
+            return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(c)))) for c in rgb)
+
+        def askcolor(self, color=None, **options):
+            import colorsys
+            parent = self.parent_of(options.get("parent"))
+            if parent is None:
+                return _w95_native_colorchooser.askcolor(color, **options)
+            self._load_custom()
+            start = self._rgb(options.get("initialcolor", color) or "#000000", parent) or (0, 0, 0)
+            state = {"rgb": start, "ok": False, "slot": next((i for i, c in enumerate(self.custom) if c == "#ffffff"), 0)}
+            h0, l0, s0 = colorsys.rgb_to_hls(*[c / 255.0 for c in start])
+            hsl = {"h": h0 * 360, "s": s0 * 100, "l": l0 * 100}
+            win = self.window(parent, options.get("title") or "Color", lambda: win.destroy())
+            body = _w95_tk.Frame(win, bg=self.FACE)
+            body.pack(padx=8, pady=8)
+            left = _w95_tk.Frame(body, bg=self.FACE)
+            left.grid(row=0, column=0, sticky="n")
+            SW, SH = 20, 16
+
+            def palette(master, cols, rows):
+                c = _w95_tk.Canvas(master, width=cols * (SW + 4) + 2, height=rows * (SH + 4) + 2, bg=self.FACE,
+                                   highlightthickness=0)
+                c.cols, c.rows = cols, rows
+                return c
+            _w95_tk.Label(left, text="Basic colors:", font=self.FONT, bg=self.FACE, underline=0).pack(anchor="w")
+            basic = palette(left, 8, 6)
+            basic.pack(anchor="w")
+            _w95_tk.Label(left, text="Custom colors:", font=self.FONT, bg=self.FACE, underline=0).pack(anchor="w",
+                                                                                                  pady=(6, 0))
+            custom = palette(left, 8, 2)
+            custom.pack(anchor="w")
+            right = _w95_tk.Frame(body, bg=self.FACE)
+            right.grid(row=0, column=1, sticky="n", padx=(10, 0))
+            SPW, SPH = 150, 120
+            top = _w95_tk.Frame(right, bg=self.FACE)
+            top.pack(anchor="w")
+            frame = _w95_tk.Frame(top, bg=self.FACE, bd=2, relief="sunken")
+            frame.pack(side="left")
+            spec = _w95_tk.Canvas(frame, width=SPW, height=SPH, highlightthickness=0, cursor="crosshair")
+            spec.pack()
+            image = _w95_tk.PhotoImage(master=win, width=SPW, height=SPH)
+            win._w95_image = image
+            if self.spectrum_rows is None:
+                rows = []
+                for y in range(SPH):
+                    s = 1 - y / float(SPH - 1)
+                    rows.append("{" + " ".join(self._hex([v * 255 for v in colorsys.hls_to_rgb(x / float(SPW), 0.5, s)])
+                                               for x in range(SPW)) + "}")
+                self.spectrum_rows = " ".join(rows)
+            image.put(self.spectrum_rows)
+            spec.create_image(0, 0, image=image, anchor="nw")
+            frame = _w95_tk.Frame(top, bg=self.FACE, bd=2, relief="sunken")
+            frame.pack(side="left", padx=(6, 0))
+            lum = _w95_tk.Canvas(frame, width=12, height=SPH, highlightthickness=0)
+            lum.pack()
+            lum_image = _w95_tk.PhotoImage(master=win, width=12, height=SPH)
+            win._w95_lum = lum_image
+            lum.create_image(0, 0, image=lum_image, anchor="nw")
+            arrow = _w95_tk.Canvas(top, width=9, height=SPH + 6, bg=self.FACE, highlightthickness=0)
+            arrow.pack(side="left")
+            row = _w95_tk.Frame(right, bg=self.FACE)
+            row.pack(anchor="w", pady=(6, 0))
+            prev = _w95_tk.Frame(row, bg=self.FACE, bd=2, relief="sunken")
+            prev.pack(side="left", anchor="n")
+            preview = _w95_tk.Canvas(prev, width=56, height=40, highlightthickness=0)
+            preview.pack()
+            fields = _w95_tk.Frame(row, bg=self.FACE)
+            fields.pack(side="left", padx=(8, 0))
+            entries = {}
+            for i, (label, key) in enumerate((("Red:", "r"), ("Green:", "g"), ("Blue:", "b"), ("Hex:", "hex"))):
+                _w95_tk.Label(fields, text=label, font=self.FONT, bg=self.FACE).grid(row=i, column=0, sticky="e")
+                e = _w95_tk.Entry(fields, font=self.FONT, bg=self.LIGHT, relief="sunken", bd=2, highlightthickness=0,
+                                  width=8 if key == "hex" else 5, justify="right")
+                e.grid(row=i, column=1, sticky="w", pady=1)
+                entries[key] = e
+
+            def draw():
+                rgb = state["rgb"]
+                hx = self._hex(rgb)
+                preview.delete("all")
+                preview.create_rectangle(0, 0, 56, 40, fill=hx, outline="")
+                for key, value in zip("rgb", rgb):
+                    if win.focus_get() is not entries[key]:
+                        entries[key].delete(0, "end")
+                        entries[key].insert(0, str(int(value)))
+                if win.focus_get() is not entries["hex"]:
+                    entries["hex"].delete(0, "end")
+                    entries["hex"].insert(0, hx.upper())
+                for canvas, colours in ((basic, self.BASIC), (custom, self.custom)):
+                    canvas.delete("all")
+                    for i, colour in enumerate(colours):
+                        x, y = 2 + (i % canvas.cols) * (SW + 4), 2 + (i // canvas.cols) * (SH + 4)
+                        canvas.create_line(x - 1, y + SH + 1, x - 1, y - 1, x + SW + 1, y - 1, fill=self.SHADOW)
+                        canvas.create_line(x - 1, y + SH + 1, x + SW + 1, y + SH + 1, x + SW + 1, y - 1, fill=self.LIGHT)
+                        canvas.create_rectangle(x, y, x + SW, y + SH, fill=colour, outline=self.BLACK)
+                        if colour.lower() == hx or (canvas is custom and i == state["slot"]):
+                            canvas.create_rectangle(x - 2, y - 2, x + SW + 2, y + SH + 2, outline=self.BLACK, dash=(1, 1))
+                spec.delete("cross")
+                cx, cy = hsl["h"] / 360.0 * SPW, (100 - hsl["s"]) / 100.0 * (SPH - 1)
+                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    spec.create_line(cx + dx * 3, cy + dy * 3, cx + dx * 8, cy + dy * 8, fill=self.BLACK, width=3,
+                                     tags="cross")
+                colours = [self._hex([v * 255 for v in colorsys.hls_to_rgb(hsl["h"] / 360.0, 1 - y / float(SPH - 1),
+                                                                             hsl["s"] / 100.0)]) for y in range(SPH)]
+                lum_image.put(" ".join("{" + " ".join([c] * 12) + "}" for c in colours))
+                arrow.delete("all")
+                ay = (100 - hsl["l"]) / 100.0 * (SPH - 1) + 2
+                arrow.create_polygon(1, ay, 8, ay - 5, 8, ay + 5, fill=self.BLACK)
+
+            def set_rgb(rgb):
+                state["rgb"] = tuple(max(0, min(255, int(round(c)))) for c in rgb)
+                h, l, s = colorsys.rgb_to_hls(*[c / 255.0 for c in state["rgb"]])
+                if s > 0 and 0 < l < 1:
+                    hsl["h"] = h * 360
+                hsl["s"], hsl["l"] = s * 100, l * 100
+                draw()
+
+            def set_hsl():
+                state["rgb"] = tuple(int(round(v * 255)) for v in colorsys.hls_to_rgb(hsl["h"] / 360.0, hsl["l"] / 100.0,
+                                                                                     hsl["s"] / 100.0))
+                draw()
+
+            def pick(canvas, colours, event):
+                col, rw = (event.x - 2) // (SW + 4), (event.y - 2) // (SH + 4)
+                if 0 <= col < canvas.cols and 0 <= rw < canvas.rows:
+                    i = rw * canvas.cols + col
+                    if canvas is custom:
+                        state["slot"] = i
+                    set_rgb(self._rgb(colours[i], win))
+
+            def on_spec(event):
+                hsl["h"] = max(0, min(SPW - 1, event.x)) * 360.0 / SPW
+                hsl["s"] = 100 - max(0, min(SPH - 1, event.y)) * 100.0 / (SPH - 1)
+                if not 5 < hsl["l"] < 95:
+                    hsl["l"] = 50.0
+                set_hsl()
+
+            def on_lum(event):
+                hsl["l"] = 100 - max(0, min(SPH - 1, event.y - (2 if event.widget is arrow else 0))) * 100.0 / (SPH - 1)
+                set_hsl()
+
+            def typed(event=None):
+                text = entries["hex"].get().strip()
+                if event is not None and event.widget is entries["hex"]:
+                    value = self._rgb(text if text.startswith("#") else "#" + text, win) if text else None
+                    if value and len(text.lstrip("#")) in (3, 6):
+                        set_rgb(value)
+                    return
+                try:
+                    set_rgb([max(0, min(255, int(entries[k].get() or 0))) for k in "rgb"])
+                except ValueError:
+                    pass
+
+            def add_custom():
+                self.custom[state["slot"]] = self._hex(state["rgb"])
+                state["slot"] = (state["slot"] + 1) % 16
+                self._save_custom()
+                draw()
+
+            def ok():
+                state["ok"] = True
+                win.destroy()
+            basic.bind("<Button-1>", lambda e: pick(basic, self.BASIC, e))
+            basic.bind("<Double-Button-1>", lambda e: (pick(basic, self.BASIC, e), ok()))
+            custom.bind("<Button-1>", lambda e: pick(custom, self.custom, e))
+            for widget, handler in ((spec, on_spec), (lum, on_lum), (arrow, on_lum)):
+                widget.bind("<Button-1>", handler)
+                widget.bind("<B1-Motion>", handler)
+            for key, e in entries.items():
+                e.bind("<KeyRelease>", typed)
+                e.bind("<Return>", lambda ev: (typed(ev), ok()))
+            buttons = _w95_tk.Frame(win, bg=self.FACE)
+            buttons.pack(fill="x", padx=8, pady=(0, 8))
+            self.button(buttons, "OK", ok, default=True, width=8).pack(side="left")
+            self.button(buttons, "Cancel", win.destroy, width=8).pack(side="left", padx=4)
+            self.button(buttons, "Add to Custom Colors", add_custom, width=20).pack(side="right")
+            win.bind("<Escape>", lambda e: win.destroy())
+            set_rgb(start)
+            self.run(win, parent)
+            if not state["ok"]:
+                return None, None
+            return state["rgb"], self._hex(state["rgb"])
+
+        def __getattr__(self, name):
+            return getattr(_w95_native_colorchooser, name)
+
+
+    class W95Toplevel(_w95_tk.Toplevel):
+        """A Toplevel with the Windows 95 title bar instead of the Windows one: the window is built as before, the bar is
+        put on top of what it holds (pack or grid), the close button does what the window's close does."""
+
+        def __init__(self, *args, **kwargs):
+            _w95_tk.Toplevel.__init__(self, *args, **kwargs)
+            self._w95_position_given = False
+            self.overrideredirect(True)
+            try:                                                    # stays above the window that opened it
+                owner = self.master.winfo_toplevel() if self.master is not None else None
+                if owner is not None and owner.winfo_viewable():    # (a hidden owner would keep this window hidden too)
+                    self.transient(owner)
+            except _w95_tk.TclError:
+                pass
+            self.configure(bd=2, relief="raised")
+            self._w95_bar = _w95_tk.Frame(self, bg=_W95Base.NAVY, height=20)
+            self._w95_bar.pack_propagate(False)
+            self._w95_title = _w95_tk.Label(self._w95_bar, text="", bg=_W95Base.NAVY, fg=_W95Base.LIGHT,
+                                            font=_W95Base.FONT_B, anchor="w")
+            self._w95_title.pack(side="left", padx=4, fill="x", expand=True)
+            self._w95_pixel = _w95_tk.PhotoImage(master=self, width=1, height=1)
+            marlett = "Marlett" in _w95_tkfont.families(self)
+            glyphs = {"close": "r", "max": "1", "restore": "2"} if marlett else {"close": "X", "max": "[]", "restore": "="}
+            self._w95_glyphs = glyphs
+            font = ("Marlett", 7) if marlett else _W95Base.FONT_B
+            self._w95_close = _w95_tk.Button(self._w95_bar, text=glyphs["close"], font=font, image=self._w95_pixel,
+                                             compound="center", width=12, height=10, padx=0, pady=0, bg=_W95Base.FACE,
+                                             bd=2, relief="raised", highlightthickness=0, takefocus=0,
+                                             activebackground=_W95Base.FACE, command=self._w95_close_window)
+            self._w95_close.pack(side="right", padx=2)
+            self._w95_max = None
+            self._w95_maximized = None
+            self._w95_bar.place(x=0, y=0, relwidth=1)               # moved into the layout once it is built
+            for widget in (self._w95_bar, self._w95_title):
+                widget.bind("<ButtonPress-1>", self._w95_press)
+                widget.bind("<B1-Motion>", self._w95_drag)
+            self.bind("<ButtonPress-1>", self._w95_focus_click, add="+")
+            self.after_idle(self._w95_settle)
+
+        def title(self, string=None):
+            if string is None:
+                return _w95_tk.Toplevel.title(self)
+            _w95_tk.Toplevel.title(self, string)
+            if "_w95_title" in self.__dict__:                       # (tkinter sets a title before the bar exists)
+                self._w95_title.config(text=string)
+
+        wm_title = title
+
+        def geometry(self, newGeometry=None):
+            if newGeometry is not None and ("+" in str(newGeometry) or "-" in str(newGeometry)):
+                self._w95_position_given = True
+            return _w95_tk.Toplevel.geometry(self, newGeometry)
+
+        wm_geometry = geometry
+
+        def _w95_close_window(self):
+            handler = self.protocol("WM_DELETE_WINDOW")
+            if handler:
+                self.tk.call(handler)
+            else:
+                self.destroy()
+
+        def _w95_press(self, event):
+            self._w95_drag_from = (event.x_root - self.winfo_x(), event.y_root - self.winfo_y())
+
+        def _w95_drag(self, event):
+            if self._w95_maximized is None:
+                self.geometry("+%d+%d" % (event.x_root - self._w95_drag_from[0], event.y_root - self._w95_drag_from[1]))
+
+        def _w95_focus_click(self, event):
+            """A window without the Windows frame does not take the keyboard by itself: a click gives it."""
+            if isinstance(event.widget, (_w95_tk.Entry, _w95_tk.Text, _w95_tk.Listbox, _w95_tk.Spinbox)):
+                try:
+                    event.widget.focus_force()
+                except _w95_tk.TclError:
+                    pass
+
+        def _w95_settle(self):
+            try:
+                if not self.winfo_exists():
+                    return
+            except _w95_tk.TclError:
+                return
+            bar = self._w95_bar
+            bar.place_forget()
+            packed = [w for w in self.pack_slaves() if w is not bar]
+            gridded = [w for w in self.grid_slaves() if w is not bar]
+            if gridded and not packed:
+                cols, rows = self.grid_size()
+                for r in range(rows - 1, -1, -1):                   # everything one row down
+                    conf = self.grid_rowconfigure(r)
+                    self.grid_rowconfigure(r + 1, weight=conf.get("weight", 0), minsize=conf.get("minsize", 0),
+                                           pad=conf.get("pad", 0))
+                self.grid_rowconfigure(0, weight=0, minsize=0, pad=0)
+                for w in gridded:
+                    info = w.grid_info()
+                    w.grid_configure(row=int(info["row"]) + 1)
+                bar.grid(row=0, column=0, columnspan=max(1, cols), sticky="ew", padx=1, pady=(1, 0))
+            elif packed:
+                bar.pack(side="top", fill="x", padx=1, pady=(1, 0), before=packed[0])
+            else:
+                bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
+            self._w95_title.config(text=_w95_tk.Toplevel.title(self))
+            try:
+                resizable = any(self.resizable())
+            except _w95_tk.TclError:
+                resizable = False
+            if resizable:
+                self._w95_max = _w95_tk.Button(bar, text=self._w95_glyphs["max"], font=self._w95_close.cget("font"),
+                                               image=self._w95_pixel, compound="center", width=12, height=10, padx=0,
+                                               pady=0, bg=_W95Base.FACE, bd=2, relief="raised", highlightthickness=0,
+                                               takefocus=0, activebackground=_W95Base.FACE, command=self._w95_toggle_max)
+                self._w95_max.pack(side="right", after=self._w95_close)     # left of Close
+                for widget in (bar, self._w95_title):
+                    widget.bind("<Double-Button-1>", lambda e: self._w95_toggle_max())
+                grip = _w95_tk.Canvas(self, width=13, height=13, bg=_W95Base.FACE, bd=0, highlightthickness=0,
+                                      cursor="size_nw_se" if self.tk.call("tk", "windowingsystem") == "win32"
+                                      else "bottom_right_corner")
+                for i in (2, 6, 10):
+                    grip.create_line(12, i, i, 12, fill=_W95Base.LIGHT)
+                    grip.create_line(12, i + 1, i + 1, 12, fill=_W95Base.SHADOW)
+                grip.place(relx=1.0, rely=1.0, anchor="se")
+                grip.bind("<ButtonPress-1>", lambda e: setattr(self, "_w95_resize", (e.x_root, e.y_root,
+                                                                                      self.winfo_width(),
+                                                                                      self.winfo_height())))
+                grip.bind("<B1-Motion>", self._w95_resize_drag)
+            self.update_idletasks()
+            if not self._w95_position_given:                    # centred over the window that opened it
+                master = self.master.winfo_toplevel() if self.master is not None else None
+                w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+                try:
+                    if self.winfo_width() > 1:
+                        w, h = max(w, self.winfo_width()), max(h, self.winfo_height())
+                    x = master.winfo_rootx() + max(0, (master.winfo_width() - w) // 2)
+                    y = master.winfo_rooty() + max(0, (master.winfo_height() - h) // 3)
+                except (_w95_tk.TclError, AttributeError):
+                    x, y = (self.winfo_screenwidth() - w) // 2, (self.winfo_screenheight() - h) // 3
+                _w95_tk.Toplevel.geometry(self, "+%d+%d" % (max(0, x), max(0, y)))
+            try:
+                if self.grab_current() is self:
+                    self.attributes("-topmost", True)          # a modal window stays in front of the tool
+            except (_w95_tk.TclError, KeyError):
+                pass
+            self.lift()
+
+        def _w95_resize_drag(self, event):
+            if self._w95_maximized is None:
+                x0, y0, w0, h0 = self._w95_resize
+                _w95_tk.Toplevel.geometry(self, "%dx%d" % (max(200, w0 + event.x_root - x0), max(120, h0 + event.y_root - y0)))
+
+        def _w95_toggle_max(self):
+            if self._w95_maximized is not None:
+                _w95_tk.Toplevel.geometry(self, self._w95_maximized)
+                self._w95_maximized = None
+                self._w95_max.config(text=self._w95_glyphs["max"])
+                return
+            self._w95_maximized = _w95_tk.Toplevel.geometry(self)
+            x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
+            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+            area = work_area() if work_area is not None else None
+            if area:
+                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
+            _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
+            self._w95_max.config(text=self._w95_glyphs["restore"])
+
+
+    def w95_frame(win):
+        """Nothing to do for a window made with W95Toplevel (kept for a window made elsewhere)."""
+        return win
+
+
+    _W95_MESSAGEBOX = _W95MessageBox()
+    _W95_SIMPLEDIALOG = _W95SimpleDialog()
+    _W95_COLORCHOOSER = _W95ColorChooser()
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    messagebox = _W95_MESSAGEBOX
+    simpledialog = _W95_SIMPLEDIALOG
+    colorchooser = _W95_COLORCHOOSER
+
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    # WINDOWS 95 MAIN WINDOW - the title bar, the taskbar button, the menu bar and the status bar of the tool
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    class W95App(object):
+        FACE, SHADOW, LIGHT, NAVY, BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#000000"
+        FONT = ("MS Sans Serif", 8)
+        FONT_B = ("MS Sans Serif", 8, "bold")
+
+        def __init__(self, root, title, on_close, width=900, height=600, min_size=(600, 400), icon_colours=None):
+            import os as _os
+            import tkinter as _tk
+            import tkinter.font as _tkfont
+            self.tk = _tk
+            self.root = root
+            self.app_title = title
+            self.on_close = on_close
+            self.is_windows = _os.name == "nt"
+            self.custom_frame = self.is_windows
+            self.maximized = False
+            self.normal_geometry = None
+            self.minimizing = False
+            self.min_size = min_size
+            width = min(width, root.winfo_screenwidth() - 40)
+            height = min(height, root.winfo_screenheight() - 80)
+            root.geometry("%dx%d+%d+%d" % (width, height, max(0, (root.winfo_screenwidth() - width) // 2),
+                                           max(0, (root.winfo_screenheight() - height) // 2 - 20)))
+            root.minsize(*min_size)
+            root.configure(bg=self.FACE)
+            root.title(title)
+            root.protocol("WM_DELETE_WINDOW", on_close)
+            icon = _tk.PhotoImage(width=16, height=16)
+            a, b = icon_colours or ("#808000", "#ffff00")
+            icon.put(self.BLACK, to=(2, 1, 14, 15))
+            for y0 in (2, 6, 10):
+                icon.put(a, to=(3, y0, 13, y0 + 3))
+                icon.put(b, to=(4, y0 + 1, 12, y0 + 2))
+            self.icon = icon
+            marlett = "Marlett" in _tkfont.families(root)
+            self.glyphs = ({"min": "0", "max": "1", "restore": "2", "close": "r"} if marlett
+                           else {"min": "_", "max": "[]", "restore": "=", "close": "X"})
+            self.glyph_font = ("Marlett", 7) if marlett else ("MS Sans Serif", 7, "bold")
+            self._pixel = _tk.PhotoImage(width=1, height=1)
+            bar = _tk.Frame(root, bg=self.NAVY, height=20)
+            bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
+            bar.pack_propagate(False)
+            icon_label = _tk.Label(bar, image=self.icon, bg=self.NAVY)
+            icon_label.pack(side="left", padx=(2, 3))
+            self.title_label = _tk.Label(bar, text=title, bg=self.NAVY, fg=self.LIGHT, font=self.FONT_B, anchor="w")
+            self.title_label.pack(side="left", fill="x", expand=True)
+            self.caption_parts = (bar, self.title_label, icon_label)
+            self.caption_button(bar, "close", on_close).pack(side="right", padx=(2, 2))
+            self.btn_max = self.caption_button(bar, "max", self.toggle_maximize)
+            self.btn_max.pack(side="right")
+            self.caption_button(bar, "min", self.minimize).pack(side="right")
+            for widget in self.caption_parts:
+                widget.bind("<ButtonPress-1>", self._press)
+                widget.bind("<B1-Motion>", self._drag)
+                widget.bind("<Double-Button-1>", lambda e: self.toggle_maximize())
+            root.bind("<Activate>", lambda e: self._active(True) if e.widget is root else None, add="+")
+            root.bind("<Deactivate>", lambda e: self._active(False) if e.widget is root else None, add="+")
+            root.bind("<Map>", self._on_map, add="+")
+            self.menubar = _tk.Frame(root, bg=self.FACE)
+            self.menubar.pack(side="top", fill="x")
+            status = _tk.Frame(root, bg=self.FACE)
+            status.pack(side="bottom", fill="x", padx=2, pady=(0, 2))
+            grip = _tk.Canvas(status, width=14, height=14, bg=self.FACE, bd=0, highlightthickness=0,
+                              cursor="size_nw_se" if self.is_windows else "bottom_right_corner")
+            for i in (2, 6, 10):
+                grip.create_line(13, i, i, 13, fill=self.LIGHT)
+                grip.create_line(13, i + 1, i + 1, 13, fill=self.SHADOW)
+                grip.create_line(13, i + 2, i + 2, 13, fill=self.SHADOW)
+            grip.pack(side="right", anchor="se")
+            grip.bind("<ButtonPress-1>", self._grip_press)
+            grip.bind("<B1-Motion>", self._grip_drag)
+            self.status_frame = status
+            self.status_label = _tk.Label(status, text="Ready", font=self.FONT, bg=self.FACE, relief="sunken", bd=1,
+                                          anchor="w", padx=4)
+            self.status_label.pack(side="left", fill="x", expand=True, padx=1)
+            self.body = _tk.Frame(root, bg=self.FACE)
+            self.body.pack(fill="both", expand=True)
+            if self.custom_frame:
+                root.configure(bd=2, relief="raised")
+                root.after(10, self._enable_custom_frame)
+            root.bind_all("<ButtonPress-1>", self._focus_on_click, add="+")
+
+        # ----- the parts --------------------------------------------------------------------------------
+        def caption_button(self, parent, key, command):
+            return self.tk.Button(parent, text=self.glyphs[key], command=command, font=self.glyph_font, image=self._pixel,
+                                  compound="center", width=12, height=10, padx=0, pady=0, bg=self.FACE, fg=self.BLACK,
+                                  activebackground=self.FACE, relief="raised", bd=2, highlightthickness=0, takefocus=0)
+
+        def status_field(self, text="", width=20):
+            label = self.tk.Label(self.status_frame, text=text, font=self.FONT, bg=self.FACE, relief="sunken", bd=1,
+                                  width=width)
+            label.pack(side="right", padx=1, before=self.status_label)
+            return label
+
+        def status(self, text):
+            self.status_label.config(text=text)
+
+        def set_title(self, text):
+            self.root.title(text)
+            self.title_label.config(text=text)
+
+        def from_menu(self, action):
+            """Menu commands run after the menu has closed (a box opened inside the menu's click could keep the
+            clicks captured on Windows)."""
+            return lambda: self.root.after(10, action)
+
+        def add_menu(self, text, items):
+            """items: (label, accelerator, command) / None (separator) / ("check", label, variable, command) /
+            ("cascade", label, tk.Menu). Returns the tk.Menu."""
+            tk = self.tk
+            button = tk.Menubutton(self.menubar, text=text, font=self.FONT, bg=self.FACE, fg=self.BLACK,
+                                   activebackground=self.NAVY, activeforeground=self.LIGHT, relief="flat", bd=0, padx=6,
+                                   pady=2, underline=0, takefocus=0, highlightthickness=0)
+            button.pack(side="left")
+            menu = tk.Menu(button, tearoff=0, font=self.FONT, bg=self.FACE, fg=self.BLACK, activebackground=self.NAVY,
+                           activeforeground=self.LIGHT)
+            for item in items:
+                if item is None:
+                    menu.add_separator()
+                elif item[0] == "check":
+                    menu.add_checkbutton(label=item[1], variable=item[2], command=self.from_menu(item[3]))
+                elif item[0] == "cascade":
+                    menu.add_cascade(label=item[1], menu=item[2])
+                else:
+                    menu.add_command(label=item[0], accelerator=item[1], command=self.from_menu(item[2]))
+            button.config(menu=menu)
+            return menu
+
+        def sub_menu(self):
+            return self.tk.Menu(self.menubar, tearoff=0, font=self.FONT, bg=self.FACE, fg=self.BLACK,
+                                activebackground=self.NAVY, activeforeground=self.LIGHT)
+
+        # ----- frame behaviour ---------------------------------------------------------------------------
+        def _active(self, active):
+            for widget in self.caption_parts:
+                widget.config(bg=self.NAVY if active else self.SHADOW)
+            self.title_label.config(fg=self.LIGHT if active else self.FACE)
+
+        def _enable_custom_frame(self):
+            self.root.overrideredirect(True)
+            self.root.update_idletasks()
+            # the taskbar button is set once Tk has finished making the window borderless (set at once, Tk took
+            # it back when it showed the window again, so the program had no button in the taskbar)
+            self.root.after(30, self._apply_taskbar_style)
+
+        def _apply_taskbar_style(self, attempt=0):
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
+
+        def _check_taskbar(self, attempt):
+            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
+            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
+            return None
+
+        def _on_map(self, event):
+            if event.widget is self.root and self.minimizing and self.root.state() == "normal":
+                self.minimizing = False
+                self.root.overrideredirect(True)
+                self.root.after(10, self._apply_taskbar_style)
+
+        def minimize(self):
+            if self.custom_frame:
+                self.minimizing = True
+                self.root.overrideredirect(False)
+            self.root.iconify()
+
+        def toggle_maximize(self):
+            root = self.root
+            if self.maximized:
+                root.geometry(self.normal_geometry)
+            else:
+                self.normal_geometry = root.geometry()
+                x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
+                if self.is_windows:
+                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
+                    area = work_area() if work_area is not None else None
+                    if area:
+                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
+                root.geometry("%dx%d+%d+%d" % (width, height, x, y))
+            self.maximized = not self.maximized
+            self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
+
+        def _press(self, event):
+            self._drag_from = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
+
+        def _drag(self, event):
+            if self.custom_frame and not self.maximized:
+                self.root.geometry("+%d+%d" % (event.x_root - self._drag_from[0], event.y_root - self._drag_from[1]))
+
+        def _grip_press(self, event):
+            self._resize = (event.x_root, event.y_root, self.root.winfo_width(), self.root.winfo_height())
+
+        def _grip_drag(self, event):
+            if not self.maximized:
+                x0, y0, width, height = self._resize
+                self.root.geometry("%dx%d" % (max(self.min_size[0], width + event.x_root - x0),
+                                              max(self.min_size[1], height + event.y_root - y0)))
+
+        def _focus_on_click(self, event):
+            """A window without the Windows title bar does not take the keyboard back by itself: a click in a text
+            field gives it the keyboard again."""
+            if isinstance(event.widget, (self.tk.Entry, self.tk.Text, self.tk.Listbox)):
+                try:
+                    event.widget.focus_force()
+                except self.tk.TclError:
+                    pass
+
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    # TICKET DESK 95 - engine: areas, people, tags, support levels, the ticket workflow, SLA, history, export
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    import os
+    import sys
+    import sqlite3
+    import datetime as dt
+    import traceback
+    import tkinter as tk
+    from tkinter import filedialog
+    import re
+    import time
+    import queue
+    import threading
+
+    TD_APP_NAME = "Ticket System"
+    TD_VERSION = "1.0"
+    TD_PRIORITIES = {1: "Critical", 2: "High", 3: "Normal", 4: "Low"}
+    TD_STATUSES = ("New", "Open", "In progress", "On hold", "Resolved", "Closed")
+    TD_OPEN_STATUSES = ("New", "Open", "In progress", "On hold")
+    # the stations of a ticket's path (the flow graph): where a ticket can be at any moment
+    TD_STAGES = ("logged", "triage", "l1", "l2", "hold", "resolved", "closed")
+    TD_STAGE_NAMES = {"logged": "Logged", "triage": "Triage", "l1": "Level 1", "l2": "Level 2", "hold": "On hold",
+                      "resolved": "Resolved", "closed": "Closed"}
+    TD_DEFAULT_AREAS = [("Hardware", "Computers, monitors, peripherals"), ("Software", "Applications and licences"),
+                        ("Network", "Connection, Wi-Fi, VPN"), ("Accounts and access", "Logins, passwords, rights"),
+                        ("Printers", "Printing and scanning")]
+    TD_DEFAULT_TAGS = [("Incident", "class", "#ffb0b0"), ("Service request", "class", "#b0d0ff"),
+                       ("Question", "class", "#d0ffd0"), ("Change", "class", "#ffe0a0"),
+                       ("Solved", "close", "#a0e0a0"), ("Workaround", "close", "#ffff90"),
+                       ("Duplicate", "close", "#d0d0d0"), ("Cancelled by requester", "close", "#e0c0ff"),
+                       ("No reply from requester", "close", "#ffd0a0"), ("Not reproducible", "close", "#c0e0ff")]
+    TD_DEFAULT_HOLD_REASONS = "Waiting for requester|Waiting for vendor|Waiting for parts|Scheduled for later"
+    # the messages of a ticket's stream (they do not move the ticket; kept in ticket_desk_events with these kinds)
+    TD_MESSAGE_KINDS = {"note": "Internal note", "to requester": "Reply to requester",
+                        "from requester": "Message from requester"}
+
+
+    def _td_app_dir():
+        if getattr(sys, "frozen", False):
+            return os.path.dirname(os.path.abspath(sys.executable))
+        try:
+            return os.path.dirname(os.path.abspath(__file__))
+        except NameError:
+            return os.getcwd()
+
+
+    TD_DB_PATH = os.path.join(_td_app_dir(), "Config", "dbo_bitpack.db")
+    TD_SCHEMA = [
+        "CREATE TABLE IF NOT EXISTS ticket_desk_areas (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, "
+        "description TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_agents (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, "
+        "email TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_area_members (area_id INTEGER NOT NULL, agent_id INTEGER NOT NULL, "
+        "level INTEGER NOT NULL, PRIMARY KEY (area_id, agent_id, level))",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+        "kind TEXT NOT NULL DEFAULT 'class', color TEXT NOT NULL DEFAULT '#ffffff', active INTEGER NOT NULL DEFAULT 1, "
+        "sort_order INTEGER NOT NULL DEFAULT 0, UNIQUE (kind, name))",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
+        "description TEXT NOT NULL DEFAULT '', requester TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '', "
+        "area_id INTEGER, priority INTEGER NOT NULL DEFAULT 3, status TEXT NOT NULL DEFAULT 'New', "
+        "level INTEGER NOT NULL DEFAULT 0, assignee_id INTEGER, close_tag_id INTEGER, "
+        "resolution TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, updated TEXT NOT NULL, resolved_at TEXT, "
+        "closed_at TEXT, hold_reason TEXT NOT NULL DEFAULT '', hold_from_status TEXT NOT NULL DEFAULT '', "
+        "hold_since TEXT, hold_seconds INTEGER NOT NULL DEFAULT 0, escalations INTEGER NOT NULL DEFAULT 0, "
+        "returns INTEGER NOT NULL DEFAULT 0, reassignments INTEGER NOT NULL DEFAULT 0, "
+        "holds INTEGER NOT NULL DEFAULT 0, reopens INTEGER NOT NULL DEFAULT 0)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_ticket_tags (ticket_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, "
+        "PRIMARY KEY (ticket_id, tag_id))",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, "
+        "at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, from_stage TEXT NOT NULL DEFAULT '', "
+        "to_stage TEXT NOT NULL DEFAULT '', from_status TEXT NOT NULL DEFAULT '', to_status TEXT NOT NULL DEFAULT '', "
+        "from_agent TEXT NOT NULL DEFAULT '', to_agent TEXT NOT NULL DEFAULT '', from_area TEXT NOT NULL DEFAULT '', "
+        "to_area TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
+        "CREATE INDEX IF NOT EXISTS ticket_desk_events_ticket ON ticket_desk_events (ticket_id, id)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_settings (id INTEGER PRIMARY KEY CHECK (id = 1), "
+        "level1_enabled INTEGER NOT NULL DEFAULT 1, level2_enabled INTEGER NOT NULL DEFAULT 1, "
+        "auto_assign INTEGER NOT NULL DEFAULT 1, require_class_tag INTEGER NOT NULL DEFAULT 1, "
+        "sla_critical REAL NOT NULL DEFAULT 4, sla_high REAL NOT NULL DEFAULT 8, sla_normal REAL NOT NULL DEFAULT 24, "
+        "sla_low REAL NOT NULL DEFAULT 72, hold_reasons TEXT NOT NULL DEFAULT '" + TD_DEFAULT_HOLD_REASONS + "', "
+        "acting_as TEXT NOT NULL DEFAULT '', last_view TEXT NOT NULL DEFAULT 'open')",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "ticket_id INTEGER NOT NULL, event_id INTEGER, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', "
+        "size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, added TEXT NOT NULL, added_by TEXT NOT NULL DEFAULT '')",
+        "CREATE INDEX IF NOT EXISTS ticket_desk_attachments_ticket ON ticket_desk_attachments (ticket_id, event_id)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_mail (id INTEGER PRIMARY KEY CHECK (id = 1), "
+        "enabled INTEGER NOT NULL DEFAULT 0, address TEXT NOT NULL DEFAULT 'suport@muap.ro', "
+        "display_name TEXT NOT NULL DEFAULT 'Bitpack Support', imap_host TEXT NOT NULL DEFAULT '', "
+        "imap_port INTEGER NOT NULL DEFAULT 993, imap_ssl INTEGER NOT NULL DEFAULT 1, imap_user TEXT NOT NULL DEFAULT '', "
+        "imap_password TEXT NOT NULL DEFAULT '', imap_folder TEXT NOT NULL DEFAULT 'INBOX', "
+        "smtp_host TEXT NOT NULL DEFAULT '', smtp_port INTEGER NOT NULL DEFAULT 465, "
+        "smtp_security TEXT NOT NULL DEFAULT 'ssl', smtp_user TEXT NOT NULL DEFAULT '', "
+        "smtp_password TEXT NOT NULL DEFAULT '', interval_minutes INTEGER NOT NULL DEFAULT 2, "
+        "send_ack INTEGER NOT NULL DEFAULT 1, send_replies INTEGER NOT NULL DEFAULT 1, "
+        "send_resolved INTEGER NOT NULL DEFAULT 1, notify TEXT NOT NULL DEFAULT '', ack_text TEXT NOT NULL DEFAULT '', "
+        "last_check TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '')",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_mail_seen (message_id TEXT PRIMARY KEY, ticket_id INTEGER, "
+        "at TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_mail_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, "
+        "event_id INTEGER, to_addr TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, "
+        "attachment_ids TEXT NOT NULL DEFAULT '', auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, "
+        "sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')",
+    ]
+
+    TD_MAX_FILE = 25 * 1024 * 1024                                       # the largest attachment (bytes)
+    TD_MAIL_ACK = ("Hello {name},\n\nWe received your request and registered it as ticket {code}:\n\"{title}\"\n\n"
+                   "We will answer you by e-mail. To add details or files, reply to this e-mail and keep {code} in "
+                   "the subject.\n\n{signature}")
+    TD_IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico")
+    TD_TEXT_TYPES = (".txt", ".log", ".csv", ".json", ".xml", ".md", ".ini", ".cfg", ".py", ".sql", ".bat", ".html",
+                     ".htm", ".eml")
+    TD_LOCAL_MAIL = "Bitpack Mail: "                                     # contact of a ticket from Bitpack Mail
+    TD_LOCAL_TEXT = (".txt", ".csv", ".log", ".json", ".xml", ".md", ".ini", ".cfg", ".py", ".sql", ".bat", ".html",
+                     ".htm", ".bo95", ".js", ".java", ".php", ".sh")
+
+    class TDError(Exception):
+        """An action that the rules do not allow; the message says why (shown to the user as it is)."""
+
+
+    # ───────────────────────────────────────── time ─────────────────────────────────────────────────────
+    def td_stamp(moment):
+        return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+
+    def td_parse(text):
+        return dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S") if text else None
+
+
+    def td_span(seconds):
+        """3d 4h / 2h 15m / 12m / 0m"""
+        seconds = int(max(0, seconds))
+        days, rest = divmod(seconds, 86400)
+        hours, rest = divmod(rest, 3600)
+        minutes = rest // 60
+        if days:
+            return "%dd %dh" % (days, hours)
+        if hours:
+            return "%dh %02dm" % (hours, minutes)
+        return "%dm" % minutes
+
+
+    def td_code(ticket_id):
+        return "T-%05d" % ticket_id
+
+
+    def td_stage(status, level):
+        if status == "New":
+            return "triage"
+        if status in ("Open", "In progress"):
+            return "l2" if level == 2 else "l1"
+        return {"On hold": "hold", "Resolved": "resolved", "Closed": "closed"}.get(status, "triage")
+
+
+    # ───────────────────────────────────────── the database ─────────────────────────────────────────────
+    class TDStore(object):
+        def __init__(self, path=TD_DB_PATH, clock=None):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            self.conn = sqlite3.connect(path, timeout=10)
+            self.conn.row_factory = sqlite3.Row
+            self.clock = clock or dt.datetime.now                         # (the tests move the clock)
+            with self.conn:
+                for sql in TD_SCHEMA:                                     # the same tables as in setup_database_ALL()
+                    self.conn.execute(sql)
+                if not self.conn.execute("SELECT COUNT(*) FROM ticket_desk_areas").fetchone()[0]:
+                    for i, (name, text) in enumerate(TD_DEFAULT_AREAS):
+                        self.conn.execute("INSERT INTO ticket_desk_areas (name, description, sort_order) VALUES (?,?,?)",
+                                          (name, text, i))
+                if not self.conn.execute("SELECT COUNT(*) FROM ticket_desk_tags").fetchone()[0]:
+                    for i, (name, kind, color) in enumerate(TD_DEFAULT_TAGS):
+                        self.conn.execute("INSERT INTO ticket_desk_tags (name, kind, color, sort_order) VALUES (?,?,?,?)",
+                                          (name, kind, color, i))
+                self.conn.execute("INSERT OR IGNORE INTO ticket_desk_settings (id) VALUES (1)")
+                self.conn.execute("INSERT OR IGNORE INTO ticket_desk_mail (id) VALUES (1)")
+
+        def now(self):
+            return self.clock().replace(microsecond=0)
+
+        def close(self):
+            try:
+                self.conn.close()
+            except sqlite3.Error:
+                pass
+
+        def q(self, sql, args=()):
+            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+        def one(self, sql, args=()):
+            row = self.conn.execute(sql, args).fetchone()
+            return dict(row) if row else None
+
+        # ----- settings ----------------------------------------------------------------------------------
+        def settings(self):
+            s = self.one("SELECT * FROM ticket_desk_settings WHERE id = 1")
+            s["hold_reason_list"] = [r for r in s["hold_reasons"].split("|") if r.strip()]
+            return s
+
+        def save_settings(self, **values):
+            cols = [k for k in values if k not in ("id", "hold_reason_list")]
+            if cols:
+                with self.conn:
+                    self.conn.execute("UPDATE ticket_desk_settings SET %s WHERE id = 1" %
+                                      ", ".join("%s = ?" % c for c in cols), [values[c] for c in cols])
+
+        def sla_hours(self, priority, settings=None):
+            s = settings or self.settings()
+            return float(s[{1: "sla_critical", 2: "sla_high", 3: "sla_normal", 4: "sla_low"}.get(priority, "sla_normal")])
+
+        # ----- areas, people, membership -------------------------------------------------------------------
+        def areas(self, include_inactive=True):
+            return self.q("SELECT * FROM ticket_desk_areas %s ORDER BY sort_order, name" %
+                          ("" if include_inactive else "WHERE active = 1"))
+
+        def area(self, area_id):
+            return self.one("SELECT * FROM ticket_desk_areas WHERE id = ?", (area_id,)) if area_id else None
+
+        def save_area(self, area_id, name, description, active):
+            name = name.strip()
+            if not name:
+                raise TDError("The area needs a name.")
+            clash = self.one("SELECT id FROM ticket_desk_areas WHERE lower(name) = lower(?) AND id != ?", (name, area_id or 0))
+            if clash:
+                raise TDError("There is already an area called '%s'." % name)
+            with self.conn:
+                if area_id:
+                    self.conn.execute("UPDATE ticket_desk_areas SET name = ?, description = ?, active = ? WHERE id = ?",
+                                      (name, description.strip(), int(active), area_id))
+                    return area_id
+                order = self.one("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ticket_desk_areas")["n"]
+                return self.conn.execute("INSERT INTO ticket_desk_areas (name, description, active, sort_order) "
+                                         "VALUES (?,?,?,?)", (name, description.strip(), int(active), order)).lastrowid
+
+        def delete_area(self, area_id):
+            """Deleted when no ticket uses it; otherwise only deactivated (the history keeps its name). -> 'deleted' or
+            'deactivated'"""
+            used = self.one("SELECT COUNT(*) AS n FROM ticket_desk_tickets WHERE area_id = ?", (area_id,))["n"]
+            with self.conn:
+                if used:
+                    self.conn.execute("UPDATE ticket_desk_areas SET active = 0 WHERE id = ?", (area_id,))
+                    return "deactivated"
+                self.conn.execute("DELETE FROM ticket_desk_area_members WHERE area_id = ?", (area_id,))
+                self.conn.execute("DELETE FROM ticket_desk_areas WHERE id = ?", (area_id,))
+                return "deleted"
+
+        def agents(self, include_inactive=True):
+            return self.q("SELECT * FROM ticket_desk_agents %s ORDER BY sort_order, name" %
+                          ("" if include_inactive else "WHERE active = 1"))
+
+        def agent(self, agent_id):
+            return self.one("SELECT * FROM ticket_desk_agents WHERE id = ?", (agent_id,)) if agent_id else None
+
+        def agent_by_name(self, name):
+            return self.one("SELECT * FROM ticket_desk_agents WHERE name = ?", (name,)) if name else None
+
+        def save_agent(self, agent_id, name, email, active):
+            name = name.strip()
+            if not name:
+                raise TDError("The person needs a name.")
+            clash = self.one("SELECT id FROM ticket_desk_agents WHERE lower(name) = lower(?) AND id != ?", (name, agent_id or 0))
+            if clash:
+                raise TDError("There is already a person called '%s'." % name)
+            with self.conn:
+                if agent_id:
+                    old = self.agent(agent_id)
+                    self.conn.execute("UPDATE ticket_desk_agents SET name = ?, email = ?, active = ? WHERE id = ?",
+                                      (name, email.strip(), int(active), agent_id))
+                    if old and old["name"] != name and self.settings()["acting_as"] == old["name"]:
+                        self.conn.execute("UPDATE ticket_desk_settings SET acting_as = ? WHERE id = 1", (name,))
+                    return agent_id
+                order = self.one("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ticket_desk_agents")["n"]
+                return self.conn.execute("INSERT INTO ticket_desk_agents (name, email, active, sort_order) VALUES (?,?,?,?)",
+                                         (name, email.strip(), int(active), order)).lastrowid
+
+        def delete_agent(self, agent_id):
+            used = self.one("SELECT COUNT(*) AS n FROM ticket_desk_tickets WHERE assignee_id = ?", (agent_id,))["n"]
+            with self.conn:
+                self.conn.execute("DELETE FROM ticket_desk_area_members WHERE agent_id = ?", (agent_id,))
+                if used:
+                    self.conn.execute("UPDATE ticket_desk_agents SET active = 0 WHERE id = ?", (agent_id,))
+                    return "deactivated"
+                self.conn.execute("DELETE FROM ticket_desk_agents WHERE id = ?", (agent_id,))
+                return "deleted"
+
+        def members(self, area_id, level, active_only=True):
+            return self.q("SELECT a.* FROM ticket_desk_area_members m JOIN ticket_desk_agents a ON a.id = m.agent_id "
+                          "WHERE m.area_id = ? AND m.level = ? %s ORDER BY a.sort_order, a.name" %
+                          ("AND a.active = 1" if active_only else ""), (area_id, level))
+
+        def set_members(self, area_id, level, agent_ids):
+            with self.conn:
+                self.conn.execute("DELETE FROM ticket_desk_area_members WHERE area_id = ? AND level = ?", (area_id, level))
+                for agent_id in agent_ids:
+                    self.conn.execute("INSERT OR IGNORE INTO ticket_desk_area_members (area_id, agent_id, level) "
+                                      "VALUES (?,?,?)", (area_id, agent_id, level))
+
+        def agent_areas(self, agent_id):
+            return self.q("SELECT m.level, ar.name FROM ticket_desk_area_members m JOIN ticket_desk_areas ar "
+                          "ON ar.id = m.area_id WHERE m.agent_id = ? ORDER BY m.level, ar.sort_order", (agent_id,))
+
+        def open_load(self):
+            """{agent_id: open tickets} - for the automatic assignment (the least busy person gets the ticket)."""
+            rows = self.q("SELECT assignee_id, COUNT(*) AS n FROM ticket_desk_tickets WHERE assignee_id IS NOT NULL "
+                          "AND status IN ('Open', 'In progress', 'On hold') GROUP BY assignee_id")
+            return {r["assignee_id"]: r["n"] for r in rows}
+
+        # ----- tags --------------------------------------------------------------------------------------
+        def tags(self, kind=None, include_inactive=True):
+            where, args = [], []
+            if kind:
+                where.append("kind = ?")
+                args.append(kind)
+            if not include_inactive:
+                where.append("active = 1")
+            return self.q("SELECT * FROM ticket_desk_tags %s ORDER BY sort_order, name" %
+                          ("WHERE " + " AND ".join(where) if where else ""), args)
+
+        def tag(self, tag_id):
+            return self.one("SELECT * FROM ticket_desk_tags WHERE id = ?", (tag_id,)) if tag_id else None
+
+        def save_tag(self, tag_id, name, kind, color, active):
+            name = name.strip()
+            if not name:
+                raise TDError("The tag needs a name.")
+            clash = self.one("SELECT id FROM ticket_desk_tags WHERE kind = ? AND lower(name) = lower(?) AND id != ?",
+                             (kind, name, tag_id or 0))
+            if clash:
+                raise TDError("There is already a %s tag called '%s'." % ("closing" if kind == "close" else
+                                                                          "classification", name))
+            with self.conn:
+                if tag_id:
+                    self.conn.execute("UPDATE ticket_desk_tags SET name = ?, color = ?, active = ? WHERE id = ?",
+                                      (name, color, int(active), tag_id))
+                    return tag_id
+                order = self.one("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ticket_desk_tags")["n"]
+                return self.conn.execute("INSERT INTO ticket_desk_tags (name, kind, color, active, sort_order) "
+                                         "VALUES (?,?,?,?,?)", (name, kind, color, int(active), order)).lastrowid
+
+        def delete_tag(self, tag_id):
+            used = self.one("SELECT (SELECT COUNT(*) FROM ticket_desk_ticket_tags WHERE tag_id = ?) + "
+                            "(SELECT COUNT(*) FROM ticket_desk_tickets WHERE close_tag_id = ?) AS n", (tag_id, tag_id))["n"]
+            with self.conn:
+                if used:
+                    self.conn.execute("UPDATE ticket_desk_tags SET active = 0 WHERE id = ?", (tag_id,))
+                    return "deactivated"
+                self.conn.execute("DELETE FROM ticket_desk_tags WHERE id = ?", (tag_id,))
+                return "deleted"
+
+        def ticket_tags(self, ticket_id):
+            return self.q("SELECT t.* FROM ticket_desk_ticket_tags x JOIN ticket_desk_tags t ON t.id = x.tag_id "
+                          "WHERE x.ticket_id = ? ORDER BY t.sort_order, t.name", (ticket_id,))
+
+        # ----- tickets -----------------------------------------------------------------------------------
+        def ticket(self, ticket_id):
+            return self.one("SELECT * FROM ticket_desk_tickets WHERE id = ?", (ticket_id,))
+
+        def tickets(self):
+            """All tickets with the names the list shows (area, assignee, closing tag)."""
+            return self.q("SELECT t.*, ar.name AS area_name, ag.name AS assignee_name, ct.name AS close_tag_name "
+                          "FROM ticket_desk_tickets t LEFT JOIN ticket_desk_areas ar ON ar.id = t.area_id "
+                          "LEFT JOIN ticket_desk_agents ag ON ag.id = t.assignee_id "
+                          "LEFT JOIN ticket_desk_tags ct ON ct.id = t.close_tag_id ORDER BY t.id DESC")
+
+        def message_summary(self):
+            """{ticket_id: (number of messages, kind of the last message)} for the list and the 'to answer' view."""
+            kinds = tuple(TD_MESSAGE_KINDS)
+            marks = ",".join("?" * len(kinds))
+            result = {}
+            for r in self.q("SELECT ticket_id, COUNT(*) AS n, MAX(id) AS last FROM ticket_desk_events WHERE kind IN (%s) "
+                            "GROUP BY ticket_id" % marks, kinds):
+                result[r["ticket_id"]] = [r["n"], r["last"]]
+            if result:
+                lasts = {r["id"]: r["kind"] for r in self.q("SELECT id, kind FROM ticket_desk_events WHERE id IN (%s)" %
+                                                             ",".join(str(v[1]) for v in result.values()))}
+                for ticket_id, value in result.items():
+                    result[ticket_id] = (value[0], lasts.get(value[1], ""))
+            return result
+
+        def events(self, ticket_id):
+            return self.q("SELECT * FROM ticket_desk_events WHERE ticket_id = ? ORDER BY id", (ticket_id,))
+
+        def all_events(self, since=None):
+            if since:
+                return self.q("SELECT * FROM ticket_desk_events WHERE at >= ? ORDER BY id", (td_stamp(since),))
+            return self.q("SELECT * FROM ticket_desk_events ORDER BY id")
+
+
+        # ----- attachments ------------------------------------------------------------------------------------
+        def add_attachment(self, ticket_id, event_id, name, data, added_by=""):
+            import mimetypes
+            name = os.path.basename(str(name or "file")) or "file"
+            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            return self.conn.execute("INSERT INTO ticket_desk_attachments (ticket_id, event_id, name, mime, size, data, "
+                                     "added, added_by) VALUES (?,?,?,?,?,?,?,?)",
+                                     (ticket_id, event_id, name, mime, len(data), sqlite3.Binary(data),
+                                      td_stamp(self.now()), added_by)).lastrowid
+
+        def attachments_by_event(self, ticket_id):
+            """{event_id: [attachment without its data]} of a ticket."""
+            result = {}
+            for r in self.q("SELECT id, event_id, name, mime, size, added, added_by FROM ticket_desk_attachments "
+                            "WHERE ticket_id = ? ORDER BY id", (ticket_id,)):
+                result.setdefault(r["event_id"], []).append(r)
+            return result
+
+        def attachment(self, attachment_id):
+            return self.one("SELECT * FROM ticket_desk_attachments WHERE id = ?", (attachment_id,))
+
+        # ----- e-mail -----------------------------------------------------------------------------------------
+        def mail_settings(self):
+            return self.one("SELECT * FROM ticket_desk_mail WHERE id = 1")
+
+        def save_mail_settings(self, **values):
+            cols = [k for k in values if k != "id"]
+            if cols:
+                with self.conn:
+                    self.conn.execute("UPDATE ticket_desk_mail SET %s WHERE id = 1" %
+                                      ", ".join("%s = ?" % c for c in cols), [values[c] for c in cols])
+
+        def outbox_add(self, ticket_id, event_id, to_addr, subject, body, attachment_ids=(), auto=False):
+            """An e-mail to send. To "bitpack:<name>" it is put at once in the Inbox of Bitpack Mail (no server)."""
+            with self.conn:
+                outbox_id = self.conn.execute(
+                    "INSERT INTO ticket_desk_mail_outbox (ticket_id, event_id, to_addr, subject, body, attachment_ids, "
+                    "auto, created) VALUES (?,?,?,?,?,?,?,?)",
+                    (ticket_id, event_id, to_addr, subject, body, ",".join(str(i) for i in attachment_ids), int(auto),
+                     td_stamp(self.now()))).lastrowid
+                if to_addr.startswith("bitpack:"):
+                    error = self.deliver_local(to_addr[8:], subject, body, attachment_ids)
+                    if error:
+                        self.conn.execute("UPDATE ticket_desk_mail_outbox SET tries = 10, error = ? WHERE id = ?",
+                                          (error, outbox_id))
+                    else:
+                        self.conn.execute("UPDATE ticket_desk_mail_outbox SET sent_at = ? WHERE id = ?",
+                                          (td_stamp(self.now()), outbox_id))
+
+        def deliver_local(self, to_name, subject, body, attachment_ids=()):
+            """Into the Inbox of Bitpack Mail (the tables emails / email_attachments of Mail Express). -> error or ''"""
+            import base64
+            tables = {r["name"] for r in self.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "emails" not in tables:
+                return "Bitpack Mail has no mailbox yet (open Mail Express once)"
+            m = self.mail_settings()
+            email_id = self.conn.execute(
+                "INSERT INTO emails (from_addr, to_addr, subject, date, body, folder) VALUES (?, ?, ?, ?, ?, 'Inbox')",
+                (m["address"], to_name or "Me", subject, dt.datetime.now().strftime("%a %m/%d/%Y %I:%M %p"),
+                 body)).lastrowid
+            if attachment_ids and "email_attachments" in tables:
+                for attachment_id in attachment_ids:
+                    a = self.attachment(attachment_id)
+                    if a is None:
+                        continue
+                    data = bytes(a["data"])
+                    content, binary = None, 1
+                    if os.path.splitext(a["name"])[1].lower() in TD_LOCAL_TEXT:
+                        try:
+                            content, binary = data.decode("utf-8"), 0
+                        except UnicodeDecodeError:
+                            content = None
+                    if content is None:
+                        content, binary = base64.b64encode(data).decode("ascii"), 1
+                    self.conn.execute("INSERT INTO email_attachments (email_id, file_name, file_content, is_binary) "
+                                      "VALUES (?, ?, ?, ?)", (email_id, a["name"], content, binary))
+            return ""
+
+        def outbox_pending(self):
+            return self.q("SELECT * FROM ticket_desk_mail_outbox WHERE sent_at IS NULL AND tries < 10 AND "
+                          "to_addr NOT LIKE 'bitpack:%' ORDER BY id")
+
+        def outbox_result(self, outbox_id, error=""):
+            with self.conn:
+                if error:
+                    self.conn.execute("UPDATE ticket_desk_mail_outbox SET tries = tries + 1, error = ? WHERE id = ?",
+                                      (error[:500], outbox_id))
+                else:
+                    self.conn.execute("UPDATE ticket_desk_mail_outbox SET sent_at = ?, error = '' WHERE id = ?",
+                                      (td_stamp(self.now()), outbox_id))
+
+        def outbox_by_event(self, ticket_id):
+            """{event_id: "sent" / "waiting" / "failed: ..."} for the messages that went by e-mail."""
+            result = {}
+            for r in self.q("SELECT event_id, sent_at, tries, error FROM ticket_desk_mail_outbox WHERE ticket_id = ? "
+                            "AND event_id IS NOT NULL", (ticket_id,)):
+                result[r["event_id"]] = ("sent" if r["sent_at"] else ("failed: " + r["error"]) if r["tries"] >= 10
+                                         else "waiting")
+            return result
+
+        def mail_seen(self, message_id):
+            return self.one("SELECT * FROM ticket_desk_mail_seen WHERE message_id = ?", (message_id,)) is not None
+
+        def mail_seen_add(self, message_id, ticket_id):
+            with self.conn:
+                self.conn.execute("INSERT OR REPLACE INTO ticket_desk_mail_seen (message_id, ticket_id, at) VALUES "
+                                  "(?,?,?)", (message_id, ticket_id, td_stamp(self.now())))
+
+    # ───────────────────────────────────────── the workflow (one class: every rule in one place) ────────
+    class TDDesk(object):
+        """Every change to a ticket goes through here: the rules are checked, the ticket is updated and one event is
+        written to its history (the history drives the flow graph and the timeline)."""
+
+        def __init__(self, store):
+            self.store = store
+
+        # ----- helpers -----------------------------------------------------------------------------------
+        def actor(self):
+            return self.store.settings()["acting_as"] or "Dispatcher"
+
+        def _names(self, t):
+            area = self.store.area(t["area_id"])
+            agent = self.store.agent(t["assignee_id"])
+            return (area["name"] if area else ""), (agent["name"] if agent else "")
+
+        def _log(self, ticket_id, kind, before, after, note="", when=None, actor=None):
+            area_b, agent_b = self._names(before) if before else ("", "")
+            area_a, agent_a = self._names(after)
+            stage_b = td_stage(before["status"], before["level"]) if before else "logged"
+            stage_a = td_stage(after["status"], after["level"])
+            self.last_event = self.store.conn.execute(
+                "INSERT INTO ticket_desk_events (ticket_id, at, actor, kind, from_stage, to_stage, from_status, to_status, "
+                "from_agent, to_agent, from_area, to_area, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ticket_id, td_stamp(when or self.store.now()), actor or self.actor(), kind, stage_b, stage_a,
+                 before["status"] if before else "", after["status"], agent_b, agent_a, area_b, area_a, note.strip())).lastrowid
+
+        def _update(self, ticket_id, kind, note="", actor=None, **changes):
+            """Writes the changes and the event in one transaction (actor: who wrote it, if not the person acting)."""
+            store = self.store
+            before = store.ticket(ticket_id)
+            if before is None:
+                raise TDError("The ticket no longer exists.")
+            now = store.now()
+            changes["updated"] = td_stamp(now)
+            with store.conn:
+                store.conn.execute("UPDATE ticket_desk_tickets SET %s WHERE id = ?" %
+                                   ", ".join("%s = ?" % c for c in changes), list(changes.values()) + [ticket_id])
+                self._log(ticket_id, kind, before, store.ticket(ticket_id), note, now, actor)
+            return store.ticket(ticket_id)
+
+        def _need(self, t, statuses, action):
+            if t["status"] not in statuses:
+                raise TDError("'%s' is not possible while the ticket is %s." % (action, t["status"]))
+
+        def _need_note(self, note, what):
+            if not (note or "").strip():
+                raise TDError("Write %s: it stays in the ticket's history." % what)
+
+        def levels(self):
+            s = self.store.settings()
+            return [lvl for lvl, on in ((1, s["level1_enabled"]), (2, s["level2_enabled"])) if on]
+
+        def entry_level(self):
+            """The level a triaged ticket goes to: Level 1, or Level 2 when Level 1 support is off."""
+            return self.levels()[0] if self.levels() else 1
+
+        def auto_agent(self, area_id, level):
+            """The least busy member of the area at that level (by open tickets), or None."""
+            members = self.store.members(area_id, level)
+            if not members:
+                return None
+            load = self.store.open_load()
+            return min(members, key=lambda a: (load.get(a["id"], 0), a["sort_order"], a["name"]))["id"]
+
+        def _pick_agent(self, area_id, level, assignee):
+            """assignee: an agent id, "auto" or None (the queue: nobody)."""
+            if assignee == "auto":
+                return self.auto_agent(area_id, level) if self.store.settings()["auto_assign"] else None
+            return assignee
+
+        def _hold_end(self, t):
+            """Seconds to add to hold_seconds when the ticket leaves On hold."""
+            since = td_parse(t["hold_since"])
+            return int((self.store.now() - since).total_seconds()) if since else 0
+
+        # ----- the actions -------------------------------------------------------------------------------
+        def create(self, title, requester, description="", contact="", priority=3, area_id=None, tag_ids=(), files=(),
+                   actor=None):
+            title, requester = (title or "").strip(), (requester or "").strip()
+            if not title:
+                raise TDError("The ticket needs a title (what is the problem or the request?).")
+            if not requester:
+                raise TDError("Write who asked for it (the requester).")
+            self.check_files(files)
+            store = self.store
+            now = td_stamp(store.now())
+            with store.conn:
+                ticket_id = store.conn.execute(
+                    "INSERT INTO ticket_desk_tickets (title, description, requester, contact, area_id, priority, status, "
+                    "level, created, updated) VALUES (?,?,?,?,?,?,'New',0,?,?)",
+                    (title, description.strip(), requester, contact.strip(), area_id, int(priority), now, now)).lastrowid
+                for tag_id in tag_ids:
+                    store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
+                self._log(ticket_id, "logged", None, store.ticket(ticket_id), "Logged by %s for %s" % (
+                    actor or self.actor(), requester), actor=actor)
+                event_id = self.last_event
+            self.attach(ticket_id, event_id, files, actor or self.actor())
+            return store.ticket(ticket_id)
+
+        def triage(self, ticket_id, area_id, priority, tag_ids, level=None, assignee="auto", note=""):
+            """New -> Level 1 (or Level 2): area, priority and classification are decided here."""
+            store = self.store
+            t = store.ticket(ticket_id)
+            self._need(t, ("New",), "Triage")
+            if not area_id:
+                raise TDError("Choose the area the ticket belongs to.")
+            if store.settings()["require_class_tag"] and not tag_ids:
+                raise TDError("Choose at least one classification tag (the rules ask for it: Setup > Support levels).")
+            level = level or self.entry_level()
+            if level not in self.levels():
+                raise TDError("Level %d support is turned off (Setup > Support levels)." % level)
+            agent_id = self._pick_agent(area_id, level, assignee)
+            with store.conn:
+                store.conn.execute("DELETE FROM ticket_desk_ticket_tags WHERE ticket_id = ?", (ticket_id,))
+                for tag_id in tag_ids:
+                    store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
+            area = store.area(area_id)
+            text = "Area %s, priority %s, sent to Level %d" % (area["name"], TD_PRIORITIES[int(priority)], level)
+            if level == 2 and 1 in self.levels():
+                text += " directly"
+            return self._update(ticket_id, "triaged", (text + ". " + note).strip(), area_id=area_id, priority=int(priority),
+                                level=level, status="Open", assignee_id=agent_id)
+
+        def start(self, ticket_id):
+            """Open -> In progress, by the person acting (takes it if nobody has it)."""
+            store = self.store
+            t = store.ticket(ticket_id)
+            self._need(t, ("Open",), "Start work")
+            me = store.agent_by_name(store.settings()["acting_as"])
+            if not me:
+                raise TDError("Choose who you are in 'Acting as' (the toolbar) to start work on a ticket.")
+            changes = {"status": "In progress", "assignee_id": me["id"]}
+            if t["assignee_id"] and t["assignee_id"] != me["id"]:
+                changes["reassignments"] = t["reassignments"] + 1
+            return self._update(ticket_id, "started", "", **changes)
+
+        def assign(self, ticket_id, agent_id, note=""):
+            """Another person at the same level (agent_id None = back to the queue)."""
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("Open", "In progress", "On hold"), "Assign")
+            if agent_id == t["assignee_id"]:
+                raise TDError("The ticket is already with this person.")
+            changes = {"assignee_id": agent_id}
+            if t["assignee_id"]:                                          # a first assignment is not a re-assignment
+                changes["reassignments"] = t["reassignments"] + 1
+            if t["status"] == "In progress":                              # the new person has not started yet
+                changes["status"] = "Open"
+            return self._update(ticket_id, "reassigned" if t["assignee_id"] else "assigned", note, **changes)
+
+        def change_area(self, ticket_id, area_id, note=""):
+            """Wrong area: to another area at the same level (counts as a re-assignment)."""
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("Open", "In progress"), "Change area")
+            if not area_id or area_id == t["area_id"]:
+                raise TDError("Choose a different area.")
+            self._need_note(note, "why the ticket changes area")
+            agent_id = self._pick_agent(area_id, t["level"], "auto")
+            return self._update(ticket_id, "rerouted", note, area_id=area_id, assignee_id=agent_id, status="Open",
+                                reassignments=t["reassignments"] + 1)
+
+        def escalate(self, ticket_id, note, assignee="auto"):
+            """Level 1 -> Level 2."""
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("Open", "In progress"), "Escalate")
+            if t["level"] != 1:
+                raise TDError("Only a Level 1 ticket can be escalated.")
+            if 2 not in self.levels():
+                raise TDError("Level 2 support is turned off (Setup > Support levels).")
+            self._need_note(note, "what Level 1 tried and why Level 2 is needed")
+            return self._update(ticket_id, "escalated", note, level=2, status="Open",
+                                assignee_id=self._pick_agent(t["area_id"], 2, assignee), escalations=t["escalations"] + 1)
+
+        def send_back(self, ticket_id, target, note):
+            """A return ('retrimitere'): Level 2 -> Level 1 (target 'l1') or back to triage (target 'triage')."""
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("Open", "In progress"), "Send back")
+            self._need_note(note, "why the ticket is sent back")
+            if target == "l1":
+                if t["level"] != 2:
+                    raise TDError("Only a Level 2 ticket can be sent back to Level 1.")
+                if 1 not in self.levels():
+                    raise TDError("Level 1 support is turned off (Setup > Support levels).")
+                return self._update(ticket_id, "sent back", note, level=1, status="Open",
+                                    assignee_id=self._pick_agent(t["area_id"], 1, "auto"), returns=t["returns"] + 1)
+            return self._update(ticket_id, "sent back", note, level=0, status="New", assignee_id=None,
+                                returns=t["returns"] + 1)
+
+        def suspend(self, ticket_id, reason, note=""):
+            """On hold (the SLA clock stops) until it is resumed."""
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("New", "Open", "In progress"), "Suspend")
+            if not (reason or "").strip():
+                raise TDError("Choose why the ticket waits.")
+            text = reason.strip() + (": " + note.strip() if note.strip() else "")
+            return self._update(ticket_id, "suspended", text, status="On hold", hold_reason=reason.strip(),
+                                hold_from_status=t["status"], hold_since=td_stamp(self.store.now()), holds=t["holds"] + 1)
+
+        def resume(self, ticket_id, note=""):
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("On hold",), "Resume")
+            back = t["hold_from_status"] or "Open"
+            level = t["level"]
+            if back != "New" and level not in self.levels():               # its level was turned off meanwhile
+                level = self.entry_level()
+            return self._update(ticket_id, "resumed", note, status=back, level=level, hold_reason="", hold_since=None,
+                                hold_seconds=t["hold_seconds"] + self._hold_end(t))
+
+        def resolve(self, ticket_id, close_tag_id, resolution):
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("New", "Open", "In progress", "On hold"), "Resolve")
+            tag = self.store.tag(close_tag_id)
+            if not tag or tag["kind"] != "close":
+                raise TDError("Choose the closing tag (how the ticket ended).")
+            self._need_note(resolution, "the resolution (what was done)")
+            changes = dict(status="Resolved", close_tag_id=close_tag_id, resolution=resolution.strip(),
+                           resolved_at=td_stamp(self.store.now()))
+            if t["status"] == "On hold":
+                changes.update(hold_reason="", hold_since=None, hold_seconds=t["hold_seconds"] + self._hold_end(t))
+            done = self._update(ticket_id, "resolved", "%s: %s" % (tag["name"], resolution.strip()), **changes)
+            self.mail_resolved(done, tag["name"], resolution.strip())
+            return done
+
+        def close(self, ticket_id, note=""):
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("Resolved",), "Close")
+            return self._update(ticket_id, "closed", note, status="Closed", closed_at=td_stamp(self.store.now()))
+
+        def reopen(self, ticket_id, note):
+            """Resolved / Closed -> back to the level that resolved it (or the first level that is on)."""
+            t = self.store.ticket(ticket_id)
+            self._need(t, ("Resolved", "Closed"), "Reopen")
+            self._need_note(note, "why the ticket is reopened")
+            if t["level"] in self.levels():
+                level, status, agent = t["level"], "Open", t["assignee_id"]
+            elif t["level"] == 0:                                         # resolved straight from triage
+                level, status, agent = 0, "New", None
+            else:
+                level, status, agent = self.entry_level(), "Open", self._pick_agent(t["area_id"], self.entry_level(), "auto")
+            return self._update(ticket_id, "reopened", note, status=status, level=level, assignee_id=agent,
+                                close_tag_id=None, resolution="", resolved_at=None, closed_at=None,
+                                reopens=t["reopens"] + 1)
+
+        # ----- files and e-mail ---------------------------------------------------------------------------
+        def check_files(self, files):
+            for name, data in files or ():
+                if len(data) > TD_MAX_FILE:
+                    raise TDError("%s has %s: files up to %d MB can be attached." % (
+                        os.path.basename(name), td_size(len(data)), TD_MAX_FILE // (1024 * 1024)))
+
+        def attach(self, ticket_id, event_id, files, who=""):
+            """Keeps the files with the ticket (in the database), with the event they came with. -> their ids"""
+            ids = []
+            if files:
+                with self.store.conn:
+                    for name, data in files:
+                        ids.append(self.store.add_attachment(ticket_id, event_id, name, data, who))
+            return ids
+
+        def mail_on(self, flag=None, local=False):
+            """The e-mail settings when this kind of e-mail is to be sent, else None. Bitpack Mail needs no server:
+            it works also with the e-mail of the server off."""
+            m = self.store.mail_settings()
+            if not m or (not local and not m["enabled"]):
+                return None
+            if flag and not m[flag]:
+                return None
+            return m
+
+        def target_of(self, t):
+            """Where the e-mails of a ticket go: "bitpack:<name>" (Bitpack Mail) or the requester's address."""
+            contact = t["contact"] or ""
+            if contact.startswith(TD_LOCAL_MAIL):
+                return "bitpack:" + (contact[len(TD_LOCAL_MAIL):].split(" | ")[0].strip() or "Me")
+            return self.address_of(t)
+
+        @staticmethod
+        def address_of(t):
+            """The e-mail address of the requester (from the contact, else the requester field)."""
+            for text in (t["contact"], t["requester"]):
+                found = re.search(r"[\w.+'-]+@[\w-]+(\.[\w-]+)+", text or "")
+                if found:
+                    return found.group(0)
+            return ""
+
+        def mail_ack(self, t):
+            to = self.target_of(t)
+            m = self.mail_on("send_ack", local=to.startswith("bitpack:"))
+            if m is None or not to or to.lower() == m["address"].lower():
+                return
+            text = (m["ack_text"] or TD_MAIL_ACK)
+            values = {"name": t["requester"], "requester": t["requester"], "code": td_code(t["id"]),
+                      "title": t["title"], "signature": m["display_name"]}
+            for key, value in values.items():
+                text = text.replace("{%s}" % key, value)
+            self.store.outbox_add(t["id"], None, to, "[%s] Received: %s" % (td_code(t["id"]), t["title"]), text,
+                                  auto=True)
+
+        def mail_team(self, t):
+            m = self.mail_on()
+            if m is None or not m["notify"].strip():
+                return
+            text = ("New ticket %s from %s:\n\n%s\n\n%s\n\n- Bitpack Ticket System" % (
+                td_code(t["id"]), t["requester"], t["title"], t["description"][:4000]))
+            self.store.outbox_add(t["id"], None, m["notify"], "[%s] New ticket: %s" % (td_code(t["id"]), t["title"]),
+                                  text, auto=True)
+
+        def mail_reply(self, t, event_id, text, attachment_ids):
+            to = self.target_of(t)
+            m = self.mail_on("send_replies", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return False
+            body = "%s\n\n--\n%s\nTicket %s: reply to this e-mail to answer (keep %s in the subject)." % (
+                text, m["display_name"], td_code(t["id"]), td_code(t["id"]))
+            self.store.outbox_add(t["id"], event_id, to, "[%s] %s" % (td_code(t["id"]), t["title"]), body,
+                                  attachment_ids)
+            return True
+
+        def mail_reopened(self, t):
+            to = self.target_of(t)
+            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return
+            body = ("Hello %s,\n\nYour answer was added to ticket %s \"%s\" and the ticket is open again: the support "
+                    "will look at it.\n\n%s" % (t["requester"], td_code(t["id"]), t["title"], m["display_name"]))
+            self.store.outbox_add(t["id"], None, to, "[%s] Reopened: %s" % (td_code(t["id"]), t["title"]), body,
+                                  auto=True)
+
+        def confirm_created(self, t):
+            """A ticket made in the Ticket System: the requester gets the confirmation too (by e-mail to the contact
+            address when the e-mail of the server is on, else into Bitpack Mail)."""
+            m = self.store.mail_settings()
+            if not (self.address_of(t) and m and m["enabled"]):
+                contact = t["contact"] or ""
+                if not contact.startswith(TD_LOCAL_MAIL):
+                    with self.store.conn:
+                        self.store.conn.execute("UPDATE ticket_desk_tickets SET contact = ? WHERE id = ?",
+                                                (TD_LOCAL_MAIL + "Me" + (" | " + contact if contact else ""), t["id"]))
+                    t = self.store.ticket(t["id"])
+            self.mail_ack(t)
+
+        def mail_resolved(self, t, tag_name, resolution):
+            to = self.target_of(t)
+            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return
+            body = ("Hello %s,\n\nYour ticket %s \"%s\" was resolved (%s).\n\nWhat was done:\n%s\n\nIf the problem is "
+                    "still there, reply to this e-mail and keep %s in the subject.\n\n%s" % (
+                        t["requester"], td_code(t["id"]), t["title"], tag_name, resolution, td_code(t["id"]),
+                        m["display_name"]))
+            self.store.outbox_add(t["id"], self.last_event, to, "[%s] Resolved: %s" % (td_code(t["id"]), t["title"]),
+                                  body, auto=True)
+
+        def add_message(self, ticket_id, kind, text, files=(), mail=True):
+            """A message in the ticket's stream: an internal note, a reply to the requester (also sent by e-mail when
+            the e-mail is on), or what the requester answered (written in the requester's name), with its files.
+            The ticket does not move."""
+            if kind not in TD_MESSAGE_KINDS:
+                raise TDError("Unknown kind of message.")
+            if not (text or "").strip() and not files:
+                raise TDError("Write the message first (or attach a file).")
+            t = self.store.ticket(ticket_id)
+            if t["status"] == "Closed":
+                raise TDError("The ticket is closed: reopen it to write in it.")
+            self.check_files(files)
+            if not (text or "").strip():
+                text = "(%d file(s) attached)" % len(files)
+            who = t["requester"] if kind == "from requester" else None
+            done = self._update(ticket_id, kind, text, actor=who)
+            event_id = self.last_event
+            ids = self.attach(ticket_id, event_id, files, who or self.actor())
+            if kind == "to requester" and mail:
+                self.mail_reply(done, event_id, text.strip(), ids)
+            return done
+
+        def add_note(self, ticket_id, note):
+            return self.add_message(ticket_id, "note", note)
+
+        def edit_details(self, ticket_id, title, requester, contact, description, priority, tag_ids):
+            t = self.store.ticket(ticket_id)
+            if t["status"] == "Closed":
+                raise TDError("The ticket is closed: reopen it to change it.")
+            if not (title or "").strip() or not (requester or "").strip():
+                raise TDError("The ticket needs a title and a requester.")
+            store = self.store
+            with store.conn:
+                store.conn.execute("DELETE FROM ticket_desk_ticket_tags WHERE ticket_id = ?", (ticket_id,))
+                for tag_id in tag_ids:
+                    store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
+            what = []
+            if int(priority) != t["priority"]:
+                what.append("priority %s -> %s" % (TD_PRIORITIES[t["priority"]], TD_PRIORITIES[int(priority)]))
+            if title.strip() != t["title"]:
+                what.append("title")
+            return self._update(ticket_id, "edited", ("Changed " + ", ".join(what)) if what else "Details changed",
+                                title=title.strip(), requester=requester.strip(), contact=contact.strip(),
+                                description=description.strip(), priority=int(priority))
+
+        def level_switch_moves(self, level1_enabled, level2_enabled):
+            """When a support level is turned off, its open tickets have to go to the other level: -> [(ticket, level)]"""
+            moves = []
+            for t in self.store.q("SELECT * FROM ticket_desk_tickets WHERE status IN ('Open', 'In progress', 'On hold')"):
+                if t["level"] == 1 and not level1_enabled and level2_enabled:
+                    moves.append((t, 2))
+                elif t["level"] == 2 and not level2_enabled and level1_enabled:
+                    moves.append((t, 1))
+            return moves
+
+        def move_level(self, ticket_id, level, why):
+            t = self.store.ticket(ticket_id)
+            status = "Open" if t["status"] == "In progress" else t["status"]
+            return self._update(ticket_id, "moved", why, level=level, status=status,
+                                assignee_id=self._pick_agent(t["area_id"], level, "auto"))
+
+        # ----- what can be done now (the buttons follow this) ----------------------------------------------
+        def allowed(self, t):
+            """{action: (allowed, why not)} for the ticket as it is."""
+            if t is None:
+                return {}
+            levels = self.levels()
+            st, lvl = t["status"], t["level"]
+            me = self.store.agent_by_name(self.store.settings()["acting_as"])
+            a = {}
+            a["triage"] = (st == "New", "Only a New ticket is triaged.")
+            a["start"] = (st == "Open" and me is not None,
+                          "Choose who you are in 'Acting as' first." if st == "Open" else "Only an Open ticket can be started.")
+            a["assign"] = (st in ("Open", "In progress", "On hold"), "Triage the ticket first." if st == "New"
+                           else "The ticket is finished.")
+            a["area"] = (st in ("Open", "In progress"), "Possible while the ticket is Open or In progress.")
+            a["escalate"] = (st in ("Open", "In progress") and lvl == 1 and 2 in levels,
+                             "Level 2 support is off." if 2 not in levels else "Only a Level 1 ticket (Open or In progress).")
+            a["back_l1"] = (st in ("Open", "In progress") and lvl == 2 and 1 in levels,
+                            "Level 1 support is off." if 1 not in levels else "Only a Level 2 ticket (Open or In progress).")
+            a["back_triage"] = (st in ("Open", "In progress"), "Possible while the ticket is Open or In progress.")
+            a["suspend"] = (st in ("New", "Open", "In progress"), "Not possible while the ticket is %s." % st)
+            a["resume"] = (st == "On hold", "Only a ticket On hold is resumed.")
+            a["resolve"] = (st in TD_OPEN_STATUSES, "The ticket is already %s." % st)
+            a["close"] = (st == "Resolved", "Only a Resolved ticket is closed.")
+            a["reopen"] = (st in ("Resolved", "Closed"), "Only a Resolved or Closed ticket is reopened.")
+            a["note"] = (st != "Closed", "The ticket is closed: reopen it to write in it.")
+            a["edit"] = (st != "Closed", "Reopen the ticket to change it.")
+            return a
+
+
+    # ───────────────────────────────────────── SLA, guidance ────────────────────────────────────────────
+    def td_sla(store, t, settings=None, now=None):
+        """(hours allowed, seconds used, seconds left or None when finished, paused). The clock stops On hold."""
+        now = now or store.now()
+        allowed = store.sla_hours(t["priority"], settings)
+        end = td_parse(t["resolved_at"]) or now
+        used = (end - td_parse(t["created"])).total_seconds() - t["hold_seconds"]
+        paused = t["status"] == "On hold"
+        if paused and t["hold_since"]:
+            used -= (now - td_parse(t["hold_since"])).total_seconds()
+        left = None if t["status"] in ("Resolved", "Closed") else allowed * 3600 - used
+        return allowed, max(0, used), left, paused
+
+
+    def td_sla_text(store, t, settings=None):
+        allowed, used, left, paused = td_sla(store, t, settings)
+        if left is None:
+            return "met" if used <= allowed * 3600 else "missed by " + td_span(used - allowed * 3600)
+        if paused:
+            return "paused, " + (td_span(left) + " left" if left >= 0 else "over by " + td_span(-left))
+        return td_span(left) + " left" if left >= 0 else "OVER by " + td_span(-left)
+
+
+    def td_guidance(store, t):
+        """One sentence: where the ticket is and what has to happen next."""
+        area = store.area(t["area_id"])
+        agent = store.agent(t["assignee_id"])
+        area_name = area["name"] if area else "no area"
+        lvl = "Level %d" % t["level"]
+        st = t["status"]
+        if st == "New":
+            if t["returns"]:
+                return "Sent back to triage: check the area and the level again, then triage it."
+            return "Waiting for triage: choose the area, the priority, the classification and the level."
+        if st == "Open":
+            if agent:
+                return "In the %s queue of %s, given to %s, who has not started yet." % (lvl, area_name, agent["name"])
+            return "In the %s queue of %s: nobody has it yet. Assign it or let someone start work." % (lvl, area_name)
+        if st == "In progress":
+            return "%s is working on it (%s, %s)." % (agent["name"] if agent else "Somebody", lvl, area_name)
+        if st == "On hold":
+            since = td_parse(t["hold_since"])
+            wait = td_span((store.now() - since).total_seconds()) if since else ""
+            return "Suspended for %s: %s. The SLA clock is stopped; resume it when the answer comes." % (wait, t["hold_reason"])
+        tag = store.tag(t["close_tag_id"])
+        if st == "Resolved":
+            return "Resolved (%s). Close it once the requester confirms, or reopen it." % (tag["name"] if tag else "-")
+        return "Closed (%s)." % (tag["name"] if tag else "-")
+
+
+    # ───────────────────────────────────────── the path of a ticket (graph data) ────────────────────────
+    TD_EDGE_KIND = {"escalated": "forward", "triaged": "forward", "resolved": "forward", "closed": "forward",
+                    "logged": "forward", "sent back": "back", "reopened": "reopen", "suspended": "hold",
+                    "resumed": "hold", "moved": "moved"}
+    TD_LOOP_KINDS = ("reassigned", "rerouted", "assigned")
+
+
+    def td_path(store, ticket_id, now=None):
+        """Everything the graphs need about one ticket:
+           steps: [(number, event)] for every event except notes
+           edges: {(from_stage, to_stage): [step numbers]}
+           loops: {stage: [(number, event)]} re-assignments, area changes, start of work inside a stage
+           stays: [(stage, start, end, agent)] one stay per stage visit (the timeline bars)
+           time:  {stage: seconds}, visited: set of stages, current: stage"""
+        now = now or store.now()
+        t = store.ticket(ticket_id)
+        events = store.events(ticket_id)
+        steps, edges, loops, stays = [], {}, {}, []
+        number = 0
+        current, since, agent = None, None, ""
+        for e in events:
+            if e["kind"] in TD_MESSAGE_KINDS:
+                continue
+            number += 1
+            steps.append((number, e))
+            at = td_parse(e["at"])
+            if e["kind"] == "logged":
+                edges.setdefault(("logged", "triage"), []).append(number)
+                current, since, agent = "triage", at, e["to_agent"]
+                continue
+            if e["from_stage"] != e["to_stage"]:
+                edges.setdefault((e["from_stage"], e["to_stage"]), []).append(number)
+                if current is not None:
+                    stays.append((current, since, at, agent))
+                current, since = e["to_stage"], at
+            elif e["kind"] in TD_LOOP_KINDS or e["from_agent"] != e["to_agent"] or e["from_area"] != e["to_area"]:
+                # a new person or a new area inside the same station (a loop on the station in the graph)
+                loops.setdefault(e["to_stage"], []).append((number, e))
+                if e["from_agent"] != e["to_agent"] and current is not None:    # a new person: a new piece of the bar
+                    stays.append((current, since, at, agent))
+                    since = at
+            agent = e["to_agent"]
+        if current is not None:
+            end = td_parse(t["closed_at"]) if current == "closed" else now
+            stays.append((current, since, end or now, agent))
+        time = {}
+        for stage, start, end, _a in stays:
+            if stage != "closed":
+                time[stage] = time.get(stage, 0) + max(0, (end - start).total_seconds())
+        visited = {"logged"} | {s for s, _a, _b, _c in stays}
+        return {"ticket": t, "steps": steps, "edges": edges, "loops": loops, "stays": stays, "time": time,
+                "visited": visited, "current": td_stage(t["status"], t["level"]), "notes":
+                [e for e in events if e["kind"] in TD_MESSAGE_KINDS]}
+
+
+    def td_overview(store, days=30):
+        """The whole desk: open tickets per stage, transitions in the last days, the suspended ones and the counters."""
+        tickets = store.tickets()
+        counts = {s: 0 for s in TD_STAGES}
+        for t in tickets:
+            counts[td_stage(t["status"], t["level"])] += 1
+        counts["logged"] = sum(1 for t in tickets if td_parse(t["created"]) >= store.now() - dt.timedelta(days=days))
+        edges = {}
+        for e in store.all_events(store.now() - dt.timedelta(days=days)):
+            if e["kind"] == "logged":
+                edges[("logged", "triage")] = edges.get(("logged", "triage"), 0) + 1
+            elif e["from_stage"] != e["to_stage"]:
+                key = (e["from_stage"], e["to_stage"])
+                edges[key] = edges.get(key, 0) + 1
+        open_t = [t for t in tickets if t["status"] in TD_OPEN_STATUSES]
+        settings = store.settings()
+        overdue = [t for t in open_t if (td_sla(store, t, settings)[2] or 0) < 0]
+        hold = {}
+        for t in open_t:
+            if t["status"] == "On hold":
+                hold[t["hold_reason"]] = hold.get(t["hold_reason"], 0) + 1
+        return {"counts": counts, "edges": edges, "open": len(open_t), "overdue": len(overdue), "hold": hold,
+                "sent_back": sum(1 for t in open_t if t["returns"]), "reassigned": sum(1 for t in open_t if t["reassignments"]),
+                "reopened": sum(1 for t in open_t if t["reopens"]), "days": days}
+
+
+    # ───────────────────────────────────────── e-mail: the support mailbox ──────────────────────────────
+    def td_size(n):
+        return "%d B" % n if n < 1024 else ("%.0f KB" % (n / 1024.0) if n < 1024 * 1024 else "%.1f MB" % (n / 1048576.0))
+
+
+    def td_html_text(html):
+        """The text of an HTML e-mail (paragraphs and line breaks kept, scripts and styles left out)."""
+        from html.parser import HTMLParser
+
+        class Reader(HTMLParser):
+            def __init__(self):
+                HTMLParser.__init__(self)
+                self.parts, self.skip = [], 0
+
+            def handle_starttag(self, tag, attrs):
+                if tag in ("script", "style", "head"):
+                    self.skip += 1
+                elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "table"):
+                    self.parts.append("\n")
+
+            def handle_endtag(self, tag):
+                if tag in ("script", "style", "head") and self.skip:
+                    self.skip -= 1
+                elif tag in ("p", "div", "tr", "table"):
+                    self.parts.append("\n")
+
+            def handle_data(self, data):
+                if not self.skip:
+                    self.parts.append(data)
+        reader = Reader()
+        try:
+            reader.feed(html)
+        except Exception:
+            return re.sub(r"<[^>]+>", " ", html)
+        text = "".join(reader.parts).replace("\xa0", " ")
+        return re.sub(r"\n\s*\n\s*\n+", "\n\n", text).strip()
+
+
+    def td_mail_text(msg):
+        body = msg.get_body(preferencelist=("plain", "html"))
+        if body is None:
+            return body, ""
+        try:
+            content = body.get_content()
+        except (LookupError, ValueError):
+            content = (body.get_payload(decode=True) or b"").decode("utf-8", "replace")
+        if body.get_content_type() == "text/html":
+            content = td_html_text(content)
+        return body, content.replace("\r\n", "\n").strip()[:20000]
+
+
+    def td_mail_files(msg, body):
+        """[(name, bytes)] of the e-mail's attachments and pictures; [names] of the ones too large."""
+        files, too_large, number = [], [], 0
+        for part in msg.walk():
+            if part.is_multipart() or part is body:
+                continue
+            name = part.get_filename()
+            if not name and part.get_content_disposition() != "attachment" and part.get_content_maintype() != "image":
+                continue
+            number += 1
+            data = part.get_payload(decode=True) or b""
+            name = os.path.basename(name or "picture%d.%s" % (number, part.get_content_subtype() or "bin"))
+            if len(data) > TD_MAX_FILE:
+                too_large.append("%s (%s)" % (name, td_size(len(data))))
+                continue
+            if data:
+                files.append((name, data))
+        return files, too_large
+
+
+    def td_strip_quote(text):
+        """A reply without the quoted e-mail under it."""
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            s = line.strip()
+            if re.match(r"^(On .+wrote:|Pe .+a scris:|În .+a scris:|-+ ?Original Message ?-+|-+ ?Mesaj original ?-+|"
+                        r"From: .+|De la: .+|_{10,})$", s, re.I) and i > 0:
+                return "\n".join(lines[:i]).strip()
+        kept = [line for line in lines if not line.startswith(">")]
+        return "\n".join(kept).strip()
+
+
+    def td_is_automatic(msg, sender):
+        """An automatic e-mail (out of office, delivery failure, a list): it gets no confirmation back."""
+        if str(msg.get("Auto-Submitted", "no")).lower() not in ("", "no"):
+            return True
+        if str(msg.get("Precedence", "")).lower() in ("bulk", "junk", "list") or msg.get("List-Id"):
+            return True
+        if msg.get("X-Autoreply") or msg.get("X-Autorespond"):
+            return True
+        return bool(re.match(r"^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@", sender or "", re.I))
+
+
+    def td_mail_import(store, desk, m, raw):
+        """One e-mail of the mailbox: a reply to a ticket ([T-00012] in its subject) or a new ticket.
+        -> "new" / "reply" / "skipped" / "seen" """
+        import email
+        import email.policy
+        import hashlib
+        from email.utils import parseaddr, formataddr
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        message_id = str(msg.get("Message-ID", "")).strip() or "sha1:" + hashlib.sha1(raw).hexdigest()
+        if store.mail_seen(message_id):
+            return "seen"
+        name, sender = parseaddr(str(msg.get("From", "")))
+        if not sender or sender.lower() == m["address"].lower() or td_is_automatic(msg, sender):
+            store.mail_seen_add(message_id, None)                     # (out of office, delivery failure, a list)
+            return "skipped"
+        subject = " ".join(str(msg.get("Subject", "")).split()) or "(no subject)"
+        body, text = td_mail_text(msg)
+        files, too_large = td_mail_files(msg, body)
+        if too_large:
+            text += "\n\n[Not kept, too large: %s]" % ", ".join(too_large)
+        name = name or sender
+        contact = formataddr((name, sender)) if name != sender else sender
+        return td_ticket_from_mail(store, desk, m, message_id, name, contact, subject, text, files)
+
+
+    def td_ticket_from_mail(store, desk, m, message_id, name, contact, subject, text, files):
+        """A message to the support: an answer to a ticket ([T-00012] in its subject) or a new ticket. -> "new" /
+        "reply" """
+        found = re.search(r"\bT-(\d{1,7})\b", subject)
+        ticket = store.ticket(int(found.group(1))) if found else None
+        if ticket is not None and ticket["status"] != "Closed":
+            answer = td_strip_quote(text) or text
+            desk.add_message(ticket["id"], "from requester", answer or "(no text)", files, mail=False)
+            if ticket["status"] == "On hold":
+                desk.resume(ticket["id"], "The requester answered by e-mail")
+            elif ticket["status"] == "Resolved":                    # not solved after all: back to the support
+                desk.reopen(ticket["id"], "The requester answered after the resolution: %s" % (
+                    answer[:300] or "(no text)"))
+                desk.mail_reopened(store.ticket(ticket["id"]))
+            store.mail_seen_add(message_id, ticket["id"])
+            return "reopened" if ticket["status"] == "Resolved" else "reply"
+        title = re.sub(r"^\s*((re|fw|fwd|tr|aw)\s*:\s*)+", "", subject, flags=re.I).strip() or subject
+        if ticket is not None:                                          # a closed ticket: a new one, linked to it
+            text = "Follow-up of %s (closed).\n\n%s" % (td_code(ticket["id"]), text)
+        desk.check_files(files)
+        t = desk.create(title[:200], name, text, contact, files=files, actor="E-mail")
+        desk.mail_ack(t)
+        desk.mail_team(t)
+        store.mail_seen_add(message_id, t["id"])
+        return "new"
+
+
+    def td_local_mail(store, desk):
+        """The messages written in Bitpack Mail (Mail Express) to the support address, not taken yet: tickets or
+        answers. Only the database: no server, quick (it runs in the window's loop). -> {"new": n, "replies": n}"""
+        import base64
+        import getpass
+        result = {"new": 0, "replies": 0}
+        m = store.mail_settings()
+        if not m or "@" not in (m["address"] or ""):
+            return result
+        tables = {r["name"] for r in store.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "emails" not in tables:
+            return result
+        rows = store.q("SELECT id, from_addr, to_addr, subject, body FROM emails WHERE folder = 'Sent Items' AND "
+                       "lower(to_addr) LIKE ? ORDER BY id", ("%" + m["address"].lower() + "%",))
+        for row in rows:
+            message_id = "bitpack-mail:%d" % row["id"]
+            if store.mail_seen(message_id):
+                continue
+            files = []
+            if "email_attachments" in tables:
+                for a in store.q("SELECT file_name, file_content, is_binary FROM email_attachments WHERE email_id = ? "
+                                 "ORDER BY id", (row["id"],)):
+                    content = a["file_content"] or ""
+                    try:
+                        data = base64.b64decode(content) if a["is_binary"] else content.encode("utf-8")
+                    except (ValueError, TypeError):
+                        data = content.encode("utf-8")
+                    if len(data) <= TD_MAX_FILE:
+                        files.append((a["file_name"] or "file", data))
+            sender = (row["from_addr"] or "Me").strip()
+            try:
+                name = getpass.getuser() if sender.lower() == "me" else sender
+            except Exception:
+                name = sender
+            subject = " ".join((row["subject"] or "").split()) or "(no subject)"
+            try:
+                done = td_ticket_from_mail(store, desk, m, message_id, name, TD_LOCAL_MAIL + sender, subject,
+                                           (row["body"] or "").strip(), files)
+            except TDError:
+                store.mail_seen_add(message_id, None)
+                continue
+            result["new" if done == "new" else "replies"] += 1
+            seen = store.one("SELECT ticket_id FROM ticket_desk_mail_seen WHERE message_id = ?", (message_id,))
+            if seen and seen["ticket_id"]:
+                result.setdefault("tickets", []).append((done, seen["ticket_id"]))
+        return result
+
+
+    def td_imap_open(m):
+        import imaplib
+        if m["imap_ssl"]:
+            box = imaplib.IMAP4_SSL(m["imap_host"], int(m["imap_port"] or 993), timeout=30)
+        else:
+            box = imaplib.IMAP4(m["imap_host"], int(m["imap_port"] or 143), timeout=30)
+            try:
+                box.starttls()
+            except Exception:
+                pass
+        box.login(m["imap_user"] or m["address"], m["imap_password"])
+        typ, _data = box.select(m["imap_folder"] or "INBOX")
+        if typ != "OK":
+            box.logout()
+            raise RuntimeError("the folder %s was not found in the mailbox" % (m["imap_folder"] or "INBOX"))
+        return box
+
+
+    def td_smtp_open(m):
+        import smtplib
+        import ssl
+        port = int(m["smtp_port"] or 465)
+        if m["smtp_security"] == "ssl":
+            server = smtplib.SMTP_SSL(m["smtp_host"], port, timeout=30, context=ssl.create_default_context())
+        else:
+            server = smtplib.SMTP(m["smtp_host"], port, timeout=30)
+            if m["smtp_security"] == "starttls":
+                server.ehlo()
+                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+        if m["smtp_user"] or m["smtp_password"]:
+            server.login(m["smtp_user"] or m["imap_user"] or m["address"], m["smtp_password"])
+        return server
+
+
+    def td_mail_build(store, m, row):
+        import mimetypes
+        from email.message import EmailMessage
+        from email.utils import formataddr, formatdate, make_msgid
+        msg = EmailMessage()
+        msg["From"] = formataddr((m["display_name"], m["address"]))
+        msg["To"] = row["to_addr"]
+        msg["Subject"] = row["subject"]
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain=m["address"].split("@")[-1] or None)
+        if row["auto"]:
+            msg["Auto-Submitted"] = "auto-replied"
+        if row["ticket_id"]:
+            msg["X-Bitpack-Ticket"] = td_code(row["ticket_id"])
+        msg.set_content(row["body"])
+        for attachment_id in [int(i) for i in row["attachment_ids"].split(",") if i.strip()]:
+            a = store.attachment(attachment_id)
+            if a is None:
+                continue
+            kind = (mimetypes.guess_type(a["name"])[0] or "application/octet-stream").split("/", 1)
+            msg.add_attachment(bytes(a["data"]), maintype=kind[0], subtype=kind[1], filename=a["name"])
+        return msg
+
+
+    def td_mail_cycle(db_path, mode="cycle", settings=None):
+        """One pass on the support mailbox: the new e-mails become tickets or messages, then the e-mails waiting
+        in the outbox are sent. Runs in its own thread with its own connection; it never touches a window."""
+        if mode == "test":
+            m = settings
+            lines = []
+            try:
+                box = td_imap_open(m)
+                typ, data = box.search(None, "UNSEEN")
+                box.logout()
+                lines.append("Incoming (IMAP): connected, %d unread e-mail(s) in %s." % (
+                    len(data[0].split()) if typ == "OK" and data and data[0] else 0, m["imap_folder"] or "INBOX"))
+            except Exception as exc:
+                lines.append("Incoming (IMAP): %s" % (exc or type(exc).__name__))
+            try:
+                server = td_smtp_open(m)
+                server.quit()
+                lines.append("Outgoing (SMTP): connected and logged in.")
+            except Exception as exc:
+                lines.append("Outgoing (SMTP): %s" % (exc or type(exc).__name__))
+            return {"test": "\n".join(lines)}
+        store = TDStore(db_path)
+        result = {"new": 0, "replies": 0, "sent": 0, "failed": 0, "errors": []}
+        try:
+            m = store.mail_settings()
+            if not m or not m["enabled"]:
+                result["off"] = True
+                return result
+            desk = TDDesk(store)
+            if m["imap_host"] and mode == "cycle":
+                try:
+                    box = td_imap_open(m)
+                    try:
+                        typ, data = box.search(None, "UNSEEN")
+                        for number in (data[0].split() if typ == "OK" and data and data[0] else [])[:50]:
+                            typ, parts = box.fetch(number, "(BODY.PEEK[])")
+                            raw = next((p[1] for p in parts or () if isinstance(p, tuple)), None)
+                            if raw is None:
+                                continue
+                            try:
+                                done = td_mail_import(store, desk, m, raw)
+                            except TDError as exc:
+                                result["errors"].append("an e-mail was not imported: %s" % exc)
+                                continue
+                            box.store(number, "+FLAGS", "\\Seen")
+                            if done == "skipped":
+                                result["skipped"] = result.get("skipped", 0) + 1
+                            elif done == "new":
+                                result["new"] += 1
+                            elif done in ("reply", "reopened"):
+                                result["replies"] += 1
+                    finally:
+                        try:
+                            box.logout()
+                        except Exception:
+                            pass
+                except Exception as exc:
+                    result["errors"].append("IMAP: %s" % (exc or type(exc).__name__))
+            pending = store.outbox_pending()
+            if pending and m["smtp_host"]:
+                try:
+                    server = td_smtp_open(m)
+                except Exception as exc:
+                    server = None
+                    result["errors"].append("SMTP: %s" % (exc or type(exc).__name__))
+                if server is not None:
+                    for row in pending:
+                        try:
+                            server.send_message(td_mail_build(store, m, row))
+                            store.outbox_result(row["id"])
+                            result["sent"] += 1
+                        except Exception as exc:
+                            store.outbox_result(row["id"], str(exc) or type(exc).__name__)
+                            result["failed"] += 1
+                    try:
+                        server.quit()
+                    except Exception:
+                        pass
+            elif pending:
+                result["errors"].append("SMTP: no server set, %d e-mail(s) wait" % len(pending))
+            result["waiting"] = len(store.outbox_pending())
+            store.save_mail_settings(last_check=td_stamp(store.now()), last_error="; ".join(result["errors"])[:500])
+            return result
+        finally:
+            store.close()
+
+
+    def td_mail_worker(db_path, mode, out_queue, settings=None):
+        """The thread of the e-mail: its result goes into the queue, the window reads it (no widget here)."""
+        try:
+            result = td_mail_cycle(db_path, mode, settings)
+        except Exception as exc:
+            result = {"errors": ["%s: %s" % (type(exc).__name__, exc)]}
+        out_queue.put(result)
+
+    # ───────────────────────────────────────── export ───────────────────────────────────────────────────
+    def td_export_xlsx(store, path, tickets):
+        """Two sheets: the tickets shown in the list, and every event of those tickets."""
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill, Alignment
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Tickets"
+        head = ["Ticket", "Title", "Requester", "Contact", "Area", "Priority", "Status", "Level", "Assignee",
+                "Classification", "Closing tag", "Resolution", "Created", "Resolved", "Closed", "Time on hold",
+                "Escalations", "Sent back", "Re-assignments", "Suspended", "Reopened", "SLA"]
+        ws.append(head)
+        settings = store.settings()
+        for t in tickets:
+            tags = ", ".join(x["name"] for x in store.ticket_tags(t["id"]))
+            ws.append([td_code(t["id"]), t["title"], t["requester"], t["contact"], t["area_name"] or "",
+                       TD_PRIORITIES.get(t["priority"], ""), t["status"], ("Level %d" % t["level"]) if t["level"] else "",
+                       t["assignee_name"] or "", tags, t["close_tag_name"] or "", t["resolution"], t["created"],
+                       t["resolved_at"] or "", t["closed_at"] or "", td_span(t["hold_seconds"]), t["escalations"],
+                       t["returns"], t["reassignments"], t["holds"], t["reopens"], td_sla_text(store, t, settings)])
+        ev = wb.create_sheet("History")
+        ev.append(["Ticket", "When", "Who", "What", "From", "To", "Person before", "Person after", "Area before",
+                   "Area after", "Note"])
+        for t in tickets:
+            for e in store.events(t["id"]):
+                ev.append([td_code(t["id"]), e["at"], e["actor"], e["kind"], TD_STAGE_NAMES.get(e["from_stage"], ""),
+                           TD_STAGE_NAMES.get(e["to_stage"], ""), e["from_agent"], e["to_agent"], e["from_area"],
+                           e["to_area"], e["note"]])
+        for sheet in (ws, ev):
+            for cell in sheet[1]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="000080")
+                cell.alignment = Alignment(vertical="center")
+            sheet.freeze_panes = "A2"
+            for column in sheet.columns:
+                width = max(len(str(c.value or "")) for c in column[:200])
+                sheet.column_dimensions[column[0].column_letter].width = min(60, max(9, width + 2))
+        wb.save(path)
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    # TICKET DESK 95 - the window
+    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+    # Bitpack Desktop asks only for the e-mail part (no window): it makes the tickets while this tool is closed
+    _w95_engine_wanted = globals().get("w95_ticket_engine_wanted")
+    if isinstance(_w95_engine_wanted, dict):
+        _w95_engine_wanted.update(TDStore=TDStore, TDDesk=TDDesk, TDError=TDError, td_local_mail=td_local_mail,
+                                  td_mail_worker=td_mail_worker, db_path=TD_DB_PATH)
+        return
+
+    import tkinter.font as tkfont
+
+    TD_FACE, TD_SHADOW, TD_LIGHT, TD_NAVY, TD_WHITE, TD_BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#ffffff", "#000000"
+    TD_FONT = ("MS Sans Serif", 8)
+    TD_FONT_B = ("MS Sans Serif", 8, "bold")
+    TD_FONT_BIG = ("MS Sans Serif", 10, "bold")
+    TD_PRIORITY_COLOURS = {1: "#c00000", 2: "#d06000", 3: TD_BLACK, 4: TD_SHADOW}
+    TD_EDGE_COLOURS = {"forward": TD_NAVY, "back": "#c00000", "reopen": "#d07000", "hold": "#800080", "moved": TD_SHADOW}
+    TD_LANE_COLOURS = {"triage": "#ffffa0", "l1": "#a0c8ff", "l2": "#7090ff", "hold": "#e0a0e0", "resolved": "#a0e0a0",
+                       "closed": "#c8c8c8"}
+    TD_VIEWS = [("open", "All open"), ("triage", "New - to triage"), ("l1", "Level 1"), ("l2", "Level 2"),
+                ("hold", "On hold (suspended)"), ("answer", "Requester wrote (to answer)"), ("sent_back", "Sent back"), ("reassigned", "Re-assigned"),
+                ("reopened", "Reopened"), ("overdue", "Over SLA"), ("mine", "My tickets"), ("unassigned", "Unassigned"),
+                ("resolved", "Resolved"), ("closed", "Closed"), ("all", "All tickets")]
+
+
+    def td_button(parent, text, command, width=None, bold=False):
+        b = tk.Button(parent, text=text, command=command, font=TD_FONT_B if bold else TD_FONT, bg=TD_FACE, fg=TD_BLACK,
+                      activebackground=TD_FACE, relief="raised", bd=2, highlightthickness=0, takefocus=0, padx=5, pady=1,
+                      disabledforeground=TD_SHADOW)
+        if width:
+            b.config(width=width)
+        return b
+
+
+    def td_label(parent, text="", **kw):
+        opts = dict(text=text, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, anchor="w")
+        opts.update(kw)
+        return tk.Label(parent, **opts)
+
+
+    def td_entry(parent, width=30, value=""):
+        e = tk.Entry(parent, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, relief="sunken", bd=2, highlightthickness=0,
+                     width=width, insertbackground=TD_BLACK)
+        e.insert(0, value or "")
+        return e
+
+
+    def td_text(parent, width=50, height=5, value=""):
+        frame = tk.Frame(parent, bg=TD_FACE)
+        t = tk.Text(frame, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, relief="sunken", bd=2, highlightthickness=0,
+                    width=width, height=height, wrap="word", insertbackground=TD_BLACK, undo=True)
+        sb = td_scrollbar(frame, "vertical", t.yview)
+        t.config(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        t.pack(side="left", fill="both", expand=True)
+        t.insert("1.0", value or "")
+        return frame, t
+
+
+    def td_spin(parent, lo, hi, value, width=6):
+        s = tk.Spinbox(parent, from_=lo, to=hi, increment=1, width=width, font=TD_FONT, bg=TD_WHITE, relief="sunken",
+                       bd=2, buttonbackground=TD_FACE, highlightthickness=0, justify="right")
+        s.delete(0, "end")
+        s.insert(0, ("%g" % value))
+        return s
+
+
+    def td_checkbox(parent, text, variable, command=None):
+        return tk.Checkbutton(parent, text=text, variable=variable, font=TD_FONT, bg=TD_FACE, activebackground=TD_FACE,
+                              selectcolor=TD_WHITE, highlightthickness=0, takefocus=0, anchor="w", command=command,
+                              disabledforeground=TD_SHADOW)
+
+
+    def td_radio(parent, text, variable, value, command=None):
+        return tk.Radiobutton(parent, text=text, variable=variable, value=value, font=TD_FONT, bg=TD_FACE,
+                              activebackground=TD_FACE, selectcolor=TD_WHITE, highlightthickness=0, takefocus=0,
+                              anchor="w", command=command, disabledforeground=TD_SHADOW)
+
+
+    def td_scrollbar(parent, orient, command):
+        return tk.Scrollbar(parent, orient=orient, command=command, bg=TD_FACE, troughcolor="#dfdfdf",
+                            activebackground=TD_FACE, bd=1, relief="raised", highlightthickness=0, width=16)
+
+
+    def td_group(parent, text):
+        return tk.LabelFrame(parent, text=text, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, bd=2, relief="groove", padx=6,
+                             pady=4)
+
+
+    def td_listbox(parent, height=10, width=30, multiple=False):
+        frame = tk.Frame(parent, bg=TD_FACE)
+        lb = tk.Listbox(frame, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, relief="sunken", bd=2, highlightthickness=0,
+                        selectbackground=TD_NAVY, selectforeground=TD_WHITE, activestyle="none", height=height,
+                        width=width, exportselection=False, selectmode="multiple" if multiple else "browse")
+        sb = td_scrollbar(frame, "vertical", lb.yview)
+        lb.config(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        lb.pack(side="left", fill="both", expand=True)
+        return frame, lb
+
+
+    def td_modal(win):
+        def grab():
+            try:
+                if win.winfo_exists() and win.winfo_viewable():
+                    win.grab_set()
+                    win.focus_force()
+                elif win.winfo_exists():
+                    win.after(80, grab)
+            except tk.TclError:
+                pass
+        win.after(120, grab)
+
+
+    def td_dialog(parent, title):
+        win = W95Toplevel(parent)
+        win.title(title)
+        win.configure(bg=TD_FACE)
+        win.resizable(False, False)
+        body = tk.Frame(win, bg=TD_FACE, padx=12, pady=10)
+        body.pack(fill="both", expand=True)
+        return win, body
+
+
+    def td_buttons(body, row, ok_text, ok, cancel, columnspan=2):
+        bar = tk.Frame(body, bg=TD_FACE)
+        bar.grid(row=row, column=0, columnspan=columnspan, sticky="e", pady=(10, 0))
+        td_button(bar, ok_text, ok, width=12, bold=True).pack(side="left", padx=3)
+        td_button(bar, "Cancel", cancel, width=10).pack(side="left", padx=3)
+        return bar
+
+
+    def td_text_colour(hex_colour):
+        try:
+            c = hex_colour.lstrip("#")
+            r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+            return TD_BLACK if r * 0.299 + g * 0.587 + b * 0.114 > 140 else TD_WHITE
+        except (ValueError, IndexError):
+            return TD_BLACK
+
+
+    class TDCombo(tk.Frame):
+        """A Windows 95 drop-down list of (label, value) pairs."""
+
+        def __init__(self, parent, items, value=None, command=None, width=24):
+            tk.Frame.__init__(self, parent, bg=TD_WHITE, bd=2, relief="sunken")
+            self.items = list(items)
+            self.command = command
+            self.value = None
+            self.label = tk.Label(self, text="", bg=TD_WHITE, fg=TD_BLACK, font=TD_FONT, anchor="w", width=width, padx=2)
+            self.label.pack(side="left", fill="x", expand=True)
+            self._pixel = tk.PhotoImage(master=self, width=1, height=1)
+            marlett = "Marlett" in tkfont.families(self)
+            self.button = tk.Button(self, text="6" if marlett else "v", font=("Marlett", 8) if marlett else TD_FONT_B,
+                                    image=self._pixel, compound="center", width=13, height=13, padx=0, pady=0, bg=TD_FACE,
+                                    activebackground=TD_FACE, bd=2, relief="raised", highlightthickness=0, takefocus=0,
+                                    command=self.open)
+            self.button.pack(side="right")
+            self.label.bind("<Button-1>", lambda e: self.open())
+            self.set(value if value is not None or not self.items else self.items[0][1])
+
+        def set_items(self, items, value=None):
+            self.items = list(items)
+            values = [v for _l, v in self.items]
+            self.set(value if value in values else (values[0] if values else None))
+
+        def get(self):
+            return self.value
+
+        def set(self, value):
+            self.value = value
+            label = next((l for l, v in self.items if v == value), "")
+            self.label.config(text=label)
+
+        def open(self):
+            if str(self.button.cget("state")) == "disabled":
+                return
+            menu = tk.Menu(self, tearoff=0, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, activebackground=TD_NAVY,
+                           activeforeground=TD_WHITE)
+            for label, value in self.items:
+                menu.add_command(label=label, command=lambda v=value: self.choose(v))
+            menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
+
+        def choose(self, value):
+            self.set(value)
+            if self.command:
+                self.command(value)
+
+        def enable(self, on):
+            self.button.config(state="normal" if on else "disabled")
+            self.label.config(fg=TD_BLACK if on else TD_SHADOW)
+
+
+    # ───────────────────────────────────────── the ticket list (a Windows 95 list view) ─────────────────
+    class TDTable(tk.Frame):
+        ROW_H, HEAD_H = 19, 20
+
+        def __init__(self, parent, columns, on_select, on_double=None):
+            """columns: [(key, title, width, align)]; width 0 = takes the remaining room."""
+            tk.Frame.__init__(self, parent, bg=TD_FACE, bd=2, relief="sunken")
+            self.columns = columns
+            self.on_select, self.on_double = on_select, on_double
+            self.rows, self.keys = [], []
+            self.selected = None
+            self.sort_key, self.sort_rev = None, False
+            self.top = 0
+            self.font = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1])
+            self.canvas = tk.Canvas(self, bg=TD_WHITE, highlightthickness=0, bd=0, takefocus=1)
+            self.vbar = td_scrollbar(self, "vertical", self._scroll)
+            self.vbar.pack(side="right", fill="y")
+            self.canvas.pack(side="left", fill="both", expand=True)
+            self.canvas.bind("<Configure>", lambda e: self.draw())
+            self.canvas.bind("<Button-1>", self._click)
+            self.canvas.bind("<Double-Button-1>", self._double)
+            self.canvas.bind("<MouseWheel>", lambda e: self._scroll("scroll", -1 if e.delta > 0 else 1, "units"))
+            self.canvas.bind("<Button-4>", lambda e: self._scroll("scroll", -1, "units"))
+            self.canvas.bind("<Button-5>", lambda e: self._scroll("scroll", 1, "units"))
+            self.canvas.bind("<Up>", lambda e: self.move(-1))
+            self.canvas.bind("<Down>", lambda e: self.move(1))
+            self.canvas.bind("<Prior>", lambda e: self.move(-self.visible()))
+            self.canvas.bind("<Next>", lambda e: self.move(self.visible()))
+
+        def widths(self):
+            total = max(100, self.canvas.winfo_width())
+            fixed = sum(w for _k, _t, w, _a in self.columns if w)
+            flex = max(80, total - fixed)
+            return [w or flex for _k, _t, w, _a in self.columns]
+
+        def visible(self):
+            return max(1, (self.canvas.winfo_height() - self.HEAD_H) // self.ROW_H)
+
+        def set_rows(self, rows, keep=True):
+            """rows: [(key, {column: (text, colour)}, sort_values)]"""
+            self.rows = rows
+            if self.sort_key:
+                index = [k for k, _t, _w, _a in self.columns].index(self.sort_key)
+                self.rows.sort(key=lambda r: r[2][index], reverse=self.sort_rev)
+            self.keys = [r[0] for r in self.rows]
+            if not keep or self.selected not in self.keys:
+                self.selected = None
+            self.top = max(0, min(self.top, len(self.rows) - self.visible()))
+            self.draw()
+
+        def select(self, key, notify=True):
+            self.selected = key
+            if key in self.keys:
+                i = self.keys.index(key)
+                if i < self.top:
+                    self.top = i
+                elif i >= self.top + self.visible():
+                    self.top = i - self.visible() + 1
+            self.draw()
+            if notify:
+                self.on_select(key)
+
+        def move(self, step):
+            if not self.keys:
+                return "break"
+            i = self.keys.index(self.selected) if self.selected in self.keys else -1
+            self.select(self.keys[max(0, min(len(self.keys) - 1, i + step))])
+            return "break"
+
+        def _scroll(self, *args):
+            if args[0] == "moveto":
+                self.top = int(float(args[1]) * max(1, len(self.rows)))
+            else:
+                step = int(args[1]) * (self.visible() if args[2] == "pages" else 3)
+                self.top += step
+            self.top = max(0, min(self.top, len(self.rows) - self.visible()))
+            self.draw()
+
+        def _row_at(self, event):
+            if event.y < self.HEAD_H:
+                return None
+            i = self.top + (event.y - self.HEAD_H) // self.ROW_H
+            return self.keys[i] if 0 <= i < len(self.keys) else None
+
+        def _click(self, event):
+            self.canvas.focus_set()
+            if event.y < self.HEAD_H:
+                x = 0
+                for (key, _t, _w, _a), w in zip(self.columns, self.widths()):
+                    if x <= event.x < x + w:
+                        self.sort_rev = not self.sort_rev if self.sort_key == key else False
+                        self.sort_key = key
+                        self.set_rows(self.rows)
+                        return
+                    x += w
+                return
+            key = self._row_at(event)
+            if key is not None:
+                self.select(key)
+
+        def _double(self, event):
+            key = self._row_at(event)
+            if key is not None and self.on_double:
+                self.on_double(key)
+
+        def fit(self, text, width):
+            if self.font.measure(text) <= width:
+                return text
+            while text and self.font.measure(text + "...") > width:
+                text = text[:-1]
+            return text + "..."
+
+        def draw(self):
+            c = self.canvas
+            c.delete("all")
+            widths = self.widths()
+            cw = max(100, c.winfo_width())
+            x = 0
+            for (key, title, _w, align), w in zip(self.columns, widths):
+                c.create_rectangle(x, 0, x + w, self.HEAD_H, fill=TD_FACE, outline="")
+                c.create_line(x, self.HEAD_H - 1, x, 0, x + w - 1, 0, fill=TD_LIGHT)
+                c.create_line(x, self.HEAD_H - 1, x + w - 1, self.HEAD_H - 1, x + w - 1, 0, fill=TD_SHADOW)
+                mark = (" v" if self.sort_rev else " ^") if key == self.sort_key else ""
+                c.create_text(x + 5, self.HEAD_H // 2, text=self.fit(title + mark, w - 8), anchor="w", font=TD_FONT)
+                x += w
+            y = self.HEAD_H
+            for key, cells, _sort in self.rows[self.top:self.top + self.visible() + 1]:
+                selected = key == self.selected
+                if selected:
+                    c.create_rectangle(0, y, cw, y + self.ROW_H, fill=TD_NAVY, outline="")
+                x = 0
+                for (ckey, _t, _w, align), w in zip(self.columns, widths):
+                    text, colour = cells.get(ckey, ("", TD_BLACK))
+                    tx = x + w - 5 if align == "e" else x + 5
+                    c.create_text(tx, y + self.ROW_H // 2, text=self.fit(text, w - 10), anchor=align, font=TD_FONT,
+                                  fill=TD_WHITE if selected else colour)
+                    x += w
+                y += self.ROW_H
+            if not self.rows:
+                c.create_text(cw // 2, self.HEAD_H + 30, text="No tickets in this view.", font=TD_FONT, fill=TD_SHADOW)
+            total = max(1, len(self.rows))
+            self.vbar.set(self.top / float(total), min(1.0, (self.top + self.visible()) / float(total)))
+
+
+    # ───────────────────────────────────────── the main window ──────────────────────────────────────────
+    class TDApp(object):
+        COLUMNS = [("code", "Ticket", 70, "w"), ("prio", "Priority", 62, "w"), ("title", "Title", 0, "w"),
+                   ("req", "Requester", 100, "w"), ("area", "Area", 110, "w"), ("stage", "Where", 76, "w"),
+                   ("status", "Status", 78, "w"), ("agent", "Assigned to", 96, "w"), ("msgs", "Msgs", 44, "e"),
+                   ("age", "Age", 58, "e"),
+                   ("sla", "SLA", 112, "w")]
+        ACTIONS = [("triage", "Triage..."), ("start", "Start work"), ("assign", "Assign..."), ("area", "Change area..."),
+                   ("escalate", "Escalate..."), ("back", "Send back..."), ("suspend", "Suspend..."), ("resume", "Resume"),
+                   ("resolve", "Resolve..."), ("close", "Close"), ("reopen", "Reopen..."), ("note", "Message..."),
+                   ("edit", "Edit...")]
+        TABS = [("stream", "Stream"), ("flow", "Flow"), ("timeline", "Timeline"), ("history", "History"),
+                ("overview", "Desk overview")]
+        STREAM_COLOURS = {"from requester": ("#ffffff", TD_SHADOW), "to requester": ("#dce8ff", TD_NAVY),
+                          "note": ("#fff6c0", "#a08000")}
+
+        def __init__(self, root, store=None):
+            self.root = root
+            self.store = store or TDStore()
+            self.desk = TDDesk(self.store)
+            self.app = W95App(root, TD_APP_NAME, self.on_close, 1400, 900, (1080, 640), ("#000080", "#ff4040"))
+            self.view = self.store.settings().get("last_view") or "open"
+            self.tab = "stream"
+            self.current = None
+            self.msg_summary = {}
+            self._stream_state = None
+            self.tickets = []
+            self.hover_items = {}
+            root.report_callback_exception = self.on_error
+            self.build_menus()
+            self.build_toolbar()
+            self.build_body()
+            self.st_count = self.app.status_field("", 18)
+            self.st_levels = self.app.status_field("", 24)
+            self.st_mail = self.app.status_field("", 30)
+            self.st_mail.bind("<Double-Button-1>", lambda e: self.mail_check_now())
+            root.bind("<Control-n>", lambda e: self.new_ticket())
+            root.bind("<Control-N>", lambda e: self.new_ticket())
+            root.bind("<F5>", lambda e: self.reload())
+            root.bind("<Control-f>", lambda e: (self.search.focus_set(), "break")[1])
+            self.reload()
+            self._tick()
+            self._mail_start()
+
+        # ═════════════════════════════════════ building ══════════════════════════════════════════════════
+        def build_menus(self):
+            a = self.app
+            a.add_menu("File", [("New ticket...", "Ctrl+N", self.new_ticket), None,
+                                ("Check e-mail now", "", self.mail_check_now), None,
+                                ("Export list to Excel...", "", self.export), None, ("Exit", "", self.on_close)])
+            self.ticket_menu = a.add_menu("Ticket", [(label, "", lambda k=key: self.do(k)) for key, label in self.ACTIONS])
+            a.add_menu("View", [("Flow of the ticket", "", lambda: self.set_tab("flow")),
+                                ("Timeline of the ticket", "", lambda: self.set_tab("timeline")),
+                                ("History of the ticket", "", lambda: self.set_tab("history")),
+                                ("Desk overview", "", lambda: self.set_tab("overview")), None,
+                                ("Refresh", "F5", self.reload)])
+            a.add_menu("Setup", [("Areas and responsible people...", "", self.areas_dialog),
+                                 ("People...", "", self.people_dialog), ("Tags...", "", self.tags_dialog), None,
+                                 ("Support levels and rules...", "", self.rules_dialog), None,
+                                 ("E-mail...", "", self.mail_dialog)])
+            a.add_menu("Help", [("How a ticket moves", "", self.help_flow),
+                                ("E-mail and attachments", "", self.help_mail), ("About", "", self.about)])
+
+        def build_toolbar(self):
+            bar = tk.Frame(self.app.body, bg=TD_FACE, bd=1, relief="raised")
+            bar.pack(side="top", fill="x")
+            td_button(bar, "New ticket...", self.new_ticket, bold=True).pack(side="left", padx=(4, 2), pady=3)
+            td_button(bar, "Refresh", self.reload).pack(side="left", padx=2, pady=3)
+            td_button(bar, "Export...", self.export).pack(side="left", padx=2, pady=3)
+            tk.Frame(bar, bg=TD_SHADOW, width=2, height=22).pack(side="left", padx=8)
+            td_label(bar, "Acting as:").pack(side="left")
+            self.acting = TDCombo(bar, [], None, self.set_acting, width=20)
+            self.acting.pack(side="left", padx=(4, 8))
+            tk.Frame(bar, bg=TD_SHADOW, width=2, height=22).pack(side="left", padx=4)
+            td_label(bar, "Search:").pack(side="left", padx=(4, 4))
+            self.search_var = tk.StringVar()
+            self.search = tk.Entry(bar, textvariable=self.search_var, font=TD_FONT, bg=TD_WHITE, relief="sunken", bd=2,
+                                   highlightthickness=0, width=28)
+            self.search.pack(side="left")
+            self.search_var.trace_add("write", lambda *a: self.fill_list())
+            td_button(bar, "x", lambda: self.search_var.set(""), width=2).pack(side="left", padx=2)
+
+        def build_body(self):
+            body = tk.Frame(self.app.body, bg=TD_FACE)
+            body.pack(fill="both", expand=True, padx=4, pady=4)
+            left = tk.Frame(body, bg=TD_FACE)
+            left.pack(side="left", fill="y", padx=(0, 4))
+            td_label(left, "Views", font=TD_FONT_B).pack(anchor="w")
+            frame, self.views = td_listbox(left, height=len(TD_VIEWS), width=26)
+            frame.pack(fill="x")
+            self.views.bind("<<ListboxSelect>>", self.on_view)
+            self.summary = tk.Label(left, text="", font=TD_FONT, bg=TD_FACE, justify="left", anchor="nw")
+            self.summary.pack(fill="x", pady=(8, 0))
+            pane = tk.PanedWindow(body, orient="vertical", bg=TD_FACE, sashwidth=6, sashrelief="raised", bd=0)
+            pane.pack(side="left", fill="both", expand=True)
+            self.table = TDTable(pane, self.COLUMNS, self.on_select, lambda key: self.set_tab("flow"))
+            pane.add(self.table, minsize=120, height=250)
+            detail = tk.Frame(pane, bg=TD_FACE)
+            pane.add(detail, minsize=280)
+            self.build_detail(detail)
+
+        def build_detail(self, parent):
+            head = tk.Frame(parent, bg=TD_FACE)
+            head.pack(fill="x", pady=(4, 0))
+            self.d_title = tk.Label(head, text="", font=TD_FONT_BIG, bg=TD_FACE, anchor="w")
+            self.d_title.pack(side="left", fill="x", expand=True)
+            self.d_chip = tk.Label(head, text="", font=TD_FONT_B, bg=TD_NAVY, fg=TD_WHITE, padx=8, pady=1)
+            self.d_chip.pack(side="right", padx=4)
+            info = tk.Frame(parent, bg=TD_FACE)
+            info.pack(fill="x")
+            self.d_info = []
+            for r in range(2):
+                for c in range(4):
+                    name = td_label(info, "", font=TD_FONT_B)
+                    name.grid(row=r, column=c * 2, sticky="w", padx=(0, 4))
+                    value = td_label(info, "")
+                    value.grid(row=r, column=c * 2 + 1, sticky="w", padx=(0, 18))
+                    self.d_info.append((name, value))
+            self.d_tags = tk.Frame(parent, bg=TD_FACE)
+            self.d_tags.pack(fill="x", pady=(3, 0))
+            self.d_guide = tk.Label(parent, text="", font=TD_FONT, bg="#ffffe0", fg=TD_BLACK, anchor="w", justify="left",
+                                    relief="solid", bd=1, padx=6, pady=3)
+            self.d_guide.pack(fill="x", pady=(4, 2))
+            actions = tk.Frame(parent, bg=TD_FACE)
+            actions.pack(fill="x", pady=(2, 2))
+            self.buttons = {}
+            for key, label in self.ACTIONS:
+                b = td_button(actions, label, lambda k=key: self.do(k))
+                b.pack(side="left", padx=(0, 2))
+                b.bind("<Enter>", lambda e, k=key: self.explain(k))
+                b.bind("<Leave>", lambda e: self.app.status(""))
+                self.buttons[key] = b
+            tabs = tk.Frame(parent, bg=TD_FACE)
+            tabs.pack(fill="x", pady=(4, 0))
+            self.tab_buttons = {}
+            for key, label in self.TABS:
+                b = tk.Label(tabs, text=label, font=TD_FONT, bg=TD_FACE, relief="raised", bd=2, padx=10, pady=1,
+                             cursor="hand2")
+                b.pack(side="left")
+                b.bind("<Button-1>", lambda e, k=key: self.set_tab(k))
+                self.tab_buttons[key] = b
+            area = tk.Frame(parent, bg=TD_FACE, bd=2, relief="sunken")
+            area.pack(fill="both", expand=True)
+            self.graph = tk.Canvas(area, bg=TD_WHITE, highlightthickness=0, bd=0)
+            self.graph_bar = td_scrollbar(area, "vertical", self.graph.yview)
+            self.graph.config(yscrollcommand=self.graph_bar.set)
+            self.graph_bar.pack(side="right", fill="y")
+            self.graph.pack(side="left", fill="both", expand=True)
+            self.graph.bind("<Configure>", lambda e: self.draw_tab())
+            self.graph.bind("<Motion>", self.on_graph_motion)
+            self.graph.bind("<Button-1>", self.on_graph_click)
+            self.graph.bind("<MouseWheel>", lambda e: self.graph.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+            self.history = tk.Text(area, font=TD_FONT, bg=TD_WHITE, relief="flat", bd=0, wrap="word", padx=8, pady=6,
+                                   state="disabled", cursor="arrow")
+            for kind, colour in (("escalated", TD_NAVY), ("sent back", "#c00000"), ("reopened", "#d07000"),
+                                 ("suspended", "#800080"), ("resumed", "#800080"), ("resolved", "#008000"),
+                                 ("closed", "#008000")):
+                self.history.tag_config(kind.replace(" ", "_"), foreground=colour)
+            self.history.tag_config("when", foreground=TD_SHADOW)
+            self.history.tag_config("bold", font=TD_FONT_B)
+            self.history.tag_config("note", lmargin1=40, lmargin2=40, foreground="#404040")
+            self.build_stream(area)
+
+        def build_stream(self, area):
+            """The stream of a ticket: the request, every message and (optionally) every move, in time order, with a
+            box at the bottom to write in it."""
+            frame = self.stream_frame = tk.Frame(area, bg=TD_FACE)
+            top = tk.Frame(frame, bg=TD_FACE)
+            top.pack(side="top", fill="x", padx=4, pady=(2, 2))
+            self.show_moves = tk.IntVar(value=1)
+            td_checkbox(top, "Show the moves of the ticket between the messages", self.show_moves,
+                        self.draw_stream).pack(side="left")
+            self.stream_info = td_label(top, "", fg=TD_SHADOW)
+            self.stream_info.pack(side="right")
+            compose = tk.Frame(frame, bg=TD_FACE, bd=2, relief="groove")
+            compose.pack(side="bottom", fill="x", padx=2, pady=(3, 2))
+            kinds = tk.Frame(compose, bg=TD_FACE)
+            kinds.pack(fill="x", padx=4, pady=(3, 0))
+            self.msg_kind = tk.StringVar(value="note")
+            self.kind_radios = []
+            for kind in ("note", "to requester", "from requester"):
+                r = td_radio(kinds, TD_MESSAGE_KINDS[kind], self.msg_kind, kind, self.update_composer)
+                r.pack(side="left", padx=(0, 12))
+                self.kind_radios.append(r)
+            self.then_suspend = tk.IntVar(value=0)
+            self.suspend_check = td_checkbox(kinds, "then suspend it: waiting for the requester", self.then_suspend)
+            self.suspend_check.pack(side="left", padx=(8, 0))
+            self.pending_files = []
+            self._thumb_cache = {}
+            self.pending_frame = tk.Frame(compose, bg=TD_FACE)
+            self.pending_label = td_label(self.pending_frame, "", fg=TD_NAVY)
+            self.pending_label.pack(side="left", fill="x", expand=True)
+            td_button(self.pending_frame, "Remove the files", self.clear_pending).pack(side="right")
+            row = self.compose_row = tk.Frame(compose, bg=TD_FACE)
+            row.pack(fill="x", padx=4, pady=(2, 4))
+            box, self.compose = td_text(row, 60, 3)
+            box.pack(side="left", fill="x", expand=True)
+            side = tk.Frame(row, bg=TD_FACE)
+            side.pack(side="left", fill="y", padx=(6, 0))
+            self.post_button = td_button(side, "Post", self.post_message, width=10, bold=True)
+            self.post_button.pack(anchor="n")
+            self.attach_button = td_button(side, "Attach...", self.attach_files, width=10)
+            self.attach_button.pack(anchor="n", pady=(3, 0))
+            self.compose_hint = td_label(side, "Ctrl+Enter", fg=TD_SHADOW)
+            self.compose_hint.pack(anchor="n", pady=(4, 0))
+            self.compose.bind("<Control-Return>", lambda e: (self.post_message(), "break")[1])
+            holder = tk.Frame(frame, bg=TD_FACE, bd=1, relief="sunken")
+            holder.pack(side="top", fill="both", expand=True, padx=2)
+            self.stream = tk.Canvas(holder, bg="#f4f4f4", highlightthickness=0, bd=0)
+            bar = td_scrollbar(holder, "vertical", self.stream.yview)
+            self.stream.config(yscrollcommand=bar.set)
+            bar.pack(side="right", fill="y")
+            self.stream.pack(side="left", fill="both", expand=True)
+            self.stream.bind("<Configure>", lambda e: self.draw_stream())
+            self.stream.bind("<MouseWheel>", lambda e: self.stream.yview_scroll(-1 if e.delta > 0 else 1, "units"))
+            self.stream.bind("<Button-4>", lambda e: self.stream.yview_scroll(-1, "units"))
+            self.stream.bind("<Button-5>", lambda e: self.stream.yview_scroll(1, "units"))
+            self.stream.bind("<Button-3>", self.stream_menu)
+            self.stream.bind("<Motion>", self.stream_motion)
+            self.stream_items = {}
+
+        # ═════════════════════════════════════ data ══════════════════════════════════════════════════════
+        def reload(self):
+            s = self.store.settings()
+            self.settings = s
+            agents = self.store.agents(include_inactive=False)
+            self.acting.set_items([("(Dispatcher)", "")] + [(a["name"], a["name"]) for a in agents], s["acting_as"])
+            self.tickets = self.store.tickets()
+            self.msg_summary = self.store.message_summary()
+            levels = self.desk.levels()
+            self.st_levels.config(text="Level 1: %s   Level 2: %s" % ("on" if 1 in levels else "OFF",
+                                                                       "on" if 2 in levels else "OFF"))
+            self.fill_views()
+            self.fill_list()
+            self.show_ticket()
+
+        def in_view(self, t, view, me):
+            st, stage = t["status"], td_stage(t["status"], t["level"])
+            open_ = st in TD_OPEN_STATUSES
+            if view == "open":
+                return open_
+            if view in ("triage", "l1", "l2", "hold", "resolved", "closed"):
+                return stage == view
+            if view == "answer":
+                return open_ and self.msg_summary.get(t["id"], (0, ""))[1] == "from requester"
+            if view == "sent_back":
+                return open_ and t["returns"] > 0
+            if view == "reassigned":
+                return open_ and t["reassignments"] > 0
+            if view == "reopened":
+                return open_ and t["reopens"] > 0
+            if view == "overdue":
+                return open_ and (td_sla(self.store, t, self.settings)[2] or 0) < 0
+            if view == "mine":
+                return open_ and me is not None and t["assignee_id"] == me["id"]
+            if view == "unassigned":
+                return st in ("Open", "On hold") and not t["assignee_id"] and t["level"]
+            return True
+
+        def fill_views(self):
+            me = self.store.agent_by_name(self.settings["acting_as"])
+            levels = self.desk.levels()
+            self.views.delete(0, "end")
+            for key, label in TD_VIEWS:
+                n = sum(1 for t in self.tickets if self.in_view(t, key, me))
+                off = (key == "l1" and 1 not in levels) or (key == "l2" and 2 not in levels)
+                self.views.insert("end", "%s  (%d)%s" % (label, n, "  - off" if off else ""))
+                if key in ("overdue", "answer") and n:
+                    self.views.itemconfig("end", fg="#c00000")
+                if off:
+                    self.views.itemconfig("end", fg=TD_SHADOW)
+            keys = [k for k, _l in TD_VIEWS]
+            i = keys.index(self.view) if self.view in keys else 0
+            self.views.selection_clear(0, "end")
+            self.views.selection_set(i)
+            ov = td_overview(self.store)
+            lines = ["Open tickets: %d" % ov["open"], "Over SLA: %d" % ov["overdue"],
+                     "Suspended: %d" % ov["counts"]["hold"]]
+            for reason, n in sorted(ov["hold"].items()):
+                lines.append("   %s: %d" % (reason, n))
+            lines += ["Sent back (open): %d" % ov["sent_back"], "Re-assigned (open): %d" % ov["reassigned"],
+                      "Reopened (open): %d" % ov["reopened"]]
+            self.summary.config(text="\n".join(lines))
+
+        def on_view(self, event=None):
+            sel = self.views.curselection()
+            if not sel:
+                return
+            self.view = TD_VIEWS[sel[0]][0]
+            self.store.save_settings(last_view=self.view)
+            self.fill_list()
+
+        def fill_list(self):
+            me = self.store.agent_by_name(self.settings["acting_as"])
+            needle = self.search_var.get().strip().lower()
+            rows = []
+            now = self.store.now()
+            for t in self.tickets:
+                if not self.in_view(t, self.view, me):
+                    continue
+                if needle and needle not in " ".join([td_code(t["id"]).lower(), t["title"].lower(), t["requester"].lower(),
+                                                      t["description"].lower(), (t["area_name"] or "").lower(),
+                                                      (t["assignee_name"] or "").lower()]):
+                    continue
+                stage = td_stage(t["status"], t["level"])
+                age = (now - td_parse(t["created"])).total_seconds()
+                sla = td_sla_text(self.store, t, self.settings)
+                left = td_sla(self.store, t, self.settings)[2]
+                sla_colour = "#c00000" if (left is not None and left < 0) or sla.startswith("missed") else (
+                    "#800080" if "paused" in sla else ("#008000" if sla == "met" else TD_BLACK))
+                cells = {"code": (td_code(t["id"]), TD_BLACK),
+                         "prio": (TD_PRIORITIES[t["priority"]], TD_PRIORITY_COLOURS[t["priority"]]),
+                         "title": (t["title"], TD_BLACK), "req": (t["requester"], TD_BLACK),
+                         "area": (t["area_name"] or "-", TD_BLACK if t["area_name"] else TD_SHADOW),
+                         "stage": (TD_STAGE_NAMES[stage], TD_BLACK),
+                         "status": (t["status"], "#800080" if t["status"] == "On hold" else TD_BLACK),
+                         "agent": (t["assignee_name"] or "-", TD_BLACK if t["assignee_name"] else TD_SHADOW),
+                         "age": (td_span(age), TD_BLACK), "sla": (sla, sla_colour)}
+                msgs, last_kind = self.msg_summary.get(t["id"], (0, ""))
+                cells["msgs"] = (str(msgs) if msgs else "", "#c00000" if last_kind == "from requester" and
+                                 t["status"] in TD_OPEN_STATUSES else TD_BLACK)
+                sort = (t["id"], t["priority"], t["title"].lower(), t["requester"].lower(), (t["area_name"] or "~").lower(),
+                        TD_STAGES.index(stage), TD_STATUSES.index(t["status"]), (t["assignee_name"] or "~").lower(),
+                        msgs, age, left if left is not None else 10 ** 12)
+                rows.append((t["id"], cells, sort))
+            self.table.set_rows(rows)
+            self.st_count.config(text="%d ticket(s) shown" % len(rows))
+            if self.current is not None and self.current not in self.table.keys:
+                pass                                                     # the ticket stays shown below
+
+        def on_select(self, ticket_id):
+            self.current = ticket_id
+            if self.tab == "overview":
+                self.tab = "stream"
+            self.show_ticket()
+
+        def set_acting(self, name):
+            self.store.save_settings(acting_as=name or "")
+            self.reload()
+            self.app.status("Acting as %s: the actions are written in the history with this name." % (name or "Dispatcher"))
+
+        # ═════════════════════════════════════ the ticket panel ═══════════════════════════════════════════
+        def show_ticket(self):
+            t = self.store.ticket(self.current) if self.current else None
+            if t is None:
+                self.current = None
+                self.d_title.config(text="No ticket selected - pick one in the list, or see the whole desk below")
+                self.d_chip.config(text="", bg=TD_FACE)
+                for name, value in self.d_info:
+                    name.config(text="")
+                    value.config(text="")
+                for child in self.d_tags.winfo_children():
+                    child.destroy()
+                self.d_guide.config(text="Click a station in the Desk overview to list its tickets.")
+                for b in self.buttons.values():
+                    b.config(state="disabled")
+                self.update_composer()
+                self.tab = "overview"
+                self.set_tab("overview")
+                return
+            stage = td_stage(t["status"], t["level"])
+            self.d_title.config(text="%s   %s" % (td_code(t["id"]), t["title"]))
+            chip = t["status"] if t["status"] == TD_STAGE_NAMES[stage] else "%s  -  %s" % (t["status"], TD_STAGE_NAMES[stage])
+            self.d_chip.config(text=chip,
+                               bg={"hold": "#800080", "resolved": "#008000", "closed": TD_SHADOW,
+                                   "triage": "#808000"}.get(stage, TD_NAVY))
+            area = self.store.area(t["area_id"])
+            agent = self.store.agent(t["assignee_id"])
+            values = [("Requester:", t["requester"] + (("  (%s)" % t["contact"]) if t["contact"] else "")),
+                      ("Area:", area["name"] if area else "- (decided at triage)"),
+                      ("Priority:", TD_PRIORITIES[t["priority"]]),
+                      ("Assigned to:", agent["name"] if agent else "nobody (queue)"),
+                      ("Created:", td_parse(t["created"]).strftime("%d.%m.%Y %H:%M")),
+                      ("SLA:", "%s  (%g h)" % (td_sla_text(self.store, t, self.settings),
+                                               self.store.sla_hours(t["priority"], self.settings))),
+                      ("Time on hold:", td_span(t["hold_seconds"] + (
+                          (self.store.now() - td_parse(t["hold_since"])).total_seconds() if t["hold_since"] else 0))),
+                      ("Counters:", "escalated %d, sent back %d, re-assigned %d, suspended %d, reopened %d" % (
+                          t["escalations"], t["returns"], t["reassignments"], t["holds"], t["reopens"]))]
+            for (name, value), (n, v) in zip(self.d_info, values):
+                name.config(text=n)
+                value.config(text=v, fg=TD_PRIORITY_COLOURS[t["priority"]] if n == "Priority:" else TD_BLACK)
+            for child in self.d_tags.winfo_children():
+                child.destroy()
+            td_label(self.d_tags, "Classification:", font=TD_FONT_B).pack(side="left", padx=(0, 4))
+            tags = self.store.ticket_tags(t["id"])
+            for tag in tags:
+                tk.Label(self.d_tags, text=tag["name"], font=TD_FONT, bg=tag["color"], fg=td_text_colour(tag["color"]),
+                         relief="solid", bd=1, padx=4).pack(side="left", padx=2)
+            if not tags:
+                td_label(self.d_tags, "none", fg=TD_SHADOW).pack(side="left")
+            close_tag = self.store.tag(t["close_tag_id"])
+            if close_tag:
+                td_label(self.d_tags, "   Closing tag:", font=TD_FONT_B).pack(side="left", padx=(8, 4))
+                tk.Label(self.d_tags, text=close_tag["name"], font=TD_FONT, bg=close_tag["color"],
+                         fg=td_text_colour(close_tag["color"]), relief="solid", bd=1, padx=4).pack(side="left")
+                td_label(self.d_tags, "  " + t["resolution"][:120]).pack(side="left")
+            self.d_guide.config(text="Now: " + td_guidance(self.store, t))
+            allowed = self.desk.allowed(t)
+            for key, b in self.buttons.items():
+                if key == "back":
+                    on = allowed["back_l1"][0] or allowed["back_triage"][0]
+                else:
+                    on = allowed[key][0]
+                b.config(state="normal" if on else "disabled")
+            self.update_composer()
+            self.set_tab(self.tab)
+
+        def explain(self, key):
+            t = self.store.ticket(self.current) if self.current else None
+            if t is None:
+                self.app.status("Pick a ticket first.")
+                return
+            allowed = self.desk.allowed(t)
+            info = {"triage": "Choose the area, priority, classification and the level (New -> Level 1 / Level 2).",
+                    "start": "The person acting takes the ticket and starts work (Open -> In progress).",
+                    "assign": "Give the ticket to another person at the same level, or back to the queue.",
+                    "area": "Wrong area: the ticket goes to another area at the same level.",
+                    "escalate": "Level 1 -> Level 2, with what Level 1 already tried.",
+                    "back": "A return: Level 2 -> Level 1, or back to triage.",
+                    "suspend": "On hold: the SLA clock stops until the ticket is resumed.",
+                    "resume": "Back from On hold to where the ticket was.",
+                    "resolve": "Finished: choose the closing tag and write the resolution.",
+                    "close": "The requester confirmed: Resolved -> Closed.",
+                    "reopen": "It came back: to the level that resolved it.",
+                    "note": "Write in the ticket's stream: an internal note, a reply to the requester, or the requester's answer.",
+                    "edit": "Title, requester, priority, tags."}
+            if key == "back":
+                ok = allowed["back_l1"][0] or allowed["back_triage"][0]
+                why = allowed["back_triage"][1]
+            else:
+                ok, why = allowed[key]
+            self.app.status(info[key] if ok else "Not now: " + why)
+
+        # ═════════════════════════════════════ tabs ════════════════════════════════════════════════════════
+        def set_tab(self, key):
+            if key != "overview" and self.current is None:
+                key = "overview"
+            self.tab = key
+            for k, b in self.tab_buttons.items():
+                b.config(relief="sunken" if k == key else "raised", bg=TD_WHITE if k == key else TD_FACE,
+                         font=TD_FONT_B if k == key else TD_FONT)
+            for widget in (self.graph, self.graph_bar, self.history, self.stream_frame):
+                widget.pack_forget()
+            if key == "history":
+                self.history.pack(fill="both", expand=True)
+            elif key == "stream":
+                self.stream_frame.pack(fill="both", expand=True)
+            else:
+                self.graph_bar.pack(side="right", fill="y")
+                self.graph.pack(side="left", fill="both", expand=True)
+            self.draw_tab()
+
+        def draw_tab(self):
+            if self.tab == "history":
+                self.draw_history()
+                return
+            if self.tab == "stream":
+                self.draw_stream()
+                return
+            self.graph.delete("all")
+            self.hover_items = {}
+            width, height = max(600, self.graph.winfo_width()), max(240, self.graph.winfo_height())
+            if self.tab == "overview":
+                used = self.draw_overview(width, height)
+            elif self.tab == "timeline":
+                used = self.draw_timeline(width, height)
+            else:
+                used = self.draw_flow(width, height)
+            self.graph.config(scrollregion=(0, 0, width, max(height, used)))
+
+        # ----- the station map (flow of one ticket, and the desk overview) ----------------------------------
+        def station_xy(self, width, top, map_h):
+            pos = {"logged": (0.07, 0.36), "triage": (0.22, 0.36), "l1": (0.41, 0.36), "l2": (0.61, 0.36),
+                   "resolved": (0.79, 0.36), "closed": (0.93, 0.36), "hold": (0.51, 0.86)}
+            return {k: (int(x * width), int(top + y * map_h)) for k, (x, y) in pos.items()}
+
+        def edge_kind(self, a, b):
+            order = ["logged", "triage", "l1", "l2", "resolved", "closed"]
+            if "hold" in (a, b):
+                return "hold"
+            if a in ("resolved", "closed") and b in ("triage", "l1", "l2"):
+                return "reopen"
+            if a in order and b in order and order.index(b) < order.index(a):
+                return "back"
+            return "forward"
+
+        def draw_edge(self, xy, a, b, kind, width=2, label="", colour=None, dash=None, faint=False, tip=""):
+            c = self.graph
+            (x1, y1), (x2, y2) = xy[a], xy[b]
+            nw, nh = self.node_w // 2, self.node_h // 2
+            colour = colour or TD_EDGE_COLOURS[kind]
+            order = ["logged", "triage", "l1", "l2", "resolved", "closed"]
+            if kind == "hold":
+                hx, hy = xy["hold"]
+                stage_x, stage_y = (x1, y1) if b == "hold" else (x2, y2)
+                spread = (stage_x - hx) * 0.18                            # each station meets the hold box elsewhere
+                if b == "hold":                                           # down to the hold station (left line)
+                    sx, sy, ex, ey = stage_x - 12, stage_y + nh, hx + spread - 14, hy - nh
+                else:                                                     # back up from it (right line)
+                    sx, sy, ex, ey = hx + spread + 14, hy - nh, stage_x + 12, stage_y + nh
+                points = [sx, sy, ex, ey]
+                lx, ly = sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4       # the two labels do not meet
+            elif a in order and b in order and abs(order.index(a) - order.index(b)) == 1 and kind in ("forward", "moved"):
+                off = -6 if kind == "moved" else 0
+                sx = x1 + (nw if x2 > x1 else -nw)
+                ex = x2 - (nw if x2 > x1 else -nw)
+                points = [sx, y1 + off, ex, y2 + off]
+                lx, ly = (sx + ex) / 2, y1 - 10 + off
+            else:
+                distance = abs(order.index(a) - order.index(b)) if a in order and b in order else 1
+                up = kind in ("forward", "moved")
+                sx, sy = x1 + (10 if x2 > x1 else -10), y1 + (-nh if up else nh)
+                ex, ey = x2 - (10 if x2 > x1 else -10), y2 + (-nh if up else nh)
+                bulge = (26 + 16 * distance) * (-1 if up else 1)
+                if kind == "reopen":
+                    bulge += 18
+                cx, cy = (sx + ex) / 2, sy + bulge * 2
+                points = [sx, sy, cx, cy, ex, ey]
+                lx, ly = cx, (sy + cy) / 2
+            item = c.create_line(*points, smooth=True, width=width, fill="#d8d8d8" if faint else colour, arrow="last",
+                                 arrowshape=(9 + width, 11 + width, 4 + width // 2), dash=dash or ())
+            if label:
+                text = c.create_text(lx, ly, text=label, font=TD_FONT_B, fill=colour)
+                box = c.bbox(text)
+                back = c.create_rectangle(box[0] - 3, box[1] - 1, box[2] + 3, box[3] + 1, fill=TD_WHITE, outline=colour)
+                c.tag_raise(text, back)
+                if tip:
+                    for i in (text, back, item):
+                        self.hover_items[i] = tip
+            elif tip:
+                self.hover_items[item] = tip
+
+        def draw_node(self, x, y, stage, lines, state, count=None):
+            """state: current / visited / unvisited / off"""
+            c = self.graph
+            w, h = self.node_w, self.node_h
+            x0, y0, x1, y1 = x - w // 2, y - h // 2, x + w // 2, y + h // 2
+            fill = {"current": TD_NAVY, "visited": TD_WHITE, "unvisited": "#ececec", "off": "#e0e0e0"}[state]
+            ink = {"current": TD_WHITE, "visited": TD_BLACK, "unvisited": TD_SHADOW, "off": TD_SHADOW}[state]
+            c.create_rectangle(x0 + 3, y0 + 3, x1 + 3, y1 + 3, fill="#a0a0a0", outline="")
+            rect = c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=TD_BLACK, width=3 if state == "current" else 1,
+                                      stipple="gray50" if state == "off" else "", tags=("node", "node:" + stage))
+            stripe = TD_LANE_COLOURS.get(stage, TD_FACE)
+            c.create_rectangle(x0 + 1, y0 + 1, x1 - 1 if state != "current" else x1 - 2, y0 + 6, fill=stripe, outline="",
+                               tags=("node:" + stage,))
+            c.create_text(x, y0 + 16, text=TD_STAGE_NAMES[stage] + ("  (off)" if state == "off" else ""), font=TD_FONT_B,
+                          fill=ink, tags=("node:" + stage,))
+            if count is not None:
+                c.create_text(x, y + 3, text=str(count), font=("MS Sans Serif", 14, "bold"), fill=ink,
+                              tags=("node:" + stage,))
+            for i, line in enumerate(lines):
+                c.create_text(x, (y + 21 if count is not None else y + 4) + i * 12, text=line, font=TD_FONT, fill=ink,
+                              tags=("node:" + stage,))
+            return rect
+
+        def draw_flow(self, width, height):
+            path = td_path(self.store, self.current)
+            t = path["ticket"]
+            c = self.graph
+            levels = self.desk.levels()
+            self.node_w, self.node_h = max(84, min(124, int(width * 0.105))), 60
+            map_h = max(210, min(270, height - 120))
+            top = 20
+            xy = self.station_xy(width, top, map_h)
+            c.create_text(10, 8, text="The path of %s: every arrow is a move, the numbers are the steps in order." %
+                          td_code(t["id"]), anchor="nw", font=TD_FONT_B)
+            # the possible routes, faint, so the path is read on the map of the desk
+            for a, b in (("logged", "triage"), ("triage", "l1"), ("l1", "l2"), ("l2", "resolved"), ("resolved", "closed"),
+                         ("triage", "l2"), ("l1", "resolved"), ("l2", "l1"), ("resolved", "l1")):
+                self.draw_edge(xy, a, b, self.edge_kind(a, b), width=1, faint=True, dash=(3, 3))
+            steps = dict(path["steps"])
+            for (a, b), numbers in sorted(path["edges"].items(), key=lambda kv: kv[1][0]):
+                moved = all(steps[n]["kind"] == "moved" for n in numbers)
+                kind = "moved" if moved else self.edge_kind(a, b)
+                tip = "   ".join("%d. %s %s%s" % (n, steps[n]["at"][5:16], steps[n]["kind"],
+                                                 (": " + steps[n]["note"][:60]) if steps[n]["note"] else "")
+                                 for n in numbers)
+                self.draw_edge(xy, a, b, kind, width=min(5, 1 + len(numbers)), label=", ".join(str(n) for n in numbers),
+                               dash=(6, 3) if kind in ("hold", "moved") else None, tip=tip)
+            for stage, items in path["loops"].items():                  # re-assignments inside a station
+                x, y = xy[stage]
+                y0 = y - self.node_h // 2
+                c.create_line(x - 18, y0, x - 26, y0 - 26, x + 26, y0 - 26, x + 18, y0, smooth=True, width=2,
+                              fill="#008080", arrow="last")
+                label = "%s  %s" % (", ".join(str(n) for n, _e in items), "re-assigned" if len(items) == 1 else
+                                    "x%d re-assigned" % len(items))
+                text = c.create_text(x, y0 - 28, text=label, font=TD_FONT_B, fill="#008080", anchor="s")
+                self.hover_items[text] = "   ".join("%d. %s  %s -> %s%s" % (
+                    n, e["at"][5:16], e["from_agent"] or e["from_area"] or "queue", e["to_agent"] or "queue",
+                    ("  (area %s -> %s)" % (e["from_area"], e["to_area"])) if e["from_area"] != e["to_area"] else "")
+                    for n, e in items)
+            current = path["current"]
+            for stage, (x, y) in xy.items():
+                if stage == "l1" and 1 not in levels and stage not in path["visited"]:
+                    state = "off"
+                elif stage == "l2" and 2 not in levels and stage not in path["visited"]:
+                    state = "off"
+                elif stage == current:
+                    state = "current"
+                elif stage in path["visited"]:
+                    state = "visited"
+                else:
+                    state = "unvisited"
+                lines = []
+                if stage == "logged":
+                    lines = [td_parse(t["created"]).strftime("%d.%m %H:%M")]
+                elif stage in path["time"]:
+                    lines = ["%s here" % td_span(path["time"][stage])]
+                elif stage == "closed" and t["closed_at"]:
+                    lines = [td_parse(t["closed_at"]).strftime("%d.%m %H:%M")]
+                if stage == current and stage not in ("closed",):
+                    agent = self.store.agent(t["assignee_id"])
+                    tag = self.store.tag(t["close_tag_id"])
+                    lines.append(t["hold_reason"][:18] if stage == "hold" else (tag["name"][:18] if stage == "resolved" and tag
+                                                                               else t["status"]))
+                    if agent and stage in ("l1", "l2"):
+                        lines[-1] = "%s: %s" % (t["status"], agent["name"])
+                self.draw_node(x, y, stage, lines[:2], state)
+            # the step strip: the same steps, in reading order
+            y = top + map_h + 30
+            c.create_text(10, y, text="Steps", anchor="nw", font=TD_FONT_B)
+            y += 18
+            x = 10
+            for number, e in path["steps"]:
+                text = self.step_text(e)
+                w = int(tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(text)) + 34
+                if x + w > width - 10:
+                    x, y = 10, y + 24
+                kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
+                colour = TD_EDGE_COLOURS.get(kind, "#008080")
+                c.create_rectangle(x, y, x + w, y + 19, fill="#f4f4f4", outline=colour)
+                c.create_oval(x + 3, y + 2, x + 18, y + 17, fill=colour, outline=colour)
+                c.create_text(x + 10, y + 10, text=str(number), font=TD_FONT_B, fill=TD_WHITE)
+                item = c.create_text(x + 24, y + 10, text=text, anchor="w", font=TD_FONT)
+                self.hover_items[item] = "%d. %s  by %s%s" % (number, e["at"], e["actor"],
+                                                              ("  -  " + e["note"]) if e["note"] else "")
+                x += w + 6
+            y += 30
+            legend = [("forward", "forward"), ("back", "sent back"), ("reopen", "reopened"), ("hold", "suspended"),
+                      ("loop", "re-assigned"), ("moved", "moved (level off)")]
+            x = 10
+            for kind, text in legend:
+                colour = TD_EDGE_COLOURS.get(kind, "#008080")
+                c.create_line(x, y + 6, x + 26, y + 6, width=3, fill=colour, arrow="last",
+                              dash=(6, 3) if kind in ("hold", "moved") else ())
+                c.create_text(x + 32, y + 6, text=text, anchor="w", font=TD_FONT)
+                x += 46 + tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(text)
+            return y + 24
+
+        def step_text(self, e):
+            names = TD_STAGE_NAMES
+            kind = e["kind"]
+            if kind == "logged":
+                return "Logged"
+            if e["from_stage"] != e["to_stage"]:
+                text = "%s: %s -> %s" % (kind.capitalize(), names[e["from_stage"]], names[e["to_stage"]])
+                if e["to_agent"] and e["to_stage"] in ("l1", "l2"):
+                    text += " (%s)" % e["to_agent"]
+                return text
+            if e["from_area"] != e["to_area"]:
+                return "Area: %s -> %s" % (e["from_area"], e["to_area"])
+            if e["from_agent"] != e["to_agent"]:
+                return "%s: %s -> %s" % (kind.capitalize(), e["from_agent"] or "queue", e["to_agent"] or "queue")
+            return kind.capitalize() + ((": " + e["note"][:30]) if kind == "edited" else "")
+
+        def draw_overview(self, width, height):
+            ov = td_overview(self.store)
+            c = self.graph
+            levels = self.desk.levels()
+            self.node_w, self.node_h = max(84, min(124, int(width * 0.105))), 64
+            map_h = max(230, min(300, height - 70))
+            top = 22
+            xy = self.station_xy(width, top, map_h)
+            c.create_text(10, 8, text="The whole desk now: open tickets in each station; the arrows count the moves of the "
+                                      "last %d days. Click a station to list its tickets." % ov["days"],
+                          anchor="nw", font=TD_FONT_B)
+            for a, b in (("logged", "triage"), ("triage", "l1"), ("l1", "l2"), ("l2", "resolved"), ("resolved", "closed")):
+                self.draw_edge(xy, a, b, "forward", width=1, faint=True, dash=(3, 3))
+            biggest = max([1] + list(ov["edges"].values()))
+            for (a, b), n in ov["edges"].items():
+                kind = self.edge_kind(a, b)
+                self.draw_edge(xy, a, b, kind, width=1 + int(4 * n / biggest), label=str(n),
+                               dash=(6, 3) if kind == "hold" else None,
+                               tip="%d move(s) %s -> %s in the last %d days" % (n, TD_STAGE_NAMES[a], TD_STAGE_NAMES[b],
+                                                                               ov["days"]))
+            for stage, (x, y) in xy.items():
+                n = ov["counts"][stage]
+                off = (stage == "l1" and 1 not in levels) or (stage == "l2" and 2 not in levels)
+                caption = {"logged": "last %d days" % ov["days"], "closed": "in total", "resolved": "to confirm"}.get(
+                    stage, "open")
+                if stage == "hold":
+                    caption = "suspended"
+                state = "off" if off and not n else ("current" if n and stage not in ("logged", "closed") else "visited")
+                rect = self.draw_node(x, y, stage, [caption], state, count=n)
+                self.hover_items[rect] = "%s: %d ticket(s). Click to list them." % (TD_STAGE_NAMES[stage], n)
+            y = top + map_h + 26
+            facts = ["Open: %d" % ov["open"], "Over SLA: %d" % ov["overdue"], "Sent back (open): %d" % ov["sent_back"],
+                     "Re-assigned (open): %d" % ov["reassigned"], "Reopened (open): %d" % ov["reopened"]]
+            facts += ["On hold - %s: %d" % (r, n) for r, n in sorted(ov["hold"].items())]
+            x = 10
+            for fact in facts:
+                w = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(fact) + 16
+                if x + w > width - 10:
+                    x, y = 10, y + 24
+                c.create_rectangle(x, y, x + w, y + 19, fill="#f4f4f4", outline=TD_SHADOW)
+                c.create_text(x + 8, y + 10, text=fact, anchor="w", font=TD_FONT,
+                              fill="#c00000" if fact.startswith("Over SLA") and ov["overdue"] else TD_BLACK)
+                x += w + 6
+            return y + 30
+
+        # ----- the timeline (swimlanes) ---------------------------------------------------------------------
+        def draw_timeline(self, width, height):
+            path = td_path(self.store, self.current)
+            t = path["ticket"]
+            c = self.graph
+            lanes = ["triage", "l1", "l2", "hold", "resolved"]
+            label_w, top, lane_h = 86, 46, 34
+            start = td_parse(t["created"])
+            end = td_parse(t["closed_at"]) or self.store.now()
+            allowed, used, left, paused = td_sla(self.store, t, self.settings)
+            due = None
+            if left is not None:
+                due = self.store.now() + dt.timedelta(seconds=left) if not paused else None
+                if due:
+                    end = max(end, due + dt.timedelta(minutes=5))
+            else:
+                hold_total = t["hold_seconds"]
+                due = start + dt.timedelta(hours=allowed, seconds=hold_total)
+            span = max(60.0, (end - start).total_seconds())
+            x0, x1 = label_w, width - 20
+
+            def X(moment):
+                return x0 + (x1 - x0) * (moment - start).total_seconds() / span
+            c.create_text(10, 8, text="Timeline of %s: where the ticket was, and for how long (lanes = stations)." %
+                          td_code(t["id"]), anchor="nw", font=TD_FONT_B)
+            # the time axis
+            steps = [60, 300, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800]
+            step = next((s for s in steps if span / s <= 9), 604800)
+            first = start.replace(second=0, microsecond=0)
+            if step >= 3600:
+                first = first.replace(minute=0)
+            if step >= 86400:
+                first = first.replace(hour=0)
+            moment = first
+            bottom = top + lane_h * len(lanes)
+            while moment <= end:
+                if moment >= start:
+                    x = X(moment)
+                    c.create_line(x, top - 4, x, bottom, fill="#e4e4e4")
+                    fmt = "%H:%M" if step < 86400 else "%d.%m"
+                    if step < 86400 and (moment.hour == 0 and moment.minute == 0 or moment == first):
+                        fmt = "%d.%m %H:%M"
+                    c.create_text(x, top - 8, text=moment.strftime(fmt), font=TD_FONT, fill=TD_SHADOW, anchor="s")
+                moment += dt.timedelta(seconds=step)
+            for i, lane in enumerate(lanes):
+                y = top + i * lane_h
+                c.create_rectangle(0, y, label_w - 6, y + lane_h - 2, fill=TD_FACE, outline="")
+                c.create_text(8, y + lane_h // 2, text=TD_STAGE_NAMES[lane], anchor="w", font=TD_FONT_B)
+                c.create_line(x0, y + lane_h - 1, x1, y + lane_h - 1, fill="#ececec")
+            for stage, s_from, s_to, agent in path["stays"]:
+                if stage not in lanes:
+                    continue
+                i = lanes.index(stage)
+                y = top + i * lane_h
+                bx0, bx1 = X(s_from), max(X(s_from) + 3, X(s_to))
+                c.create_rectangle(bx0, y + 6, bx1, y + lane_h - 7, fill=TD_LANE_COLOURS[stage], outline=TD_BLACK)
+                label = agent if stage in ("l1", "l2") and agent else td_span((s_to - s_from).total_seconds())
+                if stage in ("l1", "l2") and agent:
+                    label = "%s, %s" % (agent, td_span((s_to - s_from).total_seconds()))
+                if bx1 - bx0 > tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(label) + 8:
+                    c.create_text((bx0 + bx1) / 2, y + lane_h // 2, text=label, font=TD_FONT)
+            # the steps on the axis (close steps are stacked so every number stays readable)
+            last_x = {}
+            for number, e in path["steps"]:
+                x = X(td_parse(e["at"]))
+                c.create_line(x, top, x, bottom, fill="#b0b0b0", dash=(2, 3))
+                kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
+                colour = TD_EDGE_COLOURS.get(kind, "#008080")
+                row = next((r for r in range(4) if x - last_x.get(r, -99) >= 18), 3)
+                last_x[row] = x
+                yy = bottom + 4 + row * 18
+                dot = c.create_oval(x - 8, yy, x + 8, yy + 16, fill=colour, outline=colour)
+                num = c.create_text(x, yy + 8, text=str(number), font=TD_FONT_B, fill=TD_WHITE)
+                for item in (dot, num):
+                    self.hover_items[item] = "%d. %s  %s  by %s%s" % (number, e["at"], self.step_text(e), e["actor"],
+                                                                      ("  -  " + e["note"]) if e["note"] else "")
+            now_x = X(min(self.store.now(), end))
+            if not t["closed_at"]:
+                c.create_line(now_x, top - 4, now_x, bottom, fill=TD_NAVY, width=2)
+                c.create_text(now_x - 3, top - 8, text="now", anchor="se", font=TD_FONT_B, fill=TD_NAVY)
+            if due and start <= due <= end:
+                dx = X(due)
+                c.create_line(dx, top - 4, dx, bottom, fill="#c00000", width=2, dash=(6, 3))
+                c.create_text(dx + 3, top + 2, text="SLA due", anchor="nw", font=TD_FONT_B, fill="#c00000")
+            y = bottom + 4 + 18 * (max(last_x) + 1 if last_x else 1) + 14
+            c.create_text(10, y, text="Total: %s from logging to %s.  Time on hold (not counted in the SLA): %s." % (
+                td_span((end if t["closed_at"] else self.store.now()).timestamp() - start.timestamp()),
+                "closing" if t["closed_at"] else "now", td_span(path["time"].get("hold", 0))), anchor="nw", font=TD_FONT)
+            return y + 30
+
+        # ----- the stream (messages) ---------------------------------------------------------------------------
+        MOVES_WITH_TEXT = ("escalated", "sent back", "rerouted", "reassigned", "assigned", "reopened", "resolved",
+                           "closed")
+
+        def stream_entries(self, t):
+            """[(kind, side, who, at, label, text, colours, event id)] - 'msg' entries are boxes, 'move' entries are
+            lines."""
+            events = self.store.events(t["id"])
+            logged = next((e["id"] for e in events if e["kind"] == "logged"), None)
+            mailed = self.store.outbox_by_event(t["id"])
+            entries = [("msg", "left", "%s (requester)" % t["requester"], td_parse(t["created"]), "the request",
+                        t["title"] + (("\n\n" + t["description"]) if t["description"] else ""), ("#ffffff", TD_SHADOW),
+                        logged)]
+            for e in events:
+                k = e["kind"]
+                at = td_parse(e["at"])
+                if k in TD_MESSAGE_KINDS:
+                    side = {"from requester": "left", "to requester": "right", "note": "middle"}[k]
+                    who = e["actor"] + (" (requester)" if k == "from requester" else "")
+                    label = TD_MESSAGE_KINDS[k].lower()
+                    if e["id"] in mailed:
+                        label += {"sent": " - e-mailed", "waiting": " - e-mail waiting"}.get(
+                            mailed[e["id"]], " - e-mail failed")
+                    entries.append(("msg", side, who, at, label, e["note"], self.STREAM_COLOURS[k], e["id"]))
+                elif k == "logged":
+                    continue
+                elif k in self.MOVES_WITH_TEXT and e["note"]:
+                    kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
+                    colour = TD_EDGE_COLOURS.get(kind, "#008080")
+                    entries.append(("reason", "right", e["actor"], at, self.step_text(e), e["note"], ("#f0f0f0", colour),
+                                    e["id"]))
+                else:
+                    entries.append(("move", "", e["actor"], at, self.step_text(e),
+                                    e["note"] if k in ("triaged", "suspended", "resumed") else "", None, e["id"]))
+            return entries
+
+        def draw_stream(self):
+            c = self.stream
+            if not c.winfo_exists():
+                return
+            state = c.yview()
+            c.delete("all")
+            self.stream_items = {}
+            self.stream_files = {}
+            t = self.store.ticket(self.current) if self.current else None
+            if t is None:
+                self.stream_info.config(text="")
+                return
+            width = max(480, c.winfo_width())
+            entries = self.stream_entries(t)
+            files = self.store.attachments_by_event(t["id"])
+            messages = sum(1 for e in entries if e[0] == "msg") - 1
+            reasons = sum(1 for e in entries if e[0] == "reason")
+            count = sum(len(v) for v in files.values())
+            self.stream_info.config(text="%d message(s)%s%s" % (messages, (", %d written with the moves" % reasons)
+                                                                if reasons else "", (", %d file(s)" % count) if count
+                                                                else ""))
+            bubble_max = int(min(600, width * 0.68))
+            font_b = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1], weight="bold")
+            y, day = 10, None
+            for kind, side, who, at, label, text, colours, event_id in entries:
+                if kind in ("move", "reason") and not self.show_moves.get():
+                    continue                                             # only the conversation
+                if at.date() != day:                                     # a line for each new day
+                    day = at.date()
+                    caption = at.strftime("%A, %d %B %Y")
+                    c.create_line(20, y + 8, width - 20, y + 8, fill="#d0d0d0")
+                    item = c.create_text(width // 2, y + 8, text=caption, font=TD_FONT_B, fill=TD_SHADOW)
+                    bb = c.bbox(item)
+                    back = c.create_rectangle(bb[0] - 8, bb[1] - 1, bb[2] + 8, bb[3] + 1, fill="#f4f4f4", outline="")
+                    c.tag_raise(item, back)
+                    y += 26
+                if kind == "move":
+                    line = "%s   %s: %s%s" % (at.strftime("%H:%M"), who, label, ("  -  " + text) if text else "")
+                    item = c.create_text(width // 2, y + 7, text=line, font=TD_FONT, fill="#606060", width=width - 80,
+                                         justify="center")
+                    bb = c.bbox(item)
+                    c.create_line(30, (bb[1] + bb[3]) // 2, bb[0] - 10, (bb[1] + bb[3]) // 2, fill="#dcdcdc")
+                    c.create_line(bb[2] + 10, (bb[1] + bb[3]) // 2, width - 30, (bb[1] + bb[3]) // 2, fill="#dcdcdc")
+                    y = bb[3] + 10
+                    continue
+                fill, edge = colours
+                pad = 8
+                attached = files.get(event_id, []) if kind == "msg" else []
+                places, files_h, files_w = self.attachment_layout(attached, bubble_max - 2 * pad - 4)
+                body = c.create_text(0, 0, text=text, font=TD_FONT, width=bubble_max - 2 * pad, anchor="nw")
+                head_who = c.create_text(0, 0, text=who, font=TD_FONT_B, anchor="nw", fill=TD_BLACK)
+                head_rest = c.create_text(0, 0, text="   %s   %s" % (at.strftime("%H:%M"), label), font=TD_FONT,
+                                          anchor="nw", fill=edge if edge != TD_SHADOW else TD_SHADOW)
+                bw = max(c.bbox(body)[2] - c.bbox(body)[0], files_w + 4, 0) + 2 * pad
+                hw = font_b.measure(who) + tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(
+                    "   %s   %s" % (at.strftime("%H:%M"), label))
+                bw = min(bubble_max, max(bw, 120))
+                if side == "left":
+                    x0 = 16
+                elif side == "right":
+                    x0 = width - 16 - bw
+                else:
+                    x0 = (width - bw) // 2
+                hx = x0 if side != "right" else max(16, x0 + bw - hw)
+                c.move(head_who, hx, y)
+                c.move(head_rest, hx + font_b.measure(who), y)
+                y += 16
+                text_h = c.bbox(body)[3] - c.bbox(body)[1]
+                bh = text_h + 2 * pad + (files_h + 8 if places else 0)
+                c.create_rectangle(x0 + 3, y + 3, x0 + bw + 3, y + bh + 3, fill="#d4d4d4", outline="")
+                rect = c.create_rectangle(x0, y, x0 + bw, y + bh, fill=fill, outline=edge)
+                c.create_rectangle(x0, y, x0 + 4, y + bh, fill=edge, outline=edge)       # the colour of the kind
+                c.move(body, x0 + pad + 2, y + pad)
+                c.tag_raise(body)
+                for item in (rect, body):
+                    self.stream_items[item] = (text, "%s  -  %s  %s" % (who, at.strftime("%d.%m.%Y %H:%M"), label))
+                if places:
+                    self.draw_files(places, x0 + pad + 2, y + pad + text_h + 8)
+                y += bh + 14
+            c.config(scrollregion=(0, 0, width, max(y + 10, c.winfo_height())))
+            key = (t["id"], len(entries), self.show_moves.get(), count)
+            if key != self._stream_state:                                # a new ticket or a new message: the end
+                c.yview_moveto(1.0)
+                self._stream_state = key
+            else:
+                c.yview_moveto(state[0])
+
+        def stream_motion(self, event):
+            x, y = self.stream.canvasx(event.x), self.stream.canvasy(event.y)
+            items = reversed(self.stream.find_overlapping(x, y, x + 1, y + 1))
+            for item in items:
+                if item in getattr(self, "stream_files", {}):
+                    a = self.stream_files[item]
+                    self.app.status("%s, %s   (double-click: open, right-click: save)" % (a["name"], td_size(a["size"])))
+                    self.stream.config(cursor="hand2")
+                    return
+                if item in self.stream_items:
+                    self.app.status(self.stream_items[item][1] + "   (right-click: copy the text)")
+                    self.stream.config(cursor="")
+                    return
+            self.stream.config(cursor="")
+
+        def stream_menu(self, event):
+            x, y = self.stream.canvasx(event.x), self.stream.canvasy(event.y)
+            under = list(reversed(self.stream.find_overlapping(x, y, x + 1, y + 1)))
+            menu = tk.Menu(self.stream, tearoff=0, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, activebackground=TD_NAVY,
+                           activeforeground=TD_WHITE)
+            a = next((self.stream_files[i] for i in under if i in getattr(self, "stream_files", {})), None)
+            if a is not None:
+                menu.add_command(label="Open", command=lambda: self.open_attachment(a["id"]))
+                menu.add_command(label="Save As...", command=lambda: self.save_attachment(a["id"]))
+                menu.tk_popup(event.x_root, event.y_root)
+                return
+            found = next((self.stream_items[i] for i in under if i in self.stream_items), None)
+            if not found:
+                return
+
+            def copy():
+                self.root.clipboard_clear()
+                self.root.clipboard_append(found[0])
+                self.app.status("Copied.")
+            menu.add_command(label="Copy the text", command=copy)
+            menu.tk_popup(event.x_root, event.y_root)
+
+        def update_composer(self):
+            t = self.store.ticket(self.current) if self.current else None
+            can_write = t is not None and t["status"] != "Closed"
+            self.compose.config(state="normal" if can_write else "disabled", bg=TD_WHITE if can_write else "#ececec")
+            self.post_button.config(state="normal" if can_write else "disabled")
+            for r in self.kind_radios:
+                r.config(state="normal" if can_write else "disabled")
+            if t is None:
+                self.compose_hint.config(text="")
+            elif t["status"] == "Closed":
+                self.compose_hint.config(text="Closed:\nreopen it\nto write")
+            else:
+                self.compose_hint.config(text="Ctrl+Enter")
+            suspend_ok = can_write and self.msg_kind.get() == "to requester" and t["status"] in ("New", "Open",
+                                                                                                  "In progress")
+            self.suspend_check.config(state="normal" if suspend_ok else "disabled")
+            if not suspend_ok:
+                self.then_suspend.set(0)
+            self.attach_button.config(state="normal" if can_write else "disabled")
+            target = self.desk.target_of(t) if can_write else ""
+            if can_write and self.msg_kind.get() == "to requester" and target and \
+                    self.desk.mail_on("send_replies", local=target.startswith("bitpack:")):
+                self.compose_hint.config(text="Ctrl+Enter\n%s" % ("to Bitpack Mail" if target.startswith(
+                    "bitpack:") else "e-mailed to\n" + target[:24]))
+
+        def focus_composer(self, t=None):
+            self.set_tab("stream")
+            self.compose.focus_set()
+
+        def post_message(self):
+            t = self.store.ticket(self.current) if self.current else None
+            if t is None:
+                return
+            kind, text = self.msg_kind.get(), self.compose.get("1.0", "end-1c")
+            suspend_after = self.then_suspend.get()
+            try:
+                files = self.read_files(self.pending_files)
+            except (OSError, TDError) as exc:
+                messagebox.showwarning(TD_APP_NAME, "The files could not be attached:\n%s" % exc, parent=self.root)
+                return
+            if self.run(self.desk.add_message, t["id"], kind, text, files) is None:
+                return
+            self.compose.delete("1.0", "end")
+            self.clear_pending()
+            self.then_suspend.set(0)
+            if kind == "to requester" and suspend_after:
+                reason = next((r for r in self.settings["hold_reason_list"] if "requester" in r.lower()),
+                              "Waiting for requester")
+                self.run(self.desk.suspend, t["id"], reason, "")
+            elif kind == "from requester" and t["status"] == "On hold":
+                if messagebox.askyesno(TD_APP_NAME, "The requester answered while the ticket waits (%s).\nResume the "
+                                       "ticket now?" % t["hold_reason"], parent=self.root):
+                    self.run(self.desk.resume, t["id"], "The requester answered")
+            if kind == "to requester":
+                self.mail_kick()
+            self.app.status("%s posted on %s%s." % (TD_MESSAGE_KINDS[kind], td_code(t["id"]),
+                                                    (" with %d file(s)" % len(files)) if files else ""))
+            self.compose.focus_set()
+
+        # ----- the history (text) ---------------------------------------------------------------------------
+        def draw_history(self):
+            h = self.history
+            h.config(state="normal")
+            h.delete("1.0", "end")
+            if self.current is None:
+                h.config(state="disabled")
+                return
+            t = self.store.ticket(self.current)
+            files = self.store.attachments_by_event(self.current)
+            h.insert("end", "%s  %s\n" % (td_code(t["id"]), t["title"]), "bold")
+            h.insert("end", "Requester: %s   Contact: %s\n" % (t["requester"], t["contact"] or "-"))
+            if t["description"]:
+                h.insert("end", t["description"] + "\n", "note")
+            h.insert("end", "\n")
+            number = 0
+            for e in self.store.events(self.current):
+                if e["kind"] not in TD_MESSAGE_KINDS:
+                    number += 1
+                    h.insert("end", "%3d. " % number, "bold")
+                else:
+                    h.insert("end", "      ")
+                h.insert("end", td_parse(e["at"]).strftime("%d.%m.%Y %H:%M") + "   ", "when")
+                h.insert("end", e["actor"] + "   ", "bold")
+                h.insert("end", TD_MESSAGE_KINDS[e["kind"]] if e["kind"] in TD_MESSAGE_KINDS else self.step_text(e),
+                         e["kind"].replace(" ", "_"))
+                if e["kind"] == "triaged" or (e["from_area"] != e["to_area"] and e["to_area"]):
+                    h.insert("end", "   area: %s" % e["to_area"])
+                h.insert("end", "\n")
+                if e["note"] and e["kind"] != "logged":
+                    h.insert("end", e["note"] + "\n", "note")
+                if files.get(e["id"]):
+                    h.insert("end", "Files: %s\n" % ", ".join("%s (%s)" % (a["name"], td_size(a["size"]))
+                                                            for a in files[e["id"]]), "note")
+            h.config(state="disabled")
+
+        # ----- hover / click on the graph -------------------------------------------------------------------
+        def on_graph_motion(self, event):
+            x, y = self.graph.canvasx(event.x), self.graph.canvasy(event.y)
+            for item in reversed(self.graph.find_overlapping(x - 2, y - 2, x + 2, y + 2)):
+                if item in self.hover_items:
+                    self.app.status(self.hover_items[item])
+                    self.graph.config(cursor="hand2")
+                    return
+            self.graph.config(cursor="")
+
+        def on_graph_click(self, event):
+            if self.tab != "overview":
+                return
+            x, y = self.graph.canvasx(event.x), self.graph.canvasy(event.y)
+            for item in self.graph.find_overlapping(x - 2, y - 2, x + 2, y + 2):
+                for tag in self.graph.gettags(item):
+                    if tag.startswith("node:"):
+                        stage = tag[5:]
+                        if stage in ("triage", "l1", "l2", "hold", "resolved", "closed"):
+                            self.view = stage
+                            self.store.save_settings(last_view=stage)
+                            self.fill_views()
+                            self.fill_list()
+                            self.app.status("Showing the tickets in %s." % TD_STAGE_NAMES[stage])
+                        return
+
+        # ═════════════════════════════════════ actions ═════════════════════════════════════════════════════
+        def run(self, func, *args, **kwargs):
+            """Runs a workflow action; a rule that stops it is shown in a Windows 95 box. -> the ticket or None"""
+            try:
+                result = func(*args, **kwargs)
+            except TDError as exc:
+                messagebox.showwarning(TD_APP_NAME, str(exc), parent=self.root)
+                return None
+            self.reload()
+            return result
+
+        def do(self, key):
+            if key != "new" and self.current is None:
+                self.app.status("Pick a ticket first.")
+                return
+            t = self.store.ticket(self.current)
+            allowed = self.desk.allowed(t)
+            check = ("back_l1" if allowed["back_l1"][0] else "back_triage") if key == "back" else key
+            if not allowed[check][0]:
+                messagebox.showinfo(TD_APP_NAME, "Not now: " + allowed[check][1], parent=self.root)
+                return
+            {"triage": self.triage_dialog, "start": self.start_work, "assign": self.assign_dialog,
+             "area": self.area_dialog, "escalate": self.escalate_dialog, "back": self.send_back_dialog,
+             "suspend": self.suspend_dialog, "resume": self.resume, "resolve": self.resolve_dialog,
+             "close": self.close_ticket, "reopen": self.reopen_dialog, "note": self.focus_composer,
+             "edit": self.edit_dialog}[key](t)
+
+        def tag_checks(self, parent, kind, chosen):
+            """Checkboxes for the classification tags. -> (frame, function returning the chosen ids)"""
+            frame = tk.Frame(parent, bg=TD_FACE)
+            variables = []
+            for i, tag in enumerate(self.store.tags(kind, include_inactive=False)):
+                var = tk.IntVar(value=1 if tag["id"] in chosen else 0)
+                cb = td_checkbox(frame, tag["name"], var)
+                cb.grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 10))
+                variables.append((tag["id"], var))
+            return frame, lambda: [tag_id for tag_id, var in variables if var.get()]
+
+        def priority_combo(self, parent, value=3):
+            return TDCombo(parent, [(TD_PRIORITIES[p], p) for p in (1, 2, 3, 4)], value, width=12)
+
+        def ticket_form(self, title, t=None, after_create=False):
+            win, body = td_dialog(self.root, title)
+            fields = {}
+            rows = [("Title (what is wrong / what is needed):", "title", 56), ("Requester:", "requester", 30),
+                    ("Contact (phone, e-mail, location):", "contact", 40)]
+            for r, (label, key, width) in enumerate(rows):
+                td_label(body, label).grid(row=r, column=0, sticky="w", pady=2)
+                fields[key] = td_entry(body, width, t[key] if t else "")
+                fields[key].grid(row=r, column=1, sticky="w", pady=2)
+            td_label(body, "Description:").grid(row=3, column=0, sticky="nw", pady=2)
+            frame, desc = td_text(body, 56, 6, t["description"] if t else "")
+            frame.grid(row=3, column=1, sticky="w", pady=2)
+            td_label(body, "Priority:").grid(row=4, column=0, sticky="w", pady=2)
+            prio = self.priority_combo(body, t["priority"] if t else 3)
+            prio.grid(row=4, column=1, sticky="w", pady=2)
+            td_label(body, "Classification:").grid(row=5, column=0, sticky="nw", pady=2)
+            chosen = [x["id"] for x in self.store.ticket_tags(t["id"])] if t else []
+            tag_frame, get_tags = self.tag_checks(body, "class", chosen)
+            tag_frame.grid(row=5, column=1, sticky="w", pady=2)
+            result = {}
+
+            def save(triage_after=False):
+                values = dict(title=fields["title"].get(), requester=fields["requester"].get(),
+                              contact=fields["contact"].get(), description=desc.get("1.0", "end-1c"),
+                              priority=prio.get(), tag_ids=get_tags())
+                if t:
+                    done = self.run(self.desk.edit_details, t["id"], **values)
+                else:
+                    try:
+                        files = self.read_files(new_files)
+                    except (OSError, TDError) as exc:
+                        messagebox.showwarning(TD_APP_NAME, "The files could not be attached:\n%s" % exc,
+                                               parent=win)
+                        return
+                    done = self.run(self.desk.create, files=files, **values)
+                    if done and confirm.get():
+                        self.desk.confirm_created(done)
+                        self.mail_kick()
+                if done:
+                    result["ticket"] = done
+                    result["triage"] = triage_after
+                    win.destroy()
+            new_files = []
+            if not t:                                                  # files with a new ticket
+                td_label(body, "Files:").grid(row=6, column=0, sticky="nw", pady=2)
+                files_row = tk.Frame(body, bg=TD_FACE)
+                files_row.grid(row=6, column=1, sticky="w", pady=2)
+                files_label = td_label(files_row, "none", fg=TD_SHADOW, wraplength=330, justify="left")
+
+                def add_files():
+                    for path in filedialog.askopenfilenames(parent=win, title="Attach files") or ():
+                        if path not in new_files:
+                            new_files.append(path)
+                    files_label.config(text=", ".join(os.path.basename(p) for p in new_files) or "none",
+                                       fg=TD_BLACK if new_files else TD_SHADOW)
+
+                def clear_files():
+                    del new_files[:]
+                    files_label.config(text="none", fg=TD_SHADOW)
+                td_button(files_row, "Attach...", add_files).pack(side="left")
+                td_button(files_row, "Remove", clear_files).pack(side="left", padx=4)
+                files_label.pack(side="left", padx=6)
+            confirm = tk.IntVar(value=1)
+            if not t:
+                td_checkbox(body, "Send the requester the confirmation with the ticket number (Bitpack Mail, or "
+                                  "e-mail to the contact address)", confirm).grid(row=7, column=1, sticky="w")
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=8, column=0, columnspan=2, sticky="e", pady=(10, 0))
+            if t:
+                td_button(bar, "Save", save, width=12, bold=True).pack(side="left", padx=3)
+            else:
+                td_button(bar, "Create", save, width=12, bold=True).pack(side="left", padx=3)
+                td_button(bar, "Create and triage...", lambda: save(True), width=18).pack(side="left", padx=3)
+            td_button(bar, "Cancel", win.destroy, width=10).pack(side="left", padx=3)
+            win.bind("<Escape>", lambda e: win.destroy())
+            fields["title"].focus_set()
+            td_modal(win)
+            self.root.wait_window(win)
+            return result
+
+        def new_ticket(self):
+            result = self.ticket_form("New ticket")
+            if result.get("ticket"):
+                self.current = result["ticket"]["id"]
+                if self.view not in ("open", "triage", "all"):
+                    self.view = "open"
+                self.reload()
+                self.table.select(self.current, notify=False)
+                self.show_ticket()
+                if result.get("triage"):
+                    self.triage_dialog(self.store.ticket(self.current))
+
+        def edit_dialog(self, t):
+            self.ticket_form("Edit %s" % td_code(t["id"]), t)
+
+        def agent_items(self, area_id, level, include_auto=True, include_queue=True):
+            items = []
+            if include_auto:
+                items.append(("(Automatic: the least busy of the area)", "auto"))
+            if include_queue:
+                items.append(("(Nobody: leave it in the queue)", None))
+            members = self.store.members(area_id, level) if area_id else []
+            load = self.store.open_load()
+            for a in members:
+                items.append(("%s  - %d open" % (a["name"], load.get(a["id"], 0)), a["id"]))
+            member_ids = {a["id"] for a in members}
+            for a in self.store.agents(include_inactive=False):
+                if a["id"] not in member_ids:
+                    items.append(("%s  (not in this area at Level %d)" % (a["name"], level), a["id"]))
+            return items
+
+        def triage_dialog(self, t):
+            win, body = td_dialog(self.root, "Triage %s" % td_code(t["id"]))
+            td_label(body, t["title"], font=TD_FONT_B).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+            areas = self.store.areas(include_inactive=False)
+            td_label(body, "Area:").grid(row=1, column=0, sticky="w", pady=2)
+            area = TDCombo(body, [("(choose the area)", None)] + [(a["name"], a["id"]) for a in areas], t["area_id"],
+                           width=30)
+            area.grid(row=1, column=1, sticky="w", pady=2)
+            td_label(body, "Priority:").grid(row=2, column=0, sticky="w", pady=2)
+            prio = self.priority_combo(body, t["priority"])
+            prio.grid(row=2, column=1, sticky="w", pady=2)
+            td_label(body, "Classification:").grid(row=3, column=0, sticky="nw", pady=2)
+            tag_frame, get_tags = self.tag_checks(body, "class", [x["id"] for x in self.store.ticket_tags(t["id"])])
+            tag_frame.grid(row=3, column=1, sticky="w", pady=2)
+            levels = self.desk.levels()
+            td_label(body, "Send to:").grid(row=4, column=0, sticky="nw", pady=2)
+            level = tk.IntVar(value=self.desk.entry_level())
+            lv = tk.Frame(body, bg=TD_FACE)
+            lv.grid(row=4, column=1, sticky="w", pady=2)
+            r1 = td_radio(lv, "Level 1 support", level, 1)
+            r2 = td_radio(lv, "Level 2 support directly", level, 2)
+            r1.pack(anchor="w")
+            r2.pack(anchor="w")
+            if 1 not in levels:
+                r1.config(state="disabled", text="Level 1 support (turned off)")
+            if 2 not in levels:
+                r2.config(state="disabled", text="Level 2 support (turned off)")
+            td_label(body, "Give it to:").grid(row=5, column=0, sticky="w", pady=2)
+            who = TDCombo(body, [], "auto", width=44)
+            who.grid(row=5, column=1, sticky="w", pady=2)
+            hint = td_label(body, "", fg=TD_SHADOW)
+            hint.grid(row=6, column=1, sticky="w")
+
+            def refresh(*_a):
+                items = self.agent_items(area.get(), level.get(), include_auto=bool(self.settings["auto_assign"]))
+                who.set_items(items, who.get() if who.get() in [v for _l, v in items] else items[0][1])
+                n = len(self.store.members(area.get(), level.get())) if area.get() else 0
+                if not area.get():
+                    hint.config(text="Choose the area first: its responsible people are offered here.")
+                else:
+                    hint.config(text=("%d person(s) responsible for this area at Level %d." % (n, level.get())) if n else
+                                "Nobody is responsible for this area at Level %d yet (Setup > Areas)." % level.get())
+            area.command = refresh
+            r1.config(command=refresh)
+            r2.config(command=refresh)
+            td_label(body, "Note (optional):").grid(row=7, column=0, sticky="w", pady=2)
+            note = td_entry(body, 50)
+            note.grid(row=7, column=1, sticky="w", pady=2)
+            refresh()
+
+            def ok():
+                if self.run(self.desk.triage, t["id"], area.get(), prio.get(), get_tags(), level.get(), who.get(),
+                            note.get()):
+                    win.destroy()
+            td_buttons(body, 8, "Triage", ok, win.destroy)
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+        def start_work(self, t):
+            me = self.store.agent_by_name(self.settings["acting_as"])
+            if t["assignee_id"] and me and t["assignee_id"] != me["id"]:
+                other = self.store.agent(t["assignee_id"])
+                if not messagebox.askyesno(TD_APP_NAME, "%s is given to %s.\nTake it over and start work as %s?" % (
+                        td_code(t["id"]), other["name"], me["name"]), parent=self.root):
+                    return
+            self.run(self.desk.start, t["id"])
+
+        def simple_dialog(self, title, intro, fields, ok_text, action):
+            """fields: [(label, key, widget factory)] -> runs action(values) and closes when it is accepted."""
+            win, body = td_dialog(self.root, title)
+            td_label(body, intro, justify="left", wraplength=460).grid(row=0, column=0, columnspan=2, sticky="w",
+                                                                       pady=(0, 8))
+            getters = {}
+            for r, (label, key, factory) in enumerate(fields, start=1):
+                td_label(body, label).grid(row=r, column=0, sticky="nw", pady=3, padx=(0, 8))
+                widget, getter = factory(body)
+                widget.grid(row=r, column=1, sticky="w", pady=3)
+                getters[key] = getter
+
+            def ok():
+                if self.run(action, {k: g() for k, g in getters.items()}):
+                    win.destroy()
+            td_buttons(body, len(fields) + 1, ok_text, ok, win.destroy)
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+        @staticmethod
+        def note_field(height=4):
+            def factory(body):
+                frame, text = td_text(body, 50, height)
+                text.after(150, text.focus_set)
+                return frame, lambda: text.get("1.0", "end-1c")
+            return factory
+
+        def assign_dialog(self, t):
+            items = self.agent_items(t["area_id"], t["level"], include_auto=False)
+
+            def factory(body):
+                combo = TDCombo(body, items, t["assignee_id"] if t["assignee_id"] else None, width=44)
+                return combo, combo.get
+            self.simple_dialog("Assign %s" % td_code(t["id"]), "Give the ticket to another person at Level %d, or back "
+                               "to the queue. A change of person counts as a re-assignment." % t["level"],
+                               [("Person:", "agent", factory), ("Note:", "note", self.note_field(3))], "Assign",
+                               lambda v: self.desk.assign(t["id"], v["agent"], v["note"]))
+
+        def area_dialog(self, t):
+            areas = [(a["name"], a["id"]) for a in self.store.areas(include_inactive=False) if a["id"] != t["area_id"]]
+
+            def factory(body):
+                combo = TDCombo(body, areas, areas[0][1] if areas else None, width=30)
+                return combo, combo.get
+            self.simple_dialog("Change area of %s" % td_code(t["id"]), "The ticket goes to another area, at the same "
+                               "level (Level %d); the person is chosen there automatically." % t["level"],
+                               [("New area:", "area", factory), ("Why:", "note", self.note_field(3))], "Change area",
+                               lambda v: self.desk.change_area(t["id"], v["area"], v["note"]))
+
+        def escalate_dialog(self, t):
+            items = self.agent_items(t["area_id"], 2, include_auto=bool(self.settings["auto_assign"]))
+
+            def factory(body):
+                combo = TDCombo(body, items, items[0][1], width=44)
+                return combo, combo.get
+            self.simple_dialog("Escalate %s to Level 2" % td_code(t["id"]),
+                               "Write what Level 1 already tried: Level 2 starts from there.",
+                               [("What was tried / why:", "note", self.note_field(5)), ("Give it to:", "agent", factory)],
+                               "Escalate", lambda v: self.desk.escalate(t["id"], v["note"], v["agent"]))
+
+        def send_back_dialog(self, t):
+            allowed = self.desk.allowed(t)
+            options = []
+            if allowed["back_l1"][0]:
+                options.append(("Back to Level 1 (Level 1 can solve it)", "l1"))
+            options.append(("Back to triage (wrong area or wrong level)", "triage"))
+
+            def factory(body):
+                combo = TDCombo(body, options, options[0][1], width=40)
+                return combo, combo.get
+            self.simple_dialog("Send back %s" % td_code(t["id"]), "A return is counted on the ticket and drawn in red in "
+                               "its flow.", [("Send to:", "target", factory), ("Why:", "note", self.note_field(4))],
+                               "Send back", lambda v: self.desk.send_back(t["id"], v["target"], v["note"]))
+
+        def suspend_dialog(self, t):
+            reasons = [(r, r) for r in self.settings["hold_reason_list"]] or [("Waiting", "Waiting")]
+
+            def factory(body):
+                combo = TDCombo(body, reasons, reasons[0][1], width=30)
+                return combo, combo.get
+            self.simple_dialog("Suspend %s" % td_code(t["id"]), "On hold the SLA clock stops. Resume the ticket when the "
+                               "answer comes; it goes back to where it was.",
+                               [("Waiting for:", "reason", factory), ("Note:", "note", self.note_field(3))], "Suspend",
+                               lambda v: self.desk.suspend(t["id"], v["reason"], v["note"]))
+
+        def resume(self, t):
+            self.run(self.desk.resume, t["id"])
+
+        def resolve_dialog(self, t):
+            tags = [(x["name"], x["id"]) for x in self.store.tags("close", include_inactive=False)]
+            if not tags:
+                messagebox.showwarning(TD_APP_NAME, "There are no closing tags. Add them in Setup > Tags.", parent=self.root)
+                return
+
+            def factory(body):
+                var = tk.IntVar(value=tags[0][1])
+                frame = tk.Frame(body, bg=TD_FACE)
+                for i, (name, tag_id) in enumerate(tags):
+                    td_radio(frame, name, var, tag_id).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12))
+                return frame, var.get
+            self.simple_dialog("Resolve %s" % td_code(t["id"]), "How did it end? The closing tag classifies the outcome; "
+                               "the resolution says what was done.",
+                               [("Closing tag:", "tag", factory), ("Resolution:", "text", self.note_field(4))], "Resolve",
+                               lambda v: self.desk.resolve(t["id"], v["tag"], v["text"]))
+
+        def close_ticket(self, t):
+            if messagebox.askyesno(TD_APP_NAME, "Close %s?\nDo it once the requester confirmed the resolution." %
+                                   td_code(t["id"]), parent=self.root):
+                self.run(self.desk.close, t["id"])
+
+        def reopen_dialog(self, t):
+            self.simple_dialog("Reopen %s" % td_code(t["id"]), "The ticket goes back to the level that resolved it.",
+                               [("Why:", "note", self.note_field(4))], "Reopen",
+                               lambda v: self.desk.reopen(t["id"], v["note"]))
+
+        def note_dialog(self, t):
+            self.simple_dialog("Note on %s" % td_code(t["id"]), "A note stays in the history; the ticket does not move.",
+                               [("Note:", "note", self.note_field(5))], "Add note",
+                               lambda v: self.desk.add_note(t["id"], v["note"]))
+
+        # ═════════════════════════════════════ setup ═══════════════════════════════════════════════════════
+        def areas_dialog(self):
+            win, body = td_dialog(self.root, "Areas and responsible people")
+            left = tk.Frame(body, bg=TD_FACE)
+            left.grid(row=0, column=0, sticky="ns", padx=(0, 10))
+            td_label(left, "Areas", font=TD_FONT_B).pack(anchor="w")
+            frame, lb = td_listbox(left, 16, 26)
+            frame.pack(fill="y", expand=True)
+            right = tk.Frame(body, bg=TD_FACE)
+            right.grid(row=0, column=1, sticky="n")
+            td_label(right, "Name:").grid(row=0, column=0, sticky="w", pady=2)
+            name = td_entry(right, 34)
+            name.grid(row=0, column=1, columnspan=2, sticky="w", pady=2)
+            td_label(right, "Description:").grid(row=1, column=0, sticky="w", pady=2)
+            desc = td_entry(right, 50)
+            desc.grid(row=1, column=1, columnspan=2, sticky="w", pady=2)
+            active = tk.IntVar(value=1)
+            td_checkbox(right, "Active (new tickets can go to it)", active).grid(row=2, column=1, columnspan=2,
+                                                                                  sticky="w")
+            levels = self.desk.levels()
+            lists = {}
+            for col, level in ((1, 1), (2, 2)):
+                group = td_group(right, "Level %d people%s" % (level, "" if level in levels else " (support level off)"))
+                group.grid(row=3, column=col, sticky="n", padx=(0, 8), pady=(8, 0))
+                f, box = td_listbox(group, 10, 24, multiple=True)
+                f.pack()
+                lists[level] = box
+            td_label(right, "Click people to mark who is responsible at each level. With automatic assignment\nthe "
+                            "least busy of them gets the ticket.", fg=TD_SHADOW, justify="left").grid(
+                row=4, column=1, columnspan=2, sticky="w", pady=(4, 0))
+            agents = self.store.agents(include_inactive=False)
+            state = {"areas": [], "id": None}
+
+            def fill(select_id=None):
+                state["areas"] = self.store.areas()
+                lb.delete(0, "end")
+                for a in state["areas"]:
+                    lb.insert("end", a["name"] + ("" if a["active"] else "  (inactive)"))
+                    if not a["active"]:
+                        lb.itemconfig("end", fg=TD_SHADOW)
+                for level, box in lists.items():
+                    box.delete(0, "end")
+                    for a in agents:
+                        box.insert("end", a["name"])
+                ids = [a["id"] for a in state["areas"]]
+                if select_id in ids:
+                    lb.selection_set(ids.index(select_id))
+                    show()
+                elif ids:
+                    lb.selection_set(0)
+                    show()
+
+            def show(event=None):
+                sel = lb.curselection()
+                if not sel:
+                    return
+                a = state["areas"][sel[0]]
+                state["id"] = a["id"]
+                name.delete(0, "end")
+                name.insert(0, a["name"])
+                desc.delete(0, "end")
+                desc.insert(0, a["description"])
+                active.set(a["active"])
+                for level, box in lists.items():
+                    member_ids = {m["id"] for m in self.store.members(a["id"], level)}
+                    box.selection_clear(0, "end")
+                    for i, ag in enumerate(agents):
+                        if ag["id"] in member_ids:
+                            box.selection_set(i)
+            lb.bind("<<ListboxSelect>>", show)
+
+            def new():
+                state["id"] = None
+                lb.selection_clear(0, "end")
+                for widget in (name, desc):
+                    widget.delete(0, "end")
+                active.set(1)
+                for box in lists.values():
+                    box.selection_clear(0, "end")
+                name.focus_set()
+
+            def save():
+                try:
+                    area_id = self.store.save_area(state["id"], name.get(), desc.get(), active.get())
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                for level, box in lists.items():
+                    self.store.set_members(area_id, level, [agents[i]["id"] for i in box.curselection()])
+                fill(area_id)
+                self.reload()
+                self.app.status("Area '%s' saved." % name.get().strip())
+
+            def delete():
+                if not state["id"]:
+                    return
+                a = self.store.area(state["id"])
+                if not messagebox.askyesno(TD_APP_NAME, "Delete the area '%s'?\nIf tickets use it, it is only made "
+                                           "inactive (the history keeps it)." % a["name"], parent=win):
+                    return
+                done = self.store.delete_area(state["id"])
+                fill()
+                self.reload()
+                self.app.status("Area '%s' %s." % (a["name"], done))
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            td_button(bar, "New area", new, width=10).pack(side="left", padx=2)
+            td_button(bar, "Save", save, width=10, bold=True).pack(side="left", padx=2)
+            td_button(bar, "Delete", delete, width=10).pack(side="left", padx=2)
+            td_button(bar, "People...", lambda: (self.people_dialog(), win.destroy(), self.areas_dialog()),
+                      width=10).pack(side="left", padx=12)
+            td_button(bar, "Close", win.destroy, width=10).pack(side="right", padx=2)
+            if not agents:
+                td_label(right, "No people yet: add them first with 'People...'.", fg="#c00000").grid(
+                    row=5, column=1, columnspan=2, sticky="w", pady=(4, 0))
+            fill()
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+        def people_dialog(self):
+            win, body = td_dialog(self.root, "People (who handles tickets)")
+            left = tk.Frame(body, bg=TD_FACE)
+            left.grid(row=0, column=0, sticky="ns", padx=(0, 10))
+            frame, lb = td_listbox(left, 14, 26)
+            frame.pack(fill="y", expand=True)
+            right = tk.Frame(body, bg=TD_FACE)
+            right.grid(row=0, column=1, sticky="n")
+            td_label(right, "Name:").grid(row=0, column=0, sticky="w", pady=2)
+            name = td_entry(right, 30)
+            name.grid(row=0, column=1, sticky="w", pady=2)
+            td_label(right, "E-mail:").grid(row=1, column=0, sticky="w", pady=2)
+            email = td_entry(right, 36)
+            email.grid(row=1, column=1, sticky="w", pady=2)
+            active = tk.IntVar(value=1)
+            td_checkbox(right, "Active (can receive tickets)", active).grid(row=2, column=1, sticky="w")
+            where = td_label(right, "", justify="left", fg=TD_SHADOW)
+            where.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
+            state = {"people": [], "id": None}
+
+            def fill(select_id=None):
+                state["people"] = self.store.agents()
+                load = self.store.open_load()
+                lb.delete(0, "end")
+                for a in state["people"]:
+                    lb.insert("end", "%s  (%d open)%s" % (a["name"], load.get(a["id"], 0), "" if a["active"] else
+                                                          "  - inactive"))
+                    if not a["active"]:
+                        lb.itemconfig("end", fg=TD_SHADOW)
+                ids = [a["id"] for a in state["people"]]
+                if select_id in ids:
+                    lb.selection_set(ids.index(select_id))
+                    show()
+
+            def show(event=None):
+                sel = lb.curselection()
+                if not sel:
+                    return
+                a = state["people"][sel[0]]
+                state["id"] = a["id"]
+                name.delete(0, "end")
+                name.insert(0, a["name"])
+                email.delete(0, "end")
+                email.insert(0, a["email"])
+                active.set(a["active"])
+                areas = self.store.agent_areas(a["id"])
+                where.config(text=("Responsible for:\n" + "\n".join("   Level %d: %s" % (x["level"], x["name"])
+                                                                    for x in areas)) if areas else
+                             "Not responsible for any area yet (Setup > Areas).")
+            lb.bind("<<ListboxSelect>>", show)
+
+            def new():
+                state["id"] = None
+                lb.selection_clear(0, "end")
+                name.delete(0, "end")
+                email.delete(0, "end")
+                active.set(1)
+                where.config(text="")
+                name.focus_set()
+
+            def save():
+                try:
+                    agent_id = self.store.save_agent(state["id"], name.get(), email.get(), active.get())
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                fill(agent_id)
+                self.reload()
+
+            def delete():
+                if not state["id"]:
+                    return
+                a = self.store.agent(state["id"])
+                if not messagebox.askyesno(TD_APP_NAME, "Delete %s?\nIf tickets were given to this person, the person is "
+                                           "only made inactive." % a["name"], parent=win):
+                    return
+                done = self.store.delete_agent(state["id"])
+                new()
+                fill()
+                self.reload()
+                self.app.status("%s %s." % (a["name"], done))
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            td_button(bar, "New person", new, width=10).pack(side="left", padx=2)
+            td_button(bar, "Save", save, width=10, bold=True).pack(side="left", padx=2)
+            td_button(bar, "Delete", delete, width=10).pack(side="left", padx=2)
+            td_button(bar, "Close", win.destroy, width=10).pack(side="right", padx=2)
+            fill()
+            new() if not state["people"] else (lb.selection_set(0), show())
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+        def tags_dialog(self):
+            win, body = td_dialog(self.root, "Tags")
+            kind = tk.StringVar(value="class")
+            top = tk.Frame(body, bg=TD_FACE)
+            top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
+            td_radio(top, "Classification tags (what kind of ticket, chosen at triage)", kind, "class",
+                     lambda: fill()).pack(anchor="w")
+            td_radio(top, "Closing tags (how it ended, chosen when it is resolved)", kind, "close",
+                     lambda: fill()).pack(anchor="w")
+            frame, lb = td_listbox(body, 12, 30)
+            frame.grid(row=1, column=0, sticky="ns", padx=(0, 10))
+            right = tk.Frame(body, bg=TD_FACE)
+            right.grid(row=1, column=1, sticky="n")
+            td_label(right, "Name:").grid(row=0, column=0, sticky="w", pady=2)
+            name = td_entry(right, 28)
+            name.grid(row=0, column=1, sticky="w", pady=2)
+            td_label(right, "Colour:").grid(row=1, column=0, sticky="w", pady=2)
+            colour = tk.Label(right, text="  sample  ", font=TD_FONT, bg="#ffffff", relief="solid", bd=1)
+            colour.grid(row=1, column=1, sticky="w", pady=2)
+            active = tk.IntVar(value=1)
+            td_checkbox(right, "Active (offered in the dialogs)", active).grid(row=2, column=1, sticky="w")
+            state = {"tags": [], "id": None, "colour": "#ffffff"}
+
+            def pick_colour(event=None):
+                chosen = colorchooser.askcolor(state["colour"], parent=win, title="Tag colour")
+                if chosen and chosen[1]:
+                    state["colour"] = chosen[1]
+                    colour.config(bg=chosen[1], fg=td_text_colour(chosen[1]))
+            colour.bind("<Button-1>", pick_colour)
+            td_button(right, "Change...", pick_colour).grid(row=1, column=1, sticky="e")
+
+            def fill(select_id=None):
+                state["tags"] = self.store.tags(kind.get())
+                lb.delete(0, "end")
+                for x in state["tags"]:
+                    lb.insert("end", x["name"] + ("" if x["active"] else "  (inactive)"))
+                    lb.itemconfig("end", bg=x["color"], fg=td_text_colour(x["color"]) if x["active"] else TD_SHADOW)
+                ids = [x["id"] for x in state["tags"]]
+                if select_id in ids:
+                    lb.selection_set(ids.index(select_id))
+                    show()
+                else:
+                    new()
+
+            def show(event=None):
+                sel = lb.curselection()
+                if not sel:
+                    return
+                x = state["tags"][sel[0]]
+                state["id"], state["colour"] = x["id"], x["color"]
+                name.delete(0, "end")
+                name.insert(0, x["name"])
+                colour.config(bg=x["color"], fg=td_text_colour(x["color"]))
+                active.set(x["active"])
+            lb.bind("<<ListboxSelect>>", show)
+
+            def new():
+                state["id"], state["colour"] = None, "#ffffff"
+                name.delete(0, "end")
+                colour.config(bg="#ffffff", fg=TD_BLACK)
+                active.set(1)
+
+            def save():
+                try:
+                    tag_id = self.store.save_tag(state["id"], name.get(), kind.get(), state["colour"], active.get())
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                fill(tag_id)
+                self.reload()
+
+            def delete():
+                if not state["id"]:
+                    return
+                x = self.store.tag(state["id"])
+                if messagebox.askyesno(TD_APP_NAME, "Delete the tag '%s'?\nIf tickets use it, it is only made inactive." %
+                                       x["name"], parent=win):
+                    self.app.status("Tag '%s' %s." % (x["name"], self.store.delete_tag(state["id"])))
+                    fill()
+                    self.reload()
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            td_button(bar, "New tag", new, width=10).pack(side="left", padx=2)
+            td_button(bar, "Save", save, width=10, bold=True).pack(side="left", padx=2)
+            td_button(bar, "Delete", delete, width=10).pack(side="left", padx=2)
+            td_button(bar, "Close", win.destroy, width=10).pack(side="right", padx=2)
+            fill()
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+        def rules_dialog(self):
+            s = self.store.settings()
+            win, body = td_dialog(self.root, "Support levels and rules")
+            levels = td_group(body, "Support levels")
+            levels.grid(row=0, column=0, sticky="ew")
+            l1, l2 = tk.IntVar(value=s["level1_enabled"]), tk.IntVar(value=s["level2_enabled"])
+            td_checkbox(levels, "Level 1 support enabled (first line: triaged tickets go here)", l1).pack(anchor="w")
+            td_checkbox(levels, "Level 2 support enabled (specialists: escalated tickets go here)", l2).pack(anchor="w")
+            td_label(levels, "With one level only, every ticket goes to it and escalation / sending back between levels "
+                             "is not offered.", fg=TD_SHADOW, wraplength=440, justify="left").pack(anchor="w", pady=(2, 0))
+            rules = td_group(body, "Rules")
+            rules.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+            auto, need_tag = tk.IntVar(value=s["auto_assign"]), tk.IntVar(value=s["require_class_tag"])
+            td_checkbox(rules, "Assign automatically to the least busy responsible person", auto).pack(anchor="w")
+            td_checkbox(rules, "A classification tag is required at triage", need_tag).pack(anchor="w")
+            sla = td_group(body, "SLA: hours to resolve (the time on hold is not counted)")
+            sla.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+            spins = {}
+            for i, (key, label) in enumerate((("sla_critical", "Critical"), ("sla_high", "High"), ("sla_normal", "Normal"),
+                                              ("sla_low", "Low"))):
+                td_label(sla, label + ":").grid(row=0, column=i * 2, sticky="w", padx=(0, 4))
+                spins[key] = td_spin(sla, 1, 2000, s[key])
+                spins[key].grid(row=0, column=i * 2 + 1, sticky="w", padx=(0, 14))
+            hold = td_group(body, "Reasons for suspending a ticket (one per line)")
+            hold.grid(row=3, column=0, sticky="ew", pady=(8, 0))
+            frame, reasons = td_text(hold, 50, 5, "\n".join(s["hold_reason_list"]))
+            frame.pack(fill="x")
+
+            def ok():
+                if not l1.get() and not l2.get():
+                    messagebox.showwarning(TD_APP_NAME, "At least one support level has to stay on.", parent=win)
+                    return
+                values = {"level1_enabled": l1.get(), "level2_enabled": l2.get(), "auto_assign": auto.get(),
+                          "require_class_tag": need_tag.get()}
+                try:
+                    for key, spin in spins.items():
+                        values[key] = float(spin.get().replace(",", "."))
+                        if values[key] <= 0:
+                            raise ValueError
+                except ValueError:
+                    messagebox.showwarning(TD_APP_NAME, "The SLA hours must be numbers above 0.", parent=win)
+                    return
+                lines = [r.strip().replace("|", "/") for r in reasons.get("1.0", "end-1c").splitlines() if r.strip()]
+                if not lines:
+                    messagebox.showwarning(TD_APP_NAME, "Keep at least one reason for suspending.", parent=win)
+                    return
+                values["hold_reasons"] = "|".join(lines)
+                moves = self.desk.level_switch_moves(l1.get(), l2.get())
+                if moves:
+                    off = 1 if not l1.get() else 2
+                    if not messagebox.askyesno(TD_APP_NAME, "%d open ticket(s) are at Level %d, which you are turning off.\n"
+                                               "Move them to Level %d now?\n(No = nothing is changed)" %
+                                               (len(moves), off, 3 - off), parent=win):
+                        return
+                self.store.save_settings(**values)
+                for t, level in moves:
+                    self.desk.move_level(t["id"], level, "Level %d support was turned off" % (3 - level))
+                win.destroy()
+                self.reload()
+                self.app.status("Rules saved." + (" %d ticket(s) moved." % len(moves) if moves else ""))
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=4, column=0, sticky="e", pady=(10, 0))
+            td_button(bar, "OK", ok, width=10, bold=True).pack(side="left", padx=3)
+            td_button(bar, "Cancel", win.destroy, width=10).pack(side="left", padx=3)
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+        # ═════════════════════════════════════ the rest ═══════════════════════════════════════════════════
+        def export(self):
+            rows = [t for t in self.tickets if t["id"] in set(self.table.keys)]
+            if not rows:
+                messagebox.showinfo(TD_APP_NAME, "There are no tickets in this view to export.", parent=self.root)
+                return
+            path = filedialog.asksaveasfilename(parent=self.root, title="Export tickets", defaultextension=".xlsx",
+                                                initialfile="tickets_%s.xlsx" % self.store.now().strftime("%Y-%m-%d"),
+                                                filetypes=[("Excel workbook", "*.xlsx")])
+            if not path:
+                return
+            try:
+                td_export_xlsx(self.store, path, rows)
+            except PermissionError:
+                messagebox.showerror(TD_APP_NAME, "The file is open in another program. Close it and try again.",
+                                     parent=self.root)
+                return
+            except ImportError:
+                messagebox.showerror(TD_APP_NAME, "Excel export needs the openpyxl library.", parent=self.root)
+                return
+            self.app.status("Exported %d ticket(s) to %s" % (len(rows), path))
+
+        def help_flow(self):
+            messagebox.showinfo(TD_APP_NAME, "How a ticket moves\n\n"
+                                "1. Logged: someone writes down the request (New).\n"
+                                "2. Triage: the area, priority and classification are chosen and the ticket goes to "
+                                "Level 1 (or Level 2 directly).\n"
+                                "3. Level 1 works on it. If needed, it escalates to Level 2.\n"
+                                "4. Level 2 can send it back to Level 1, or back to triage when the area or the level was "
+                                "wrong.\n"
+                                "5. Anywhere on the way it can be suspended (On hold): the SLA clock stops.\n"
+                                "6. Resolved with a closing tag and a resolution; Closed when the requester confirms. "
+                                "A reopened ticket goes back to the level that resolved it.\n\n"
+                                "The Flow tab draws this path for each ticket; the Desk overview draws it for all of them.",
+                                parent=self.root)
+
+        def about(self):
+            messagebox.showinfo(TD_APP_NAME, "%s %s\n\nTickets with areas, responsible people, Level 1 and Level 2 "
+                                "support, triage, escalations, returns, suspensions, SLA and the graph of every ticket.\n\n"
+                                "Data: %s" % (TD_APP_NAME, TD_VERSION, TD_DB_PATH), parent=self.root)
+
+        def _tick(self):
+            """Ages and SLA move on their own: the list is refreshed every minute."""
+            try:
+                self.tickets = self.store.tickets()
+                self.fill_views()
+                self.fill_list()
+                if self.tab in ("timeline", "overview") or self.current:
+                    self.show_ticket()
+                self.root.after(60000, self._tick)
+            except tk.TclError:
+                pass
+
+        def on_error(self, exc_type, exc, tb):
+            text = "".join(traceback.format_exception(exc_type, exc, tb))
+            try:
+                with open(os.path.join(os.path.dirname(TD_DB_PATH), "ticket_desk_errors.log"), "a", encoding="utf-8") as f:
+                    f.write("%s\n%s\n" % (td_stamp(dt.datetime.now()), text))
+            except OSError:
+                pass
+            messagebox.showerror(TD_APP_NAME, "Something went wrong:\n%s\n\nThe details are in "
+                                 "Config/ticket_desk_errors.log." % exc, parent=self.root)
+
+        def on_close(self):
+            self.store.close()
+            self.root.destroy()
+
+        # ═════════════════════════════════════ e-mail and attachments ══════════════════════════════════════
+        def _mail_start(self):
+            self._mail_queue = queue.Queue()
+            self._mail_thread = None
+            self._mail_done = None
+            self._mail_next = 0
+            self._mail_result = None
+            self._mail_show()
+            self.root.after(3000, self._mail_timer)
+
+        def _mail_timer(self):
+            try:
+                self.check_local_mail()
+                m = self.store.mail_settings()
+                if m and m["enabled"] and time.time() >= self._mail_next:
+                    self.mail_check(quiet=True)
+                self.root.after(5000, self._mail_timer)
+            except (tk.TclError, sqlite3.Error):
+                pass
+
+        def check_local_mail(self, quiet=True):
+            """Bitpack Mail: the messages to the support become tickets (quick, no thread)."""
+            try:
+                done = td_local_mail(self.store, self.desk)
+            except (sqlite3.Error, TDError) as exc:
+                if not quiet:
+                    self.app.status("Bitpack Mail: %s" % exc)
+                return
+            if done.get("new") or done.get("replies"):
+                self.reload()
+                words = []
+                for kind, ticket_id in done.get("tickets", []):
+                    words.append({"new": "new %s", "reopened": "answer on %s (opened again)"}.get(
+                        kind, "answer on %s") % td_code(ticket_id))
+                self.app.status("Bitpack Mail: %s. The confirmations are in its Inbox." % "; ".join(words))
+                last = done.get("tickets", [])[-1][1] if done.get("tickets") else None
+                if last and self.current is None:                       # nothing open: the ticket that got it
+                    if self.view not in ("open", "all"):
+                        self.view = "open"
+                        self.fill_views()
+                        self.fill_list()
+                    self.table.select(last)
+            elif not quiet:
+                self.app.status("Bitpack Mail checked: nothing new for %s." % self.store.mail_settings()["address"])
+
+        def mail_check(self, quiet=False, mode="cycle", settings=None, done=None):
+            """Starts a pass on the mailbox in its own thread (the window stays free); the result is read by
+            _mail_poll."""
+            if self._mail_thread is not None and self._mail_thread.is_alive():
+                if not quiet:
+                    self.app.status("The e-mail is being checked already.")
+                return False
+            m = self.store.mail_settings()
+            if mode == "cycle":
+                self._mail_next = time.time() + max(1, int(m["interval_minutes"] or 2)) * 60
+            self._mail_done = done
+            self._mail_thread = threading.Thread(target=td_mail_worker, args=(TD_DB_PATH, mode, self._mail_queue,
+                                                                             settings), daemon=True)
+            self._mail_thread.start()
+            if mode == "cycle":
+                self.st_mail.config(text="E-mail: checking...", fg=TD_BLACK)
+            self.root.after(300, self._mail_poll)
+            return True
+
+        def mail_check_now(self):
+            self.check_local_mail(quiet=False)
+            m = self.store.mail_settings()
+            if m["enabled"]:
+                self.mail_check()
+
+        def mail_kick(self):
+            """A reply was written: it is sent at once (and the mailbox is read in the same pass)."""
+            m = self.store.mail_settings()
+            if m and m["enabled"] and not self.mail_check(quiet=True):
+                self._mail_next = 0                                          # (after the pass that is running)
+
+        def _mail_poll(self):
+            try:
+                result = self._mail_queue.get_nowait()
+            except queue.Empty:
+                try:
+                    self.root.after(300, self._mail_poll)
+                except tk.TclError:
+                    pass
+                return
+            done, self._mail_done = self._mail_done, None
+            if done is not None:
+                done(result)
+                return
+            self._mail_result = result
+            if result.get("new") or result.get("replies"):
+                self.reload()
+                self.app.status("E-mail: %d new ticket(s), %d answer(s) from requesters." % (result.get("new", 0),
+                                                                                           result.get("replies", 0)))
+            elif result.get("sent") and self.current:
+                self.draw_stream()
+            self._mail_show()
+
+        def _mail_show(self):
+            try:
+                m = self.store.mail_settings()
+            except sqlite3.Error:
+                return
+            result = self._mail_result or {}
+            if not m or not m["enabled"]:
+                self.st_mail.config(text="E-mail: Bitpack Mail only", fg=TD_BLACK)
+                return
+            if result.get("errors") or (not result and m["last_error"]):
+                self.st_mail.config(text="E-mail: error (Setup > E-mail)", fg="#c00000")
+                return
+            when = (m["last_check"] or "")[11:16]
+            waiting = result.get("waiting") or 0
+            self.st_mail.config(text="E-mail: %s%s" % ("checked " + when if when else "on",
+                                                        ", %d to send" % waiting if waiting else ""), fg=TD_BLACK)
+
+        def help_mail(self):
+            messagebox.showinfo(TD_APP_NAME, "E-mail and attachments\n\n"
+                                "With Setup > E-mail on, the Ticket System reads the support mailbox every few minutes "
+                                "while it is open:\n"
+                                "- a new e-mail becomes a ticket (subject = title, text = description, its files are "
+                                "attached) and the sender gets a confirmation with the ticket number;\n"
+                                "- an e-mail with [T-00012] in its subject is an answer: it goes into that ticket's "
+                                "stream (a closed ticket gets a new, linked ticket);\n"
+                                "- a 'Reply to requester' is sent to the requester by e-mail, with its files, and the "
+                                "requester is told when the ticket is resolved.\n\n"
+                                "Files: Attach... next to Post, or in the New ticket form. Double-click a file in the "
+                                "stream to see it (pictures, PDF, Word, Excel, text); right-click to save it.",
+                                parent=self.root)
+
+        # ----- attachments ------------------------------------------------------------------------------------
+        def read_files(self, paths):
+            files = []
+            for path in paths:
+                size = os.path.getsize(path)
+                if size > TD_MAX_FILE:
+                    raise TDError("%s has %s: files up to %d MB can be attached." % (
+                        os.path.basename(path), td_size(size), TD_MAX_FILE // (1024 * 1024)))
+                with open(path, "rb") as fh:
+                    files.append((os.path.basename(path), fh.read()))
+            return files
+
+        def attach_files(self):
+            paths = filedialog.askopenfilenames(parent=self.root, title="Attach files to the message")
+            for path in paths or ():
+                if path not in self.pending_files:
+                    self.pending_files.append(path)
+            self.show_pending()
+
+        def show_pending(self):
+            if not self.pending_files:
+                self.pending_frame.pack_forget()
+                return
+            names = ", ".join(os.path.basename(p) for p in self.pending_files)
+            self.pending_label.config(text="Attached (%d): %s" % (len(self.pending_files), names[:110]))
+            self.pending_frame.pack(fill="x", padx=4, pady=(0, 2), before=self.compose_row)
+
+        def clear_pending(self):
+            self.pending_files = []
+            self.show_pending()
+
+        def thumbnail(self, a):
+            """A small picture of an image attachment (kept, the stream is drawn often), or None."""
+            if a["id"] in self._thumb_cache:
+                return self._thumb_cache[a["id"]]
+            picture = None
+            if os.path.splitext(a["name"])[1].lower() in TD_IMAGE_TYPES:
+                try:
+                    import io
+                    from PIL import Image, ImageTk
+                    data = self.store.attachment(a["id"])["data"]
+                    image = Image.open(io.BytesIO(bytes(data)))
+                    image.thumbnail((180, 120))
+                    picture = ImageTk.PhotoImage(image.convert("RGBA") if image.mode not in ("RGB", "RGBA")
+                                                 else image, master=self.root)
+                except Exception:
+                    picture = None
+            self._thumb_cache[a["id"]] = picture
+            return picture
+
+        def attachment_layout(self, files, room):
+            """[(attachment, x, y, w, h, picture)] placed in rows inside the room of a bubble; -> (places, height,
+            width used)"""
+            font = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1])
+            places, x, y, row_h, used = [], 0, 0, 0, 0
+            for a in files:
+                picture = self.thumbnail(a)
+                if picture is not None:
+                    w, h = picture.width() + 4, picture.height() + 4
+                else:
+                    w, h = min(room, font.measure("%s  (%s)" % (a["name"], td_size(a["size"]))) + 30), 22
+                if x and x + w > room:
+                    x, y, row_h = 0, y + row_h + 4, 0
+                places.append((a, x, y, w, h, picture))
+                x += w + 6
+                row_h = max(row_h, h)
+                used = max(used, x - 6)
+            return places, (y + row_h if places else 0), used
+
+        def draw_files(self, places, left, top):
+            c = self.stream
+            for a, x, y, w, h, picture in places:
+                tag = "att%d" % a["id"]
+                if picture is not None:
+                    c.create_rectangle(left + x, top + y, left + x + w, top + y + h, fill=TD_WHITE, outline=TD_SHADOW,
+                                       tags=(tag,))
+                    c.create_image(left + x + 2, top + y + 2, image=picture, anchor="nw", tags=(tag,))
+                else:
+                    c.create_rectangle(left + x, top + y, left + x + w, top + y + h, fill=TD_WHITE, outline=TD_SHADOW,
+                                       tags=(tag,))
+                    fx, fy = left + x + 5, top + y + 4                          # a small page with a folded corner
+                    c.create_polygon(fx, fy, fx + 7, fy, fx + 11, fy + 4, fx + 11, fy + 14, fx, fy + 14,
+                                     fill=TD_WHITE, outline=TD_BLACK, tags=(tag,))
+                    c.create_line(fx + 7, fy, fx + 7, fy + 4, fx + 11, fy + 4, fill=TD_BLACK, tags=(tag,))
+                    c.create_text(left + x + 22, top + y + h // 2, anchor="w", font=TD_FONT, fill=TD_NAVY,
+                                  text=self.table.fit("%s  (%s)" % (a["name"], td_size(a["size"])), w - 28), tags=(tag,))
+                for item in c.find_withtag(tag):
+                    self.stream_files[item] = a
+                c.tag_bind(tag, "<Double-Button-1>", lambda e, i=a["id"]: self.open_attachment(i))
+
+        def save_attachment(self, attachment_id, parent=None):
+            a = self.store.attachment(attachment_id)
+            if a is None:
+                return
+            path = filedialog.asksaveasfilename(parent=parent or self.root, title="Save the file",
+                                                initialfile=a["name"])
+            if not path:
+                return
+            try:
+                with open(path, "wb") as fh:
+                    fh.write(bytes(a["data"]))
+            except OSError as exc:
+                messagebox.showerror(TD_APP_NAME, "The file could not be saved:\n%s" % exc, parent=parent or self.root)
+                return
+            self.app.status("Saved: %s" % path)
+
+        def open_attachment(self, attachment_id):
+            """A window of its own that shows the file (pictures, PDF, Word, Excel, text); others can be saved."""
+            import io
+            a = self.store.attachment(attachment_id)
+            if a is None:
+                return
+            data, ext = bytes(a["data"]), os.path.splitext(a["name"])[1].lower()
+            win = W95Toplevel(self.root)
+            win.title("%s - %s" % (a["name"], TD_APP_NAME))
+            win.configure(bg=TD_FACE)
+            win.geometry("%dx%d" % (min(900, self.root.winfo_screenwidth() - 80),
+                                    min(680, self.root.winfo_screenheight() - 120)))
+            bottom = tk.Frame(win, bg=TD_FACE)
+            bottom.pack(side="bottom", fill="x", padx=6, pady=6)
+            td_label(bottom, "%s, %s, added %s by %s" % (a["name"], td_size(a["size"]), a["added"][:16],
+                                                       a["added_by"] or "-"), fg=TD_SHADOW).pack(side="left")
+            td_button(bottom, "Close", win.destroy, width=10).pack(side="right")
+            td_button(bottom, "Save As...", lambda: self.save_attachment(attachment_id, win), width=10).pack(
+                side="right", padx=4)
+            area = tk.Frame(win, bg=TD_FACE, bd=2, relief="sunken")
+            area.pack(fill="both", expand=True, padx=6, pady=(6, 0))
+            win.bind("<Escape>", lambda e: win.destroy())
+
+            def text_view(text, mono=False):
+                bar = td_scrollbar(area, "vertical", None)
+                view = tk.Text(area, font=("Courier New", 9) if mono else TD_FONT, bg=TD_WHITE, relief="flat", bd=0,
+                               wrap="none" if mono else "word", yscrollcommand=bar.set, padx=6, pady=4)
+                bar.config(command=view.yview)
+                bar.pack(side="right", fill="y")
+                view.pack(side="left", fill="both", expand=True)
+                view.insert("1.0", text)
+                view.config(state="disabled")
+
+            def picture_view(pages):
+                """pages: a list of PIL images (a picture: one page)."""
+                from PIL import ImageTk
+                top = tk.Frame(area, bg=TD_FACE)
+                top.pack(side="top", fill="x")
+                canvas = tk.Canvas(area, bg="#808080", highlightthickness=0)
+                canvas.pack(fill="both", expand=True)
+                state = {"page": 0}
+                info = td_label(top, "")
+
+                def show(event=None):
+                    image = pages[state["page"]]
+                    w, h = max(50, canvas.winfo_width() - 10), max(50, canvas.winfo_height() - 10)
+                    scale = min(1.0, w / float(image.width), h / float(image.height))
+                    shown = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
+                    canvas._picture = ImageTk.PhotoImage(shown, master=win)
+                    canvas.delete("all")
+                    canvas.create_image(canvas.winfo_width() // 2, canvas.winfo_height() // 2, image=canvas._picture)
+                    info.config(text="Page %d of %d" % (state["page"] + 1, len(pages)) if len(pages) > 1 else
+                                "%d x %d pixels" % (image.width, image.height))
+
+                def turn(step):
+                    state["page"] = max(0, min(len(pages) - 1, state["page"] + step))
+                    show()
+                if len(pages) > 1:
+                    td_button(top, "< Previous", lambda: turn(-1)).pack(side="left", padx=2, pady=2)
+                    td_button(top, "Next >", lambda: turn(1)).pack(side="left", padx=2, pady=2)
+                    win.bind("<Prior>", lambda e: turn(-1))
+                    win.bind("<Next>", lambda e: turn(1))
+                info.pack(side="left", padx=6)
+                canvas.bind("<Configure>", show)
+            try:
+                if ext in TD_IMAGE_TYPES:
+                    from PIL import Image
+                    picture = Image.open(io.BytesIO(data))
+                    picture.load()
+                    picture_view([picture.convert("RGBA") if picture.mode not in ("RGB", "RGBA") else picture])
+                elif ext == ".pdf":
+                    import fitz
+                    from PIL import Image
+                    document = fitz.open(stream=data, filetype="pdf")
+                    pages = []
+                    for page in document.pages(0, min(document.page_count, 30)):
+                        pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                        pages.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+                    document.close()
+                    if not pages:
+                        raise ValueError("the PDF has no pages")
+                    picture_view(pages)
+                elif ext == ".docx":
+                    import docx
+                    document = docx.Document(io.BytesIO(data))
+                    parts = [p.text for p in document.paragraphs]
+                    for table in document.tables:
+                        for row in table.rows:
+                            parts.append(" | ".join(cell.text for cell in row.cells))
+                    text_view("\n".join(parts))
+                elif ext in (".xlsx", ".xlsm"):
+                    import openpyxl
+                    book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+                    parts = []
+                    for sheet in book.worksheets[:5]:
+                        parts.append("=== %s ===" % sheet.title)
+                        for n, row in enumerate(sheet.iter_rows(values_only=True)):
+                            if n >= 300:
+                                parts.append("...")
+                                break
+                            parts.append("\t".join("" if v is None else str(v) for v in row))
+                        parts.append("")
+                    book.close()
+                    text_view("\n".join(parts), mono=True)
+                elif ext in TD_TEXT_TYPES or a["mime"].startswith("text/"):
+                    for codec in ("utf-8-sig", "cp1250", "latin-1"):
+                        try:
+                            text = data.decode(codec)
+                            break
+                        except UnicodeDecodeError:
+                            continue
+                    text_view(text[:500000], mono=ext not in (".txt", ".md", ".eml"))
+                else:
+                    raise LookupError("no preview")
+            except LookupError:
+                td_label(area, "There is no preview for this kind of file.\nSave it (Save As...) to open it with its "
+                               "program.", justify="center", anchor="center").pack(expand=True)
+            except Exception as exc:
+                for child in area.winfo_children():
+                    child.destroy()
+                td_label(area, "The file could not be shown (%s: %s).\nSave it (Save As...) to open it with its "
+                               "program." % (type(exc).__name__, exc), justify="center", anchor="center",
+                         wraplength=600).pack(expand=True)
+
+        # ----- Setup > E-mail ---------------------------------------------------------------------------------
+        def mail_dialog(self):
+            m = self.store.mail_settings()
+            win, body = td_dialog(self.root, "E-mail of the support")
+            enabled = tk.IntVar(value=m["enabled"])
+            td_checkbox(body, "On: the e-mails of this mailbox become tickets, the requesters get e-mails back",
+                        enabled).grid(row=0, column=0, columnspan=2, sticky="w")
+            fields = {}
+
+            def field(group, row, label, key, width=30, secret=False):
+                td_label(group, label).grid(row=row, column=0, sticky="w", pady=1, padx=(0, 6))
+                entry = td_entry(group, width, str(m[key]))
+                if secret:
+                    entry.config(show="*")
+                entry.grid(row=row, column=1, sticky="w", pady=1)
+                fields[key] = entry
+            box = td_group(body, "The support mailbox")
+            box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+            field(box, 0, "Address:", "address", 34)
+            field(box, 1, "Name in the e-mails:", "display_name", 34)
+            incoming = td_group(body, "Incoming (IMAP)")
+            incoming.grid(row=2, column=0, sticky="nsew", pady=(6, 0), padx=(0, 6))
+            field(incoming, 0, "Server:", "imap_host", 26)
+            field(incoming, 1, "Port:", "imap_port", 6)
+            imap_ssl = tk.IntVar(value=m["imap_ssl"])
+            td_checkbox(incoming, "SSL (port 993)", imap_ssl).grid(row=2, column=1, sticky="w")
+            field(incoming, 3, "User:", "imap_user", 26)
+            field(incoming, 4, "Password:", "imap_password", 26, secret=True)
+            field(incoming, 5, "Folder:", "imap_folder", 16)
+            outgoing = td_group(body, "Outgoing (SMTP)")
+            outgoing.grid(row=2, column=1, sticky="nsew", pady=(6, 0))
+            field(outgoing, 0, "Server:", "smtp_host", 26)
+            field(outgoing, 1, "Port:", "smtp_port", 6)
+            td_label(outgoing, "Security:").grid(row=2, column=0, sticky="w")
+            security = TDCombo(outgoing, [("SSL (port 465)", "ssl"), ("STARTTLS (port 587)", "starttls"),
+                                          ("None (port 25)", "none")], m["smtp_security"], width=20)
+            security.grid(row=2, column=1, sticky="w", pady=1)
+            field(outgoing, 3, "User:", "smtp_user", 26)
+            field(outgoing, 4, "Password:", "smtp_password", 26, secret=True)
+            td_label(outgoing, "Empty user: the one of IMAP.", fg=TD_SHADOW).grid(row=5, column=1, sticky="w")
+            sending = td_group(body, "What is sent and how often")
+            sending.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+            flags = {}
+            for i, (key, text) in enumerate((("send_ack", "A confirmation with the ticket number for every new ticket"),
+                                             ("send_replies", "'Reply to requester' messages, with their files"),
+                                             ("send_resolved", "A message to the requester when the ticket is resolved"))):
+                flags[key] = tk.IntVar(value=m[key])
+                td_checkbox(sending, text, flags[key]).grid(row=i, column=0, columnspan=4, sticky="w")
+            td_label(sending, "New tickets also to (comma between addresses):").grid(row=3, column=0, sticky="w")
+            fields["notify"] = td_entry(sending, 40, m["notify"])
+            fields["notify"].grid(row=3, column=1, sticky="w", pady=1)
+            td_label(sending, "Read the mailbox every").grid(row=4, column=0, sticky="w")
+            interval = td_spin(sending, 1, 120, m["interval_minutes"] or 2, width=5)
+            interval.grid(row=4, column=1, sticky="w")
+            ack = td_group(body, "The confirmation ({name}, {code}, {title}, {signature} are filled in)")
+            ack.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+            frame, ack_text = td_text(ack, 70, 6, m["ack_text"] or TD_MAIL_ACK)
+            frame.pack(fill="x")
+            status = td_label(body, "Last check: %s%s" % (m["last_check"] or "never", ("\nLast error: " + m["last_error"])
+                                                          if m["last_error"] else ""), fg=TD_SHADOW, justify="left",
+                              wraplength=620)
+            status.grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+            def values():
+                v = {key: entry.get().strip() for key, entry in fields.items()}
+                try:
+                    v["imap_port"] = int(v["imap_port"] or 993)
+                    v["smtp_port"] = int(v["smtp_port"] or 465)
+                    v["interval_minutes"] = max(1, int(float(interval.get())))
+                except ValueError:
+                    raise TDError("The ports and the minutes must be numbers.")
+                if "@" not in v["address"]:
+                    raise TDError("Write the address of the support mailbox (for example suport@muap.ro).")
+                v.update(enabled=enabled.get(), imap_ssl=imap_ssl.get(), smtp_security=security.get(),
+                         ack_text="" if ack_text.get("1.0", "end-1c").strip() == TD_MAIL_ACK.strip()
+                         else ack_text.get("1.0", "end-1c").strip())
+                v.update({key: var.get() for key, var in flags.items()})
+                v["imap_password"] = fields["imap_password"].get()
+                v["smtp_password"] = fields["smtp_password"].get()
+                return v
+
+            def test():
+                try:
+                    v = values()
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                if not v["imap_host"] and not v["smtp_host"]:
+                    messagebox.showwarning(TD_APP_NAME, "Write the IMAP and SMTP servers first.", parent=win)
+                    return
+                status.config(text="Testing the connection...", fg=TD_BLACK)
+
+                def answer(result):
+                    try:
+                        if win.winfo_exists():
+                            status.config(text=result.get("test") or "; ".join(result.get("errors", [])), fg=TD_BLACK)
+                    except tk.TclError:
+                        pass
+                if not self.mail_check(quiet=True, mode="test", settings=v, done=answer):
+                    status.config(text="The e-mail is being checked now: test again in a moment.")
+
+            def save():
+                try:
+                    v = values()
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                if v["enabled"] and not (v["imap_host"] and v["smtp_host"]):
+                    messagebox.showwarning(TD_APP_NAME, "To turn the e-mail on, write the IMAP and the SMTP server.",
+                                           parent=win)
+                    return
+                self.store.save_mail_settings(**v)
+                win.destroy()
+                self._mail_next = 0
+                self._mail_show()
+                self.app.status("E-mail settings saved." + (" The mailbox is read now." if v["enabled"] else ""))
+                if v["enabled"]:
+                    self.mail_check(quiet=True)
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            td_button(bar, "Test connection", test, width=14).pack(side="left", padx=2)
+            td_button(bar, "Save", save, width=10, bold=True).pack(side="right", padx=2)
+            td_button(bar, "Cancel", win.destroy, width=10).pack(side="right", padx=2)
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
+
+    def ticket_desk_95_main():
+        root = tk.Tk()
+        TDApp(root)
+        root.mainloop()
+
+
+    if __name__ == "__main__":
+        ticket_desk_95_main()
+
+
 # import os as _dpi_os
 # if _dpi_os.name == "nt":
     # try:
@@ -7688,6 +12789,12 @@ def setup_database_ALL():
     columns = [column[1] for column in cursor.fetchall()]
     if 'signature' not in columns:
         cursor.execute("ALTER TABLE email_settings ADD COLUMN signature TEXT DEFAULT ''")
+
+    # Bitpack Mail: read / unread (the messages there before the column count as read)
+    cursor.execute("PRAGMA table_info(emails)")
+    if 'is_read' not in [column[1] for column in cursor.fetchall()]:
+        cursor.execute("ALTER TABLE emails ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
+        cursor.execute("UPDATE emails SET is_read = 1")
     
     # Adaugă email-urile inițiale dacă nu există
     cursor.execute("SELECT COUNT(*) FROM emails WHERE folder='Inbox'")
@@ -9171,6 +14278,12 @@ def setup_database_INSTANCE():
     columns = [column[1] for column in cursor.fetchall()]
     if 'signature' not in columns:
         cursor.execute("ALTER TABLE email_settings ADD COLUMN signature TEXT DEFAULT ''")
+
+    # Bitpack Mail: read / unread (the messages there before the column count as read)
+    cursor.execute("PRAGMA table_info(emails)")
+    if 'is_read' not in [column[1] for column in cursor.fetchall()]:
+        cursor.execute("ALTER TABLE emails ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
+        cursor.execute("UPDATE emails SET is_read = 1")
     
     # Adaugă email-urile inițiale dacă nu există
     cursor.execute("SELECT COUNT(*) FROM emails WHERE folder='Inbox'")
@@ -81460,6 +86573,7 @@ def bitpack_tool_w95var():
                 self._error_hook()
                 self._recent_install()
                 root.after(3500, self._session_restore)
+                root.after(6000, self._ticket_mail_tick)            # tickets from the e-mail, Ticket System closed
 
             def _show_own(self, box, kind):
                 """Shows a window of the desktop, with its own icon on its taskbar button."""
@@ -81488,6 +86602,88 @@ def bitpack_tool_w95var():
                                     ("Error Log", self.error_log_open, False),
                                     ("Help", lambda: self.help_open(), False), None,
                                     ("Properties", self.settings_open, False)], event.x_root, event.y_root)
+
+            # ----- the e-mail of the Ticket System while its window is closed ------------------------------------
+            def _ticket_system_open(self):
+                for session in list(getattr(self, "_tool_sessions", [])):
+                    try:
+                        if session.variable == "tichetvar" and self._tool_alive(session):
+                            return True
+                    except Exception:
+                        pass
+                return False
+
+            def _ticket_engine(self):
+                """The e-mail part of the Ticket System, asked from its function without opening its window (once).
+                None when this Bitpack has no Ticket System with e-mail."""
+                engine = getattr(self, "_ticket_engine_cache", None)
+                if engine is not None:
+                    return engine or None
+                tools = getattr(self, "bitpack_tools", None) or globals()
+                tool = tools.get("bitpack_tool_tichetvar")
+                engine = {}
+                if tool is not None:
+                    had_icon, icon = "_W95_TOOL_ICON" in tools, tools.get("_W95_TOOL_ICON")
+                    tools["w95_ticket_engine_wanted"] = engine
+                    try:
+                        tool()
+                    except BaseException as exc:                     # (a SystemExit of its key check too)
+                        engine = {}
+                        self._error_log_add("Ticket System (e-mail in the background)", "tichetvar",
+                                            exc if isinstance(exc, Exception) else RuntimeError(
+                                                "the Ticket System stopped while its e-mail part was asked for "
+                                                "(%s)" % type(exc).__name__))
+                    finally:
+                        tools.pop("w95_ticket_engine_wanted", None)
+                        if had_icon:
+                            tools["_W95_TOOL_ICON"] = icon
+                        else:
+                            tools.pop("_W95_TOOL_ICON", None)
+                if tool is not None and "td_local_mail" not in engine and not getattr(self, "_ticket_engine_told", 0):
+                    self._ticket_engine_told = 1
+                    self._error_log_add("Ticket System (e-mail in the background)", "tichetvar", RuntimeError(
+                        "the Ticket System gave no e-mail part: run bitpack_patch_mail_unread_contacts.py"))
+                self._ticket_engine_cache = engine if "td_local_mail" in engine else False
+                return self._ticket_engine_cache or None
+
+            def _ticket_mail_tick(self):
+                """Every few seconds, while the Ticket System is closed: the messages of Bitpack Mail to the support
+                become tickets (and get their confirmation); the real mailbox is read in a thread, at its interval."""
+                if getattr(self, "_session_closed", False):
+                    return
+                try:
+                    if not self._ticket_system_open():
+                        engine = self._ticket_engine()
+                        if engine is not None:
+                            self._ticket_mail_pass(engine)
+                except Exception as exc:
+                    if not getattr(self, "_ticket_mail_failed", False):     # (logged once, not every few seconds)
+                        self._ticket_mail_failed = True
+                        self._error_log_add("Ticket System (e-mail in the background)", "tichetvar", exc)
+                try:
+                    self.rootW95dist.after(8000, self._ticket_mail_tick)
+                except tk.TclError:
+                    pass
+
+            def _ticket_mail_pass(self, engine):
+                import time as _time
+                store = engine["TDStore"](engine["db_path"])
+                try:
+                    engine["td_local_mail"](store, engine["TDDesk"](store))
+                    m = store.mail_settings()
+                finally:
+                    store.close()
+                thread = getattr(self, "_ticket_mail_thread", None)
+                if m and m["enabled"] and _time.time() >= getattr(self, "_ticket_mail_next", 0) and \
+                        (thread is None or not thread.is_alive()):
+                    import queue as _queue
+                    import threading as _threading
+                    self._ticket_mail_next = _time.time() + max(1, int(m["interval_minutes"] or 2)) * 60
+                    self._ticket_mail_queue = _queue.Queue()
+                    self._ticket_mail_thread = _threading.Thread(
+                        target=engine["td_mail_worker"], args=(engine["db_path"], "cycle", self._ticket_mail_queue),
+                        daemon=True)
+                    self._ticket_mail_thread.start()
 
             # ----- desktop shortcuts (table w95dist_desktop_shortcuts) ---------------------------------------------
             SHORTCUT_TABLE = ("CREATE TABLE IF NOT EXISTS w95dist_desktop_shortcuts (title TEXT PRIMARY KEY, "
@@ -81647,29 +86843,68 @@ def bitpack_tool_w95var():
             SESSION_TABLE = ("CREATE TABLE IF NOT EXISTS w95dist_session (title TEXT PRIMARY KEY, "
                              "position INTEGER NOT NULL)")
 
+            # a window of the desktop whose title is not the name of its desktop icon
+            SESSION_WINDOW_ALIASES = (("Scientific Calculator", "Calculator"), ("Activation Wizard", "Activate Product"),
+                                      ("System Check", "System Requirements"))
+            SESSION_OWN = (("Bitpack Help", "help_open"), ("Bitpack Error Log", "error_log_open"),
+                           ("Close Program", "close_program_open"), ("Settings", "settings_open"))
+
+            def _session_key_of(self, title, window):
+                """What reopens a window of the taskbar: a program of Start > Programs (its title), a desktop icon
+                ("desktop:<name>") or a window of the desktop itself ("own:<method>"). None: it cannot be reopened
+                (a ticket or a contact shown by the search ...)."""
+                try:
+                    entry = self._entry_of_window(window, title)
+                except Exception:
+                    entry = None
+                if entry is not None:
+                    return entry[1]
+                for prefix, method in self.SESSION_OWN:
+                    if title.startswith(prefix):
+                        return "own:" + method
+                names = [i["name"] for i in getattr(self, "desktop_items", []) if not i.get("shortcut")]
+                for prefix, name in self.SESSION_WINDOW_ALIASES:
+                    if title.startswith(prefix) and name in names:
+                        return "desktop:" + name
+                found = [n for n in names if title == n or title.startswith(n + " ") or title.startswith(n + "-")
+                         or title.startswith(n + ":")]
+                return "desktop:" + max(found, key=len) if found else None
+
             def _session_titles_now(self):
-                """The programs open now: every tool still running (also minimized, or with its window hidden or
-                off the taskbar), then the programs of the desktop itself that have a window; and the ones still
+                """Everything open now: every tool still running (also minimized, or with its window hidden or off
+                the taskbar), every other window of the taskbar (two Text Editors: twice), and the ones still
                 waiting to be reopened."""
                 titles = []
-                for session in list(getattr(self, "_tool_sessions", [])):
+
+                def add(key, again=False):
+                    if key in titles and not again:
+                        return
+                    number, name = 1, key
+                    while name in titles:                           # (the same program twice: key#2)
+                        number += 1
+                        name = "%s#%d" % (key, number)
+                    titles.append(name)
+                def tool(session):
                     try:
                         alive = self._tool_alive(session) and not session.exited
                     except Exception:
                         alive = False
                     entry = self._search_program(variable=session.variable) if alive else None
-                    if entry is not None and entry[1] not in titles:
-                        titles.append(entry[1])
-                for title, window, _button in list(getattr(self, "open_windows", [])):
-                    try:
-                        entry = self._entry_of_window(window, title)
-                    except Exception:
-                        entry = None
-                    if entry is not None and entry[1] not in titles:
-                        titles.append(entry[1])
-                for title in getattr(self, "_session_pending", []):  # (not reopened yet: kept for next time)
-                    if title not in titles:
-                        titles.append(title)
+                    if entry is not None:
+                        add(entry[1])
+                for title, window, _button in list(getattr(self, "open_windows", [])):   # in the taskbar's order
+                    session = getattr(window, "_tool_session", None)
+                    if session is not None:
+                        tool(session)
+                        continue
+                    key = self._session_key_of(title, window)
+                    if key is not None:
+                        add(key, again=key.startswith("desktop:"))
+                for session in list(getattr(self, "_tool_sessions", [])):   # (minimized or hidden, off the taskbar)
+                    tool(session)
+                for key in getattr(self, "_session_pending", []):   # (not reopened yet: kept for next time)
+                    if key not in titles:
+                        titles.append(key)
                 return titles
 
             def _session_save(self, titles):
@@ -81726,23 +86961,41 @@ def bitpack_tool_w95var():
                     except Exception:
                         titles = []
                     self._session_last = list(titles)
-                entries = {e[1]: e for e in self.PROGRAMS}
-                todo = [entries[t] for t in titles if t in entries and t not in self._session_titles_now()]
-                self._session_pending = [e[1] for e in todo]
-                for number, entry in enumerate(todo):
-                    self.rootW95dist.after(number * 900, lambda e=entry: self._session_open(e))
+                open_now = self._session_titles_now()
+                todo = [t for t in titles if t not in open_now and self._session_can_open(t)]
+                self._session_pending = list(todo)
+                for number, key in enumerate(todo):
+                    self.rootW95dist.after(number * 900, lambda k=key: self._session_open(k))
                 self.rootW95dist.after(1000, self._session_watch)
 
-            def _session_open(self, entry):
+            def _session_can_open(self, key):
+                key = key.split("#")[0]
+                if key.startswith("own:"):
+                    return getattr(self, key[4:], None) is not None
+                if key.startswith("desktop:"):
+                    return any(i["name"] == key[8:] for i in getattr(self, "desktop_items", []))
+                return any(e[1] == key for e in self.PROGRAMS)
+
+            def _session_open(self, key):
                 if getattr(self, "_session_closed", False):
                     return
                 pending = getattr(self, "_session_pending", [])
-                if entry[1] in pending:
-                    pending.remove(entry[1])
+                if key in pending:
+                    pending.remove(key)
+                name = key.split("#")[0]
                 try:
-                    self.open_program(entry)
+                    if name.startswith("own:"):
+                        getattr(self, name[4:])()
+                    elif name.startswith("desktop:"):
+                        item = next((i for i in self.desktop_items if i["name"] == name[8:]), None)
+                        if item is not None:
+                            self._desktop_item_open(item)
+                    else:
+                        entry = next((e for e in self.PROGRAMS if e[1] == name), None)
+                        if entry is not None:
+                            self.open_program(entry)
                 except Exception as exc:
-                    self._error_log_add(entry[1], entry[4], exc)
+                    self._error_log_add(name, "", exc)
 
             # ----- Close Program: the programs running in the desktop, End Task -----------------------------------
             def close_program_open(self):
@@ -139455,6 +144708,7 @@ def bitpack_tool_emailvariable():
 
                 self.refresh_emails()
                 self.update_folder_counts()
+                self._w95_unread_folders()
 
             def update_folder_counts(self):
                 conn = sqlite3.connect(self.db_path)
@@ -139719,21 +144973,354 @@ def bitpack_tool_emailvariable():
                     self.email_listbox.see(index)
                     self.show_email_preview(index)
 
+            # ----- unread messages ----------------------------------------------------------------------------
+            def _w95_unread_ready(self):
+                """The column emails.is_read (added once; the messages there before it count as read)."""
+                if getattr(self, "_w95_unread_ok", False):
+                    return True
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    try:
+                        columns = [row[1] for row in conn.execute("PRAGMA table_info(emails)")]
+                        if "is_read" not in columns:
+                            with conn:
+                                conn.execute("ALTER TABLE emails ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0")
+                                conn.execute("UPDATE emails SET is_read = 1")
+                    finally:
+                        conn.close()
+                    self._w95_unread_ok = True
+                except sqlite3.Error:
+                    return False
+                return True
+
+            def _w95_unread_ids(self):
+                if not self._w95_unread_ready():
+                    return set()
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    try:
+                        return {row[0] for row in conn.execute(
+                            "SELECT id FROM emails WHERE is_read = 0 AND folder NOT IN ('Sent Items', 'Drafts')")}
+                    finally:
+                        conn.close()
+                except sqlite3.Error:
+                    return set()
+
+            def _w95_mark_read(self, index):
+                if not (0 <= index < len(self.emails)):
+                    return
+                email = self.emails[index]
+                if email.get("id") not in self._w95_unread_ids():
+                    return
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    try:
+                        with conn:
+                            conn.execute("UPDATE emails SET is_read = 1 WHERE id = ?", (email.get("id"),))
+                    finally:
+                        conn.close()
+                except sqlite3.Error:
+                    return
+                text = self.email_listbox.get(index)
+                self.email_listbox.delete(index)
+                self.email_listbox.insert(index, " " + text[1:])
+                self.email_listbox.selection_set(index)
+                unread = self._w95_unread_ids()
+                self.status_label.config(text="%d message(s), %d unread" % (
+                    len(self.emails), sum(1 for e in self.emails if e.get("id") in unread)))
+                self._w95_unread_folders()
+
+            def _w95_unread_folders(self):
+                """The folders with new messages in bold, with how many."""
+                if not self._w95_unread_ready():
+                    return
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    try:
+                        counts = dict(conn.execute("SELECT folder, COUNT(*) FROM emails WHERE is_read = 0 AND folder "
+                                                   "NOT IN ('Sent Items', 'Drafts') GROUP BY folder").fetchall())
+                    finally:
+                        conn.close()
+                except sqlite3.Error:
+                    return
+                for folder, label in getattr(self, "folder_labels", {}).items():
+                    try:
+                        if not hasattr(label, "_w95_font"):
+                            label._w95_font = label.cget("font")
+                        text = label.cget("text").split("  -  ")[0]
+                        new = counts.get(folder, 0)
+                        label.config(text=text + ("  -  %d new" % new if new else ""),
+                                     font=("MS Sans Serif", 8, "bold") if new else label._w95_font)
+                    except tk.TclError:
+                        pass
+
+            # ----- the address book: Contact Manager ------------------------------------------------------------
+            @staticmethod
+            def _w95_address_key(text):
+                """The address itself: the part with @, small letters (spaces, <>, invisible characters left out)."""
+                import re as _re
+                found = _re.search(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", text or "")
+                return found.group(0).lower() if found else ""
+
+            def _w95_addresses(self):
+                """[(shown, address)]: the support address first (once), Contact Manager, the addresses written to."""
+                import difflib
+                found, seen = [], set()
+                support = ""
+
+                def add(shown, address):
+                    key = self._w95_address_key(address)
+                    if key and key not in seen:
+                        seen.add(key)
+                        found.append((shown, key))
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    try:
+                        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                        if "ticket_desk_mail" in tables:
+                            row = conn.execute("SELECT address, display_name FROM ticket_desk_mail WHERE id = 1").fetchone()
+                            support = self._w95_address_key(row[0]) if row else ""
+                            if support:
+                                add("%s <%s>" % (row[1] or "Bitpack Support", support), support)
+                        if "contacts" in tables:
+                            for name, surname, email, position in conn.execute(
+                                    "SELECT name, surname, email, position FROM contacts WHERE email IS NOT NULL AND "
+                                    "trim(email) != '' ORDER BY surname, name"):
+                                key = self._w95_address_key(email)
+                                person = " ".join(p for p in (surname, name) if p) or key
+                                add("%s <%s>%s" % (person, key, ("  - " + position) if position else ""), key)
+                        for (to,) in conn.execute("SELECT to_addr FROM emails WHERE folder = 'Sent Items' GROUP BY "
+                                                  "to_addr ORDER BY MAX(id) DESC LIMIT 100"):
+                            for part in (to or "").replace(";", ",").split(","):
+                                key = self._w95_address_key(part)
+                                if not key or key in seen:
+                                    continue
+                                if support and difflib.SequenceMatcher(None, key, support).ratio() >= 0.85:
+                                    continue                             # (a typo of the support address)
+                                add(key, key)
+                    finally:
+                        conn.close()
+                except sqlite3.Error:
+                    pass
+                return found
+
+            def _w95_address_book(self, compose_window, to_entry):
+                """The To field completes from the address book; To... opens it."""
+                headers = to_entry.master
+                tk.Button(headers, text="To...", font=("MS Sans Serif", 8), bg="#c0c0c0", relief="raised", bd=2,
+                          padx=4, pady=0, takefocus=0, highlightthickness=0,
+                          command=lambda: self._w95_pick_addresses(compose_window, to_entry)).grid(
+                    row=0, column=2, sticky="w")
+                state = {"popup": None, "items": []}
+
+                def last_part():
+                    text = to_entry.get()
+                    cut = max(text.rfind(","), text.rfind(";"))
+                    return text[:cut + 1], text[cut + 1:].strip()
+
+                def close(event=None):
+                    if state["popup"] is not None:
+                        try:
+                            state["popup"].destroy()
+                        except tk.TclError:
+                            pass
+                        state["popup"] = None
+
+                def choose(index):
+                    if 0 <= index < len(state["items"]):
+                        head, _typed = last_part()
+                        to_entry.delete(0, tk.END)
+                        to_entry.insert(0, (head + " " if head else "") + state["items"][index][1] + "; ")
+                        to_entry.icursor(tk.END)
+                    close()
+                    try:
+                        to_entry.focus_force()
+                    except tk.TclError:
+                        pass
+
+                def show(event=None):
+                    if event is not None and event.keysym in ("Down", "Up", "Return", "Escape", "Tab"):
+                        return
+                    _head, typed = last_part()
+                    if len(typed) < 1:
+                        close()
+                        return
+                    low = typed.lower()
+                    state["items"] = [a for a in self._w95_addresses() if low in a[0].lower()][:8]
+                    if not state["items"]:
+                        close()
+                        return
+                    if state["popup"] is None:
+                        popup = tk.Toplevel(to_entry)
+                        popup.overrideredirect(True)
+                        popup.attributes("-topmost", True)
+                        box = tk.Listbox(popup, font=("MS Sans Serif", 8), bg="#ffffff", fg="#000000", bd=1,
+                                         relief="solid", highlightthickness=0, selectbackground="#000080",
+                                         selectforeground="#ffffff", activestyle="none", exportselection=False)
+                        box.pack(fill="both", expand=True)
+                        box.bind("<ButtonPress-1>", lambda e: (choose(box.nearest(e.y)), "break")[1])
+                        box.bind("<Motion>", lambda e: (box.selection_clear(0, tk.END),
+                                                         box.selection_set(box.nearest(e.y))))
+                        popup._box = box
+                        state["popup"] = popup
+                    popup = state["popup"]
+                    box = popup._box
+                    box.delete(0, tk.END)
+                    for shown, _address in state["items"]:
+                        box.insert(tk.END, " " + shown)
+                    box.config(height=len(state["items"]))
+                    box.selection_set(0)
+                    popup.geometry("%dx%d+%d+%d" % (max(to_entry.winfo_width(), 320), len(state["items"]) * 16 + 4,
+                                                    to_entry.winfo_rootx(),
+                                                    to_entry.winfo_rooty() + to_entry.winfo_height()))
+                    popup.lift()
+
+                def move(step):
+                    if state["popup"] is None:
+                        return None
+                    box = state["popup"]._box
+                    now = box.curselection()
+                    index = max(0, min(len(state["items"]) - 1, (now[0] if now else -1) + step))
+                    box.selection_clear(0, tk.END)
+                    box.selection_set(index)
+                    box.see(index)
+                    return "break"
+
+                def enter(event):
+                    if state["popup"] is None:
+                        return None
+                    now = state["popup"]._box.curselection()
+                    choose(now[0] if now else 0)
+                    return "break"
+                to_entry.bind("<KeyRelease>", show, add="+")
+                to_entry.bind("<Down>", lambda e: move(1))
+                to_entry.bind("<Up>", lambda e: move(-1))
+                to_entry.bind("<Return>", enter)
+                to_entry.bind("<Tab>", enter)
+                to_entry.bind("<Escape>", close)
+                def _w95_focus_left(event=None):
+                    """The list closes when the keyboard is neither in the To field nor in the list."""
+                    def check():
+                        try:
+                            now = to_entry.focus_get()
+                        except (KeyError, tk.TclError):
+                            now = None
+                        popup = state["popup"]
+                        if now is to_entry or (popup is not None and now is not None and
+                                               str(now).startswith(str(popup))):
+                            return
+                        close()
+                    to_entry.after(400, check)
+                to_entry.bind("<FocusOut>", _w95_focus_left)
+                compose_window.bind("<Destroy>", lambda e: close() if e.widget is compose_window else None, add="+")
+
+            def _w95_pick_addresses(self, compose_window, to_entry):
+                """The address book (Windows 95): find, choose one or more, To ->."""
+                addresses = self._w95_addresses()
+                win = W95Toplevel(compose_window)
+                win.title("Select Recipients")
+                win.configure(bg="#c0c0c0")
+                win.resizable(False, False)
+                body = tk.Frame(win, bg="#c0c0c0", padx=10, pady=8)
+                body.pack(fill="both", expand=True)
+                tk.Label(body, text="Type a name or an address:", font=("MS Sans Serif", 8), bg="#c0c0c0").grid(
+                    row=0, column=0, sticky="w")
+                find = tk.Entry(body, font=("MS Sans Serif", 9), bg="#ffffff", relief="sunken", bd=2, width=44)
+                find.grid(row=1, column=0, sticky="ew", pady=(2, 6))
+                holder = tk.Frame(body, bg="#ffffff", bd=2, relief="sunken")
+                holder.grid(row=2, column=0, sticky="nsew")
+                bar = tk.Scrollbar(holder, orient="vertical")
+                bar.pack(side="right", fill="y")
+                box = tk.Listbox(holder, font=("MS Sans Serif", 8), bg="#ffffff", bd=0, highlightthickness=0,
+                                 selectmode="extended", selectbackground="#000080", selectforeground="#ffffff",
+                                 activestyle="none", width=58, height=14, yscrollcommand=bar.set, exportselection=False)
+                box.pack(side="left", fill="both", expand=True)
+                bar.config(command=box.yview)
+                shown = []
+
+                def fill(event=None):
+                    low = find.get().strip().lower()
+                    shown[:] = [a for a in addresses if low in a[0].lower()]
+                    box.delete(0, tk.END)
+                    for text, _address in shown:
+                        box.insert(tk.END, " " + text)
+                    if not shown:
+                        box.insert(tk.END, " (no address: add people with an e-mail in Contact Manager)")
+
+                def take(event=None):
+                    chosen = [shown[i][1] for i in box.curselection() if i < len(shown)]
+                    if chosen:
+                        text = to_entry.get().strip().rstrip(";,").strip()
+                        to_entry.delete(0, tk.END)
+                        to_entry.insert(0, "; ".join(([text] if text else []) + chosen) + "; ")
+                    win.destroy()
+                find.bind("<KeyRelease>", fill)
+                find.bind("<Return>", take)
+                box.bind("<Double-Button-1>", take)
+                buttons = tk.Frame(body, bg="#c0c0c0")
+                buttons.grid(row=3, column=0, sticky="e", pady=(8, 0))
+                for text, command in (("To ->", take), ("Cancel", win.destroy)):
+                    tk.Button(buttons, text=text, command=command, width=10, font=("MS Sans Serif", 8), bg="#c0c0c0",
+                              relief="raised", bd=2, highlightthickness=0, takefocus=0).pack(side="left", padx=3)
+                win.bind("<Escape>", lambda e: win.destroy())
+                fill()
+                find.focus_set()
+
+            def _w95_to_ticket_system(self):
+                """The messages to the support become tickets now (the e-mail part of the Ticket System, asked from
+                its function without opening its window). -> what was done, or {}"""
+                tools = globals()
+                tool = tools.get("bitpack_tool_tichetvar")
+                if tool is None:
+                    return {}
+                engine = getattr(type(self), "_w95_ticket_engine", None)
+                if engine is None:
+                    engine = {}
+                    had_icon, icon = "_W95_TOOL_ICON" in tools, tools.get("_W95_TOOL_ICON")
+                    tools["w95_ticket_engine_wanted"] = engine
+                    try:
+                        tool()
+                    except BaseException:
+                        engine = {}
+                    finally:
+                        tools.pop("w95_ticket_engine_wanted", None)
+                        if had_icon:
+                            tools["_W95_TOOL_ICON"] = icon
+                        else:
+                            tools.pop("_W95_TOOL_ICON", None)
+                    type(self)._w95_ticket_engine = engine
+                if "td_local_mail" not in engine:
+                    return {}
+                try:
+                    store = engine["TDStore"](engine["db_path"])
+                    try:
+                        return engine["td_local_mail"](store, engine["TDDesk"](store))
+                    finally:
+                        store.close()
+                except Exception as exc:
+                    print("Mail Express -> Ticket System: %s" % exc)
+                    return {}
+
             def refresh_emails(self):
                 if not getattr(self, "_w95_watching", False):           # (the Inbox refreshes by itself)
                     self._w95_watching = True
-                    self.rootmailoutlook.after(4000, self._w95_watch_mail)
+                    self._w95_watch_mail()                             # (what is there now: the start point)
                 self.email_listbox.delete(0, tk.END)
+                unread = self._w95_unread_ids()
                 for i, email in enumerate(self.emails):
-                    from_part = email["from"][:16].ljust(16)
+                    new = email.get("id") in unread
+                    from_part = email["from"][:15].ljust(15)
                     subject_part = email["subject"][:23].ljust(23)
                     date_part = email["date"][:13]
 
-                    display_text = f"{from_part} {subject_part} {date_part}"
+                    display_text = f"{'*' if new else ' '}{from_part} {subject_part} {date_part}"
                     self.email_listbox.insert(tk.END, display_text)
+                    if new:
+                        self.email_listbox.itemconfig(tk.END, fg="#000080")
 
                 count = len(self.emails)
-                self.status_label.config(text=f"{count} message(s), 0 unread")
+                waiting = sum(1 for e in self.emails if e.get("id") in unread)
+                self.status_label.config(text=f"{count} message(s), {waiting} unread")
 
                 if self.emails:
                     self.email_listbox.select_set(0)
@@ -139743,6 +145330,7 @@ def bitpack_tool_emailvariable():
                 selection = self.email_listbox.curselection()
                 if selection:
                     self.show_email_preview(selection[0])
+                    self._w95_mark_read(selection[0])
 
             def on_email_double_click(self, event=None):
                 if self.current_folder == "Drafts":
@@ -140215,6 +145803,7 @@ def bitpack_tool_emailvariable():
                 # Set before reply / forward: a forward fills the attachments list (it was emptied at the end before,
                 # so the forwarded files were shown but never sent)
                 compose_window.to_entry = to_entry
+                self._w95_address_book(compose_window, to_entry)
                 compose_window.subject_entry = subject_entry
                 compose_window.body_text = body_text
                 compose_window.attachments_inner_frame = attachments_inner_frame
@@ -140508,7 +146097,15 @@ def bitpack_tool_emailvariable():
                 conn.commit()
                 conn.close()
 
-                messagebox.showinfo("Message Sent", f"Message sent to: {to}")
+                done = self._w95_to_ticket_system() or {}                 # a message to the support: its ticket now
+                made = ["T-%05d" % number for kind, number in done.get("tickets", []) if kind == "new"]
+                answered = ["T-%05d" % number for kind, number in done.get("tickets", []) if kind != "new"]
+                more = ""
+                if made:
+                    more += "\n\nTicket %s was made: the confirmation is in your Inbox." % ", ".join(made)
+                if answered:
+                    more += "\n\nYour answer was added to ticket %s." % ", ".join(answered)
+                messagebox.showinfo("Message Sent", f"Message sent to: {to}" + more)
                 compose_window.destroy()
 
                 self.load_emails_from_db(self.current_folder)
@@ -140648,6 +146245,7 @@ def bitpack_tool_emailvariable():
                 body_text.insert(1.0, draft['body'])
 
                 compose_window.to_entry = to_entry
+                self._w95_address_book(compose_window, to_entry)
                 compose_window.subject_entry = subject_entry
                 compose_window.body_text = body_text
                 compose_window.attachments_inner_frame = attachments_inner_frame
@@ -247216,5076 +252814,6 @@ if shiftplvar == 333432:
     bitpack_tool_shiftplvar()
 
 
-def bitpack_tool_tichetvar():
-    """The tool of: tichetvar == 8796"""
-    # the icon of this tool: title bar, taskbar, Start > Programs (w95_tool_icon: Bitpack layer)
-    globals().get("w95_tool_icon", lambda icon: None)((
-        (0, 3, 16, 4, '#000000'), (0, 4, 1, 5, '#000000'), (1, 4, 5, 5, '#ffd000'), (5, 4, 6, 5, '#000000'),
-        (6, 4, 15, 5, '#ffd000'), (15, 4, 16, 5, '#000000'), (0, 5, 1, 6, '#000000'), (1, 5, 15, 6, '#ffd000'),
-        (15, 5, 16, 6, '#000000'), (0, 6, 1, 7, '#000000'), (1, 6, 5, 7, '#ffd000'), (5, 6, 6, 7, '#000000'),
-        (6, 6, 7, 7, '#ffd000'), (7, 6, 14, 7, '#800000'), (14, 6, 15, 7, '#ffd000'), (15, 6, 16, 7, '#000000'),
-        (1, 7, 15, 8, '#ffd000'), (1, 8, 5, 9, '#ffd000'), (5, 8, 6, 9, '#000000'), (6, 8, 15, 9, '#ffd000'),
-        (0, 9, 1, 10, '#000000'), (1, 9, 7, 10, '#ffd000'), (7, 9, 12, 10, '#800000'), (12, 9, 15, 10, '#ffd000'),
-        (15, 9, 16, 10, '#000000'), (0, 10, 1, 11, '#000000'), (1, 10, 5, 11, '#ffd000'), (5, 10, 6, 11, '#000000'),
-        (6, 10, 15, 11, '#ffd000'), (15, 10, 16, 11, '#000000'), (0, 11, 1, 12, '#000000'), (1, 11, 15, 12, '#ffd000'),
-        (15, 11, 16, 12, '#000000'), (0, 12, 16, 13, '#000000'),
-    ))
-    bitpack95_validation("8796")
-    
-# ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    # WINDOWS 95 DIALOGS - they take the place of the Windows message boxes, input boxes and colour dialog
-    # (messagebox / simpledialog / colorchooser: the same functions, arguments and returned values), and
-    # W95Toplevel gives the other windows of the tool the Windows 95 title bar.
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    import tkinter as _w95_tk
-    import tkinter.font as _w95_tkfont
-    import tkinter.messagebox as _w95_native_messagebox
-    import tkinter.simpledialog as _w95_native_simpledialog
-    import tkinter.colorchooser as _w95_native_colorchooser
-
-
-    class _W95Base(object):
-        FACE, SHADOW, LIGHT, NAVY, BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#000000"
-        FONT = ("MS Sans Serif", 8)
-        FONT_B = ("MS Sans Serif", 8, "bold")
-
-        @staticmethod
-        def parent_of(parent):
-            if parent is not None:
-                try:
-                    return parent.winfo_toplevel()
-                except (_w95_tk.TclError, AttributeError):
-                    pass
-            root = _w95_tk._default_root
-            if root is None:
-                return None
-            try:
-                focus = root.focus_get()
-                if focus is not None:
-                    return focus.winfo_toplevel()
-            except (KeyError, _w95_tk.TclError):
-                pass
-            return root
-
-        def window(self, parent, title, on_close):
-            win = _w95_tk.Toplevel(parent)
-            win.withdraw()
-            win.overrideredirect(True)
-            win.configure(bg=self.FACE, bd=2, relief="raised")
-            try:
-                win.transient(parent)
-            except _w95_tk.TclError:
-                pass
-            win.attributes("-topmost", True)
-            bar = _w95_tk.Frame(win, bg=self.NAVY, height=20)
-            bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
-            bar.pack_propagate(False)
-            label = _w95_tk.Label(bar, text=title or "", bg=self.NAVY, fg=self.LIGHT, font=self.FONT_B, anchor="w")
-            label.pack(side="left", padx=4, fill="x", expand=True)
-            win._w95_pixel = _w95_tk.PhotoImage(master=win, width=1, height=1)
-            marlett = "Marlett" in _w95_tkfont.families(win)
-            _w95_tk.Button(bar, text="r" if marlett else "X", font=("Marlett", 7) if marlett else self.FONT_B,
-                           image=win._w95_pixel, compound="center", width=12, height=10, padx=0, pady=0, bg=self.FACE,
-                           fg=self.BLACK, bd=2, relief="raised", highlightthickness=0, takefocus=0,
-                           activebackground=self.FACE, command=on_close).pack(side="right", padx=2)
-
-            def press(event):
-                win._w95_drag = (event.x_root - win.winfo_x(), event.y_root - win.winfo_y())
-
-            def drag(event):
-                win.geometry("+%d+%d" % (event.x_root - win._w95_drag[0], event.y_root - win._w95_drag[1]))
-            for widget in (bar, label):
-                widget.bind("<ButtonPress-1>", press)
-                widget.bind("<B1-Motion>", drag)
-            return win
-
-        def icon(self, master, kind):
-            c = _w95_tk.Canvas(master, width=34, height=34, bg=self.FACE, highlightthickness=0)
-            if kind == "error":
-                c.create_oval(2, 2, 32, 32, fill="#ff0000", outline="#800000")
-                c.create_line(11, 11, 23, 23, fill="white", width=3)
-                c.create_line(23, 11, 11, 23, fill="white", width=3)
-            elif kind == "warning":
-                c.create_polygon(17, 2, 32, 30, 2, 30, fill="#ffff00", outline=self.BLACK)
-                c.create_text(17, 20, text="!", fill=self.BLACK, font=("Times New Roman", 15, "bold"))
-            else:
-                c.create_oval(2, 2, 32, 32, fill=self.LIGHT, outline=self.BLACK)
-                c.create_text(17, 17, text="?" if kind == "question" else "i", fill="#0000ff",
-                              font=("Times New Roman", 17, "bold"))
-            return c
-
-        def button(self, master, text, command, default=False, width=9):
-            return _w95_tk.Button(master, text=text, command=command, width=width, font=self.FONT_B if default else self.FONT,
-                                  bg=self.FACE, fg=self.BLACK, activebackground=self.FACE, relief="raised", bd=2,
-                                  highlightthickness=1 if default else 0, highlightbackground=self.BLACK, takefocus=0)
-
-        def run(self, win, parent, focus=None):
-            """Centred over the window that asked, in front, modal; the previous modal window gets its grab back."""
-            win.update_idletasks()
-            w, h = win.winfo_reqwidth(), win.winfo_reqheight()
-            try:
-                if parent is not None and parent.winfo_viewable():
-                    x = parent.winfo_rootx() + max(0, (parent.winfo_width() - w) // 2)
-                    y = parent.winfo_rooty() + max(0, (parent.winfo_height() - h) // 3)
-                else:
-                    raise _w95_tk.TclError("no parent")
-            except _w95_tk.TclError:
-                x, y = (win.winfo_screenwidth() - w) // 2, (win.winfo_screenheight() - h) // 3
-            x = max(0, min(x, win.winfo_screenwidth() - w))
-            y = max(0, min(y, win.winfo_screenheight() - h - 30))
-            win.geometry("+%d+%d" % (x, y))
-            previous = None
-            try:
-                previous = win.grab_current()
-            except (_w95_tk.TclError, KeyError):
-                previous = None
-            win.deiconify()
-            win.lift()
-            (focus or win).focus_force()
-
-            def take_clicks():
-                try:
-                    if win.winfo_exists() and win.winfo_viewable():
-                        win.grab_set()
-                except _w95_tk.TclError:
-                    pass
-            job = win.after(100, take_clicks)
-            win.bind("<Destroy>", lambda e, w=win, j=job: w.after_cancel(j) if e.widget is w else None, add="+")
-            win.wait_window()
-            if previous is not None:
-                try:
-                    if previous.winfo_exists():
-                        previous.grab_set()
-                        previous.focus_force()
-                except _w95_tk.TclError:
-                    pass
-            elif parent is not None:
-                try:
-                    parent.focus_force()
-                except _w95_tk.TclError:
-                    pass
-
-        def box(self, title, text, kind, buttons, default=0, parent=None, detail=None, entry=None, show=None):
-            """-> (button pressed, text typed)."""
-            parent = self.parent_of(parent)
-            if parent is None:                                    # no window open yet: the Windows box is the only way
-                return None, None
-            result = {"value": buttons[-1], "text": None}
-            field = {}
-
-            def answer(value):
-                result["value"] = value
-                if "entry" in field:
-                    result["text"] = field["entry"].get()
-                win.destroy()
-            win = self.window(parent, title, lambda: answer(buttons[-1]))
-            body = _w95_tk.Frame(win, bg=self.FACE)
-            body.pack(fill="both", expand=True, padx=14, pady=(12, 6))
-            self.icon(body, kind).pack(side="left", anchor="n", padx=(0, 12))
-            right = _w95_tk.Frame(body, bg=self.FACE)
-            right.pack(side="left", fill="both", expand=True)
-            _w95_tk.Label(right, text=text or "", font=self.FONT, bg=self.FACE, justify="left",
-                          wraplength=420).pack(anchor="w")
-            if detail:
-                _w95_tk.Label(right, text=detail, font=self.FONT, bg=self.FACE, fg=self.SHADOW, justify="left",
-                              wraplength=420).pack(anchor="w", pady=(6, 0))
-            if entry is not None:
-                e = _w95_tk.Entry(right, font=self.FONT, bg=self.LIGHT, relief="sunken", bd=2, highlightthickness=0,
-                                  width=42, show=show or "")
-                e.insert(0, entry)
-                e.select_range(0, "end")
-                e.pack(anchor="w", pady=(8, 0), fill="x")
-                e.bind("<Return>", lambda ev: answer(buttons[0]))
-                field["entry"] = e
-            row = _w95_tk.Frame(win, bg=self.FACE)
-            row.pack(pady=(6, 12))
-            for index, label in enumerate(buttons):
-                self.button(row, label, lambda v=label: answer(v), default=index == default).pack(side="left", padx=4)
-            win.bind("<Return>", lambda ev: answer(buttons[default]))
-            win.bind("<Escape>", lambda ev: answer(buttons[-1]))
-            for index, label in enumerate(buttons):                # Y / N / C ... like the Windows 95 boxes
-                win.bind("<Key-%s>" % label[0].lower(), lambda ev, v=label: answer(v) if "entry" not in field else None)
-            try:
-                win.bell()
-            except _w95_tk.TclError:
-                pass
-            self.run(win, parent, field.get("entry"))
-            return result["value"], result["text"]
-
-
-    class _W95MessageBox(_W95Base):
-        """messagebox.showinfo / showwarning / showerror / askquestion / askyesno / askokcancel / askyesnocancel /
-        askretrycancel with the Windows 95 look."""
-
-        @staticmethod
-        def _args(args, kwargs):
-            title = kwargs.pop("title", args[0] if len(args) > 0 else "")
-            message = kwargs.pop("message", args[1] if len(args) > 1 else "")
-            return title, message, kwargs
-
-        def _ask(self, native, kind, buttons, args, kwargs):
-            title, message, opts = self._args(args, kwargs)
-            default = opts.get("default")
-            index = 0
-            if default is not None:
-                for i, b in enumerate(buttons):
-                    if b.lower() == str(default).lower():
-                        index = i
-            icon = {"error": "error", "warning": "warning", "info": "info", "question": "question"}.get(
-                str(opts.get("icon", "")).lower(), kind)
-            value, _text = self.box(title, message, icon, buttons, index, opts.get("parent"), opts.get("detail"))
-            if value is None:                                      # no Tk window: the Windows one
-                return getattr(_w95_native_messagebox, native)(title, message, **opts)
-            return value
-
-        def showinfo(self, *args, **kwargs):
-            self._ask("showinfo", "info", ("OK",), args, kwargs)
-            return "ok"
-
-        def showwarning(self, *args, **kwargs):
-            self._ask("showwarning", "warning", ("OK",), args, kwargs)
-            return "ok"
-
-        def showerror(self, *args, **kwargs):
-            self._ask("showerror", "error", ("OK",), args, kwargs)
-            return "ok"
-
-        def askquestion(self, *args, **kwargs):
-            value = self._ask("askquestion", "question", ("Yes", "No"), args, kwargs)
-            return value if value in ("yes", "no") else ("yes" if value == "Yes" else "no")
-
-        def askyesno(self, *args, **kwargs):
-            value = self._ask("askyesno", "question", ("Yes", "No"), args, kwargs)
-            return value if isinstance(value, bool) else value == "Yes"
-
-        def askokcancel(self, *args, **kwargs):
-            value = self._ask("askokcancel", "question", ("OK", "Cancel"), args, kwargs)
-            return value if isinstance(value, bool) else value == "OK"
-
-        def askretrycancel(self, *args, **kwargs):
-            value = self._ask("askretrycancel", "warning", ("Retry", "Cancel"), args, kwargs)
-            return value if isinstance(value, bool) else value == "Retry"
-
-        def askyesnocancel(self, *args, **kwargs):
-            value = self._ask("askyesnocancel", "question", ("Yes", "No", "Cancel"), args, kwargs)
-            if value is None or isinstance(value, bool):
-                return value
-            return None if value == "Cancel" else value == "Yes"
-
-        def __getattr__(self, name):                                # constants (YES, OK, WARNING ...) as in tkinter
-            return getattr(_w95_native_messagebox, name)
-
-
-    class _W95SimpleDialog(_W95Base):
-        """simpledialog.askstring / askinteger / askfloat with the Windows 95 look."""
-
-        def _ask(self, title, prompt, kwargs, convert, kind):
-            initial = kwargs.get("initialvalue")
-            low, high = kwargs.get("minvalue"), kwargs.get("maxvalue")
-            text = "" if initial is None else str(initial)
-            while True:
-                value, typed = self.box(title, prompt, "question", ("OK", "Cancel"), 0, kwargs.get("parent"),
-                                        entry=text, show=kwargs.get("show"))
-                if value is None:
-                    return getattr(_w95_native_simpledialog, "ask" + kind)(title, prompt, **kwargs)
-                if value != "OK":
-                    return None
-                if convert is None:
-                    return typed
-                try:
-                    number = convert(typed.strip().replace(",", ".") if kind == "float" else typed.strip())
-                except ValueError:
-                    _W95_MESSAGEBOX.showwarning("Illegal value", "Not %s.\nPlease try again." % (
-                        "an integer" if kind == "integer" else "a number"), parent=kwargs.get("parent"))
-                    text = typed
-                    continue
-                if low is not None and number < low:
-                    _W95_MESSAGEBOX.showwarning("Too small", "The allowed minimum value is %s.\nPlease try again." % low,
-                                                parent=kwargs.get("parent"))
-                    text = typed
-                    continue
-                if high is not None and number > high:
-                    _W95_MESSAGEBOX.showwarning("Too large", "The allowed maximum value is %s.\nPlease try again." % high,
-                                                parent=kwargs.get("parent"))
-                    text = typed
-                    continue
-                return number
-
-        def askstring(self, title, prompt, **kwargs):
-            return self._ask(title, prompt, kwargs, None, "string")
-
-        def askinteger(self, title, prompt, **kwargs):
-            return self._ask(title, prompt, kwargs, int, "integer")
-
-        def askfloat(self, title, prompt, **kwargs):
-            return self._ask(title, prompt, kwargs, float, "float")
-
-        def __getattr__(self, name):
-            return getattr(_w95_native_simpledialog, name)
-
-
-    class _W95ColorChooser(_W95Base):
-        """colorchooser.askcolor with the Windows 95 'Color' dialog: basic and custom colours, the spectrum and the
-        luminance bar, Red / Green / Blue and hex. Returns ((r, g, b), '#rrggbb') or (None, None), as tkinter does.
-        The custom colours are the ones of the Bitpack Color Picker (when its table exists)."""
-        BASIC = ["#ff8080", "#ffff80", "#80ff80", "#00ff80", "#80ffff", "#0080ff", "#ff80c0", "#ff80ff",
-                 "#ff0000", "#ffff00", "#80ff00", "#00ff40", "#00ffff", "#0080c0", "#8080c0", "#ff00ff",
-                 "#804040", "#ff8040", "#00ff00", "#008080", "#004080", "#8080ff", "#800040", "#ff0080",
-                 "#800000", "#ff8000", "#008000", "#008040", "#0000ff", "#0000a0", "#800080", "#8000ff",
-                 "#400000", "#804000", "#004000", "#004040", "#000080", "#000040", "#400040", "#400080",
-                 "#000000", "#808000", "#808040", "#808080", "#408080", "#c0c0c0", "#400040", "#ffffff"]
-        DB = "Config/dbo_bitpack.db"
-
-        def __init__(self):
-            self.custom = None
-            self.spectrum_rows = None
-
-        def _load_custom(self):
-            if self.custom is not None:
-                return
-            self.custom = ["#ffffff"] * 16
-            try:
-                import sqlite3
-                import os as _os
-                if _os.path.exists(self.DB):
-                    conn = sqlite3.connect(self.DB, timeout=3)
-                    try:
-                        for pos, hx in conn.execute("SELECT position, hex FROM color_picker_colors WHERE kind = 'custom'"):
-                            if 0 <= pos < 16:
-                                self.custom[pos] = hx
-                    finally:
-                        conn.close()
-            except Exception:
-                pass
-
-        def _save_custom(self):
-            try:
-                import sqlite3
-                import os as _os
-                if not _os.path.isdir(_os.path.dirname(self.DB)):
-                    return
-                conn = sqlite3.connect(self.DB, timeout=3)
-                try:
-                    with conn:
-                        conn.execute("CREATE TABLE IF NOT EXISTS color_picker_colors (kind TEXT NOT NULL, position INTEGER "
-                                     "NOT NULL, hex TEXT NOT NULL, PRIMARY KEY (kind, position))")
-                        conn.execute("DELETE FROM color_picker_colors WHERE kind = 'custom'")
-                        conn.executemany("INSERT INTO color_picker_colors (kind, position, hex) VALUES ('custom', ?, ?)",
-                                         list(enumerate(self.custom)))
-                finally:
-                    conn.close()
-            except Exception:
-                pass
-
-        @staticmethod
-        def _rgb(colour, widget):
-            try:
-                r, g, b = widget.winfo_rgb(colour)
-                return r // 257, g // 257, b // 257
-            except (_w95_tk.TclError, TypeError):
-                return None
-
-        @staticmethod
-        def _hex(rgb):
-            return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(c)))) for c in rgb)
-
-        def askcolor(self, color=None, **options):
-            import colorsys
-            parent = self.parent_of(options.get("parent"))
-            if parent is None:
-                return _w95_native_colorchooser.askcolor(color, **options)
-            self._load_custom()
-            start = self._rgb(options.get("initialcolor", color) or "#000000", parent) or (0, 0, 0)
-            state = {"rgb": start, "ok": False, "slot": next((i for i, c in enumerate(self.custom) if c == "#ffffff"), 0)}
-            h0, l0, s0 = colorsys.rgb_to_hls(*[c / 255.0 for c in start])
-            hsl = {"h": h0 * 360, "s": s0 * 100, "l": l0 * 100}
-            win = self.window(parent, options.get("title") or "Color", lambda: win.destroy())
-            body = _w95_tk.Frame(win, bg=self.FACE)
-            body.pack(padx=8, pady=8)
-            left = _w95_tk.Frame(body, bg=self.FACE)
-            left.grid(row=0, column=0, sticky="n")
-            SW, SH = 20, 16
-
-            def palette(master, cols, rows):
-                c = _w95_tk.Canvas(master, width=cols * (SW + 4) + 2, height=rows * (SH + 4) + 2, bg=self.FACE,
-                                   highlightthickness=0)
-                c.cols, c.rows = cols, rows
-                return c
-            _w95_tk.Label(left, text="Basic colors:", font=self.FONT, bg=self.FACE, underline=0).pack(anchor="w")
-            basic = palette(left, 8, 6)
-            basic.pack(anchor="w")
-            _w95_tk.Label(left, text="Custom colors:", font=self.FONT, bg=self.FACE, underline=0).pack(anchor="w",
-                                                                                                  pady=(6, 0))
-            custom = palette(left, 8, 2)
-            custom.pack(anchor="w")
-            right = _w95_tk.Frame(body, bg=self.FACE)
-            right.grid(row=0, column=1, sticky="n", padx=(10, 0))
-            SPW, SPH = 150, 120
-            top = _w95_tk.Frame(right, bg=self.FACE)
-            top.pack(anchor="w")
-            frame = _w95_tk.Frame(top, bg=self.FACE, bd=2, relief="sunken")
-            frame.pack(side="left")
-            spec = _w95_tk.Canvas(frame, width=SPW, height=SPH, highlightthickness=0, cursor="crosshair")
-            spec.pack()
-            image = _w95_tk.PhotoImage(master=win, width=SPW, height=SPH)
-            win._w95_image = image
-            if self.spectrum_rows is None:
-                rows = []
-                for y in range(SPH):
-                    s = 1 - y / float(SPH - 1)
-                    rows.append("{" + " ".join(self._hex([v * 255 for v in colorsys.hls_to_rgb(x / float(SPW), 0.5, s)])
-                                               for x in range(SPW)) + "}")
-                self.spectrum_rows = " ".join(rows)
-            image.put(self.spectrum_rows)
-            spec.create_image(0, 0, image=image, anchor="nw")
-            frame = _w95_tk.Frame(top, bg=self.FACE, bd=2, relief="sunken")
-            frame.pack(side="left", padx=(6, 0))
-            lum = _w95_tk.Canvas(frame, width=12, height=SPH, highlightthickness=0)
-            lum.pack()
-            lum_image = _w95_tk.PhotoImage(master=win, width=12, height=SPH)
-            win._w95_lum = lum_image
-            lum.create_image(0, 0, image=lum_image, anchor="nw")
-            arrow = _w95_tk.Canvas(top, width=9, height=SPH + 6, bg=self.FACE, highlightthickness=0)
-            arrow.pack(side="left")
-            row = _w95_tk.Frame(right, bg=self.FACE)
-            row.pack(anchor="w", pady=(6, 0))
-            prev = _w95_tk.Frame(row, bg=self.FACE, bd=2, relief="sunken")
-            prev.pack(side="left", anchor="n")
-            preview = _w95_tk.Canvas(prev, width=56, height=40, highlightthickness=0)
-            preview.pack()
-            fields = _w95_tk.Frame(row, bg=self.FACE)
-            fields.pack(side="left", padx=(8, 0))
-            entries = {}
-            for i, (label, key) in enumerate((("Red:", "r"), ("Green:", "g"), ("Blue:", "b"), ("Hex:", "hex"))):
-                _w95_tk.Label(fields, text=label, font=self.FONT, bg=self.FACE).grid(row=i, column=0, sticky="e")
-                e = _w95_tk.Entry(fields, font=self.FONT, bg=self.LIGHT, relief="sunken", bd=2, highlightthickness=0,
-                                  width=8 if key == "hex" else 5, justify="right")
-                e.grid(row=i, column=1, sticky="w", pady=1)
-                entries[key] = e
-
-            def draw():
-                rgb = state["rgb"]
-                hx = self._hex(rgb)
-                preview.delete("all")
-                preview.create_rectangle(0, 0, 56, 40, fill=hx, outline="")
-                for key, value in zip("rgb", rgb):
-                    if win.focus_get() is not entries[key]:
-                        entries[key].delete(0, "end")
-                        entries[key].insert(0, str(int(value)))
-                if win.focus_get() is not entries["hex"]:
-                    entries["hex"].delete(0, "end")
-                    entries["hex"].insert(0, hx.upper())
-                for canvas, colours in ((basic, self.BASIC), (custom, self.custom)):
-                    canvas.delete("all")
-                    for i, colour in enumerate(colours):
-                        x, y = 2 + (i % canvas.cols) * (SW + 4), 2 + (i // canvas.cols) * (SH + 4)
-                        canvas.create_line(x - 1, y + SH + 1, x - 1, y - 1, x + SW + 1, y - 1, fill=self.SHADOW)
-                        canvas.create_line(x - 1, y + SH + 1, x + SW + 1, y + SH + 1, x + SW + 1, y - 1, fill=self.LIGHT)
-                        canvas.create_rectangle(x, y, x + SW, y + SH, fill=colour, outline=self.BLACK)
-                        if colour.lower() == hx or (canvas is custom and i == state["slot"]):
-                            canvas.create_rectangle(x - 2, y - 2, x + SW + 2, y + SH + 2, outline=self.BLACK, dash=(1, 1))
-                spec.delete("cross")
-                cx, cy = hsl["h"] / 360.0 * SPW, (100 - hsl["s"]) / 100.0 * (SPH - 1)
-                for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                    spec.create_line(cx + dx * 3, cy + dy * 3, cx + dx * 8, cy + dy * 8, fill=self.BLACK, width=3,
-                                     tags="cross")
-                colours = [self._hex([v * 255 for v in colorsys.hls_to_rgb(hsl["h"] / 360.0, 1 - y / float(SPH - 1),
-                                                                             hsl["s"] / 100.0)]) for y in range(SPH)]
-                lum_image.put(" ".join("{" + " ".join([c] * 12) + "}" for c in colours))
-                arrow.delete("all")
-                ay = (100 - hsl["l"]) / 100.0 * (SPH - 1) + 2
-                arrow.create_polygon(1, ay, 8, ay - 5, 8, ay + 5, fill=self.BLACK)
-
-            def set_rgb(rgb):
-                state["rgb"] = tuple(max(0, min(255, int(round(c)))) for c in rgb)
-                h, l, s = colorsys.rgb_to_hls(*[c / 255.0 for c in state["rgb"]])
-                if s > 0 and 0 < l < 1:
-                    hsl["h"] = h * 360
-                hsl["s"], hsl["l"] = s * 100, l * 100
-                draw()
-
-            def set_hsl():
-                state["rgb"] = tuple(int(round(v * 255)) for v in colorsys.hls_to_rgb(hsl["h"] / 360.0, hsl["l"] / 100.0,
-                                                                                     hsl["s"] / 100.0))
-                draw()
-
-            def pick(canvas, colours, event):
-                col, rw = (event.x - 2) // (SW + 4), (event.y - 2) // (SH + 4)
-                if 0 <= col < canvas.cols and 0 <= rw < canvas.rows:
-                    i = rw * canvas.cols + col
-                    if canvas is custom:
-                        state["slot"] = i
-                    set_rgb(self._rgb(colours[i], win))
-
-            def on_spec(event):
-                hsl["h"] = max(0, min(SPW - 1, event.x)) * 360.0 / SPW
-                hsl["s"] = 100 - max(0, min(SPH - 1, event.y)) * 100.0 / (SPH - 1)
-                if not 5 < hsl["l"] < 95:
-                    hsl["l"] = 50.0
-                set_hsl()
-
-            def on_lum(event):
-                hsl["l"] = 100 - max(0, min(SPH - 1, event.y - (2 if event.widget is arrow else 0))) * 100.0 / (SPH - 1)
-                set_hsl()
-
-            def typed(event=None):
-                text = entries["hex"].get().strip()
-                if event is not None and event.widget is entries["hex"]:
-                    value = self._rgb(text if text.startswith("#") else "#" + text, win) if text else None
-                    if value and len(text.lstrip("#")) in (3, 6):
-                        set_rgb(value)
-                    return
-                try:
-                    set_rgb([max(0, min(255, int(entries[k].get() or 0))) for k in "rgb"])
-                except ValueError:
-                    pass
-
-            def add_custom():
-                self.custom[state["slot"]] = self._hex(state["rgb"])
-                state["slot"] = (state["slot"] + 1) % 16
-                self._save_custom()
-                draw()
-
-            def ok():
-                state["ok"] = True
-                win.destroy()
-            basic.bind("<Button-1>", lambda e: pick(basic, self.BASIC, e))
-            basic.bind("<Double-Button-1>", lambda e: (pick(basic, self.BASIC, e), ok()))
-            custom.bind("<Button-1>", lambda e: pick(custom, self.custom, e))
-            for widget, handler in ((spec, on_spec), (lum, on_lum), (arrow, on_lum)):
-                widget.bind("<Button-1>", handler)
-                widget.bind("<B1-Motion>", handler)
-            for key, e in entries.items():
-                e.bind("<KeyRelease>", typed)
-                e.bind("<Return>", lambda ev: (typed(ev), ok()))
-            buttons = _w95_tk.Frame(win, bg=self.FACE)
-            buttons.pack(fill="x", padx=8, pady=(0, 8))
-            self.button(buttons, "OK", ok, default=True, width=8).pack(side="left")
-            self.button(buttons, "Cancel", win.destroy, width=8).pack(side="left", padx=4)
-            self.button(buttons, "Add to Custom Colors", add_custom, width=20).pack(side="right")
-            win.bind("<Escape>", lambda e: win.destroy())
-            set_rgb(start)
-            self.run(win, parent)
-            if not state["ok"]:
-                return None, None
-            return state["rgb"], self._hex(state["rgb"])
-
-        def __getattr__(self, name):
-            return getattr(_w95_native_colorchooser, name)
-
-
-    class W95Toplevel(_w95_tk.Toplevel):
-        """A Toplevel with the Windows 95 title bar instead of the Windows one: the window is built as before, the bar is
-        put on top of what it holds (pack or grid), the close button does what the window's close does."""
-
-        def __init__(self, *args, **kwargs):
-            _w95_tk.Toplevel.__init__(self, *args, **kwargs)
-            self._w95_position_given = False
-            self.overrideredirect(True)
-            try:                                                    # stays above the window that opened it
-                owner = self.master.winfo_toplevel() if self.master is not None else None
-                if owner is not None and owner.winfo_viewable():    # (a hidden owner would keep this window hidden too)
-                    self.transient(owner)
-            except _w95_tk.TclError:
-                pass
-            self.configure(bd=2, relief="raised")
-            self._w95_bar = _w95_tk.Frame(self, bg=_W95Base.NAVY, height=20)
-            self._w95_bar.pack_propagate(False)
-            self._w95_title = _w95_tk.Label(self._w95_bar, text="", bg=_W95Base.NAVY, fg=_W95Base.LIGHT,
-                                            font=_W95Base.FONT_B, anchor="w")
-            self._w95_title.pack(side="left", padx=4, fill="x", expand=True)
-            self._w95_pixel = _w95_tk.PhotoImage(master=self, width=1, height=1)
-            marlett = "Marlett" in _w95_tkfont.families(self)
-            glyphs = {"close": "r", "max": "1", "restore": "2"} if marlett else {"close": "X", "max": "[]", "restore": "="}
-            self._w95_glyphs = glyphs
-            font = ("Marlett", 7) if marlett else _W95Base.FONT_B
-            self._w95_close = _w95_tk.Button(self._w95_bar, text=glyphs["close"], font=font, image=self._w95_pixel,
-                                             compound="center", width=12, height=10, padx=0, pady=0, bg=_W95Base.FACE,
-                                             bd=2, relief="raised", highlightthickness=0, takefocus=0,
-                                             activebackground=_W95Base.FACE, command=self._w95_close_window)
-            self._w95_close.pack(side="right", padx=2)
-            self._w95_max = None
-            self._w95_maximized = None
-            self._w95_bar.place(x=0, y=0, relwidth=1)               # moved into the layout once it is built
-            for widget in (self._w95_bar, self._w95_title):
-                widget.bind("<ButtonPress-1>", self._w95_press)
-                widget.bind("<B1-Motion>", self._w95_drag)
-            self.bind("<ButtonPress-1>", self._w95_focus_click, add="+")
-            self.after_idle(self._w95_settle)
-
-        def title(self, string=None):
-            if string is None:
-                return _w95_tk.Toplevel.title(self)
-            _w95_tk.Toplevel.title(self, string)
-            if "_w95_title" in self.__dict__:                       # (tkinter sets a title before the bar exists)
-                self._w95_title.config(text=string)
-
-        wm_title = title
-
-        def geometry(self, newGeometry=None):
-            if newGeometry is not None and ("+" in str(newGeometry) or "-" in str(newGeometry)):
-                self._w95_position_given = True
-            return _w95_tk.Toplevel.geometry(self, newGeometry)
-
-        wm_geometry = geometry
-
-        def _w95_close_window(self):
-            handler = self.protocol("WM_DELETE_WINDOW")
-            if handler:
-                self.tk.call(handler)
-            else:
-                self.destroy()
-
-        def _w95_press(self, event):
-            self._w95_drag_from = (event.x_root - self.winfo_x(), event.y_root - self.winfo_y())
-
-        def _w95_drag(self, event):
-            if self._w95_maximized is None:
-                self.geometry("+%d+%d" % (event.x_root - self._w95_drag_from[0], event.y_root - self._w95_drag_from[1]))
-
-        def _w95_focus_click(self, event):
-            """A window without the Windows frame does not take the keyboard by itself: a click gives it."""
-            if isinstance(event.widget, (_w95_tk.Entry, _w95_tk.Text, _w95_tk.Listbox, _w95_tk.Spinbox)):
-                try:
-                    event.widget.focus_force()
-                except _w95_tk.TclError:
-                    pass
-
-        def _w95_settle(self):
-            try:
-                if not self.winfo_exists():
-                    return
-            except _w95_tk.TclError:
-                return
-            bar = self._w95_bar
-            bar.place_forget()
-            packed = [w for w in self.pack_slaves() if w is not bar]
-            gridded = [w for w in self.grid_slaves() if w is not bar]
-            if gridded and not packed:
-                cols, rows = self.grid_size()
-                for r in range(rows - 1, -1, -1):                   # everything one row down
-                    conf = self.grid_rowconfigure(r)
-                    self.grid_rowconfigure(r + 1, weight=conf.get("weight", 0), minsize=conf.get("minsize", 0),
-                                           pad=conf.get("pad", 0))
-                self.grid_rowconfigure(0, weight=0, minsize=0, pad=0)
-                for w in gridded:
-                    info = w.grid_info()
-                    w.grid_configure(row=int(info["row"]) + 1)
-                bar.grid(row=0, column=0, columnspan=max(1, cols), sticky="ew", padx=1, pady=(1, 0))
-            elif packed:
-                bar.pack(side="top", fill="x", padx=1, pady=(1, 0), before=packed[0])
-            else:
-                bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
-            self._w95_title.config(text=_w95_tk.Toplevel.title(self))
-            try:
-                resizable = any(self.resizable())
-            except _w95_tk.TclError:
-                resizable = False
-            if resizable:
-                self._w95_max = _w95_tk.Button(bar, text=self._w95_glyphs["max"], font=self._w95_close.cget("font"),
-                                               image=self._w95_pixel, compound="center", width=12, height=10, padx=0,
-                                               pady=0, bg=_W95Base.FACE, bd=2, relief="raised", highlightthickness=0,
-                                               takefocus=0, activebackground=_W95Base.FACE, command=self._w95_toggle_max)
-                self._w95_max.pack(side="right", after=self._w95_close)     # left of Close
-                for widget in (bar, self._w95_title):
-                    widget.bind("<Double-Button-1>", lambda e: self._w95_toggle_max())
-                grip = _w95_tk.Canvas(self, width=13, height=13, bg=_W95Base.FACE, bd=0, highlightthickness=0,
-                                      cursor="size_nw_se" if self.tk.call("tk", "windowingsystem") == "win32"
-                                      else "bottom_right_corner")
-                for i in (2, 6, 10):
-                    grip.create_line(12, i, i, 12, fill=_W95Base.LIGHT)
-                    grip.create_line(12, i + 1, i + 1, 12, fill=_W95Base.SHADOW)
-                grip.place(relx=1.0, rely=1.0, anchor="se")
-                grip.bind("<ButtonPress-1>", lambda e: setattr(self, "_w95_resize", (e.x_root, e.y_root,
-                                                                                      self.winfo_width(),
-                                                                                      self.winfo_height())))
-                grip.bind("<B1-Motion>", self._w95_resize_drag)
-            self.update_idletasks()
-            if not self._w95_position_given:                    # centred over the window that opened it
-                master = self.master.winfo_toplevel() if self.master is not None else None
-                w, h = self.winfo_reqwidth(), self.winfo_reqheight()
-                try:
-                    if self.winfo_width() > 1:
-                        w, h = max(w, self.winfo_width()), max(h, self.winfo_height())
-                    x = master.winfo_rootx() + max(0, (master.winfo_width() - w) // 2)
-                    y = master.winfo_rooty() + max(0, (master.winfo_height() - h) // 3)
-                except (_w95_tk.TclError, AttributeError):
-                    x, y = (self.winfo_screenwidth() - w) // 2, (self.winfo_screenheight() - h) // 3
-                _w95_tk.Toplevel.geometry(self, "+%d+%d" % (max(0, x), max(0, y)))
-            try:
-                if self.grab_current() is self:
-                    self.attributes("-topmost", True)          # a modal window stays in front of the tool
-            except (_w95_tk.TclError, KeyError):
-                pass
-            self.lift()
-
-        def _w95_resize_drag(self, event):
-            if self._w95_maximized is None:
-                x0, y0, w0, h0 = self._w95_resize
-                _w95_tk.Toplevel.geometry(self, "%dx%d" % (max(200, w0 + event.x_root - x0), max(120, h0 + event.y_root - y0)))
-
-        def _w95_toggle_max(self):
-            if self._w95_maximized is not None:
-                _w95_tk.Toplevel.geometry(self, self._w95_maximized)
-                self._w95_maximized = None
-                self._w95_max.config(text=self._w95_glyphs["max"])
-                return
-            self._w95_maximized = _w95_tk.Toplevel.geometry(self)
-            x, y, w, h = 0, 0, self.winfo_screenwidth(), self.winfo_screenheight()
-            work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
-            area = work_area() if work_area is not None else None
-            if area:
-                x, y, w, h = area[0], area[1], area[2] - area[0], area[3] - area[1]
-            _w95_tk.Toplevel.geometry(self, "%dx%d+%d+%d" % (w, h, x, y))
-            self._w95_max.config(text=self._w95_glyphs["restore"])
-
-
-    def w95_frame(win):
-        """Nothing to do for a window made with W95Toplevel (kept for a window made elsewhere)."""
-        return win
-
-
-    _W95_MESSAGEBOX = _W95MessageBox()
-    _W95_SIMPLEDIALOG = _W95SimpleDialog()
-    _W95_COLORCHOOSER = _W95ColorChooser()
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    messagebox = _W95_MESSAGEBOX
-    simpledialog = _W95_SIMPLEDIALOG
-    colorchooser = _W95_COLORCHOOSER
-
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    # WINDOWS 95 MAIN WINDOW - the title bar, the taskbar button, the menu bar and the status bar of the tool
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    class W95App(object):
-        FACE, SHADOW, LIGHT, NAVY, BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#000000"
-        FONT = ("MS Sans Serif", 8)
-        FONT_B = ("MS Sans Serif", 8, "bold")
-
-        def __init__(self, root, title, on_close, width=900, height=600, min_size=(600, 400), icon_colours=None):
-            import os as _os
-            import tkinter as _tk
-            import tkinter.font as _tkfont
-            self.tk = _tk
-            self.root = root
-            self.app_title = title
-            self.on_close = on_close
-            self.is_windows = _os.name == "nt"
-            self.custom_frame = self.is_windows
-            self.maximized = False
-            self.normal_geometry = None
-            self.minimizing = False
-            self.min_size = min_size
-            width = min(width, root.winfo_screenwidth() - 40)
-            height = min(height, root.winfo_screenheight() - 80)
-            root.geometry("%dx%d+%d+%d" % (width, height, max(0, (root.winfo_screenwidth() - width) // 2),
-                                           max(0, (root.winfo_screenheight() - height) // 2 - 20)))
-            root.minsize(*min_size)
-            root.configure(bg=self.FACE)
-            root.title(title)
-            root.protocol("WM_DELETE_WINDOW", on_close)
-            icon = _tk.PhotoImage(width=16, height=16)
-            a, b = icon_colours or ("#808000", "#ffff00")
-            icon.put(self.BLACK, to=(2, 1, 14, 15))
-            for y0 in (2, 6, 10):
-                icon.put(a, to=(3, y0, 13, y0 + 3))
-                icon.put(b, to=(4, y0 + 1, 12, y0 + 2))
-            self.icon = icon
-            marlett = "Marlett" in _tkfont.families(root)
-            self.glyphs = ({"min": "0", "max": "1", "restore": "2", "close": "r"} if marlett
-                           else {"min": "_", "max": "[]", "restore": "=", "close": "X"})
-            self.glyph_font = ("Marlett", 7) if marlett else ("MS Sans Serif", 7, "bold")
-            self._pixel = _tk.PhotoImage(width=1, height=1)
-            bar = _tk.Frame(root, bg=self.NAVY, height=20)
-            bar.pack(side="top", fill="x", padx=1, pady=(1, 0))
-            bar.pack_propagate(False)
-            icon_label = _tk.Label(bar, image=self.icon, bg=self.NAVY)
-            icon_label.pack(side="left", padx=(2, 3))
-            self.title_label = _tk.Label(bar, text=title, bg=self.NAVY, fg=self.LIGHT, font=self.FONT_B, anchor="w")
-            self.title_label.pack(side="left", fill="x", expand=True)
-            self.caption_parts = (bar, self.title_label, icon_label)
-            self.caption_button(bar, "close", on_close).pack(side="right", padx=(2, 2))
-            self.btn_max = self.caption_button(bar, "max", self.toggle_maximize)
-            self.btn_max.pack(side="right")
-            self.caption_button(bar, "min", self.minimize).pack(side="right")
-            for widget in self.caption_parts:
-                widget.bind("<ButtonPress-1>", self._press)
-                widget.bind("<B1-Motion>", self._drag)
-                widget.bind("<Double-Button-1>", lambda e: self.toggle_maximize())
-            root.bind("<Activate>", lambda e: self._active(True) if e.widget is root else None, add="+")
-            root.bind("<Deactivate>", lambda e: self._active(False) if e.widget is root else None, add="+")
-            root.bind("<Map>", self._on_map, add="+")
-            self.menubar = _tk.Frame(root, bg=self.FACE)
-            self.menubar.pack(side="top", fill="x")
-            status = _tk.Frame(root, bg=self.FACE)
-            status.pack(side="bottom", fill="x", padx=2, pady=(0, 2))
-            grip = _tk.Canvas(status, width=14, height=14, bg=self.FACE, bd=0, highlightthickness=0,
-                              cursor="size_nw_se" if self.is_windows else "bottom_right_corner")
-            for i in (2, 6, 10):
-                grip.create_line(13, i, i, 13, fill=self.LIGHT)
-                grip.create_line(13, i + 1, i + 1, 13, fill=self.SHADOW)
-                grip.create_line(13, i + 2, i + 2, 13, fill=self.SHADOW)
-            grip.pack(side="right", anchor="se")
-            grip.bind("<ButtonPress-1>", self._grip_press)
-            grip.bind("<B1-Motion>", self._grip_drag)
-            self.status_frame = status
-            self.status_label = _tk.Label(status, text="Ready", font=self.FONT, bg=self.FACE, relief="sunken", bd=1,
-                                          anchor="w", padx=4)
-            self.status_label.pack(side="left", fill="x", expand=True, padx=1)
-            self.body = _tk.Frame(root, bg=self.FACE)
-            self.body.pack(fill="both", expand=True)
-            if self.custom_frame:
-                root.configure(bd=2, relief="raised")
-                root.after(10, self._enable_custom_frame)
-            root.bind_all("<ButtonPress-1>", self._focus_on_click, add="+")
-
-        # ----- the parts --------------------------------------------------------------------------------
-        def caption_button(self, parent, key, command):
-            return self.tk.Button(parent, text=self.glyphs[key], command=command, font=self.glyph_font, image=self._pixel,
-                                  compound="center", width=12, height=10, padx=0, pady=0, bg=self.FACE, fg=self.BLACK,
-                                  activebackground=self.FACE, relief="raised", bd=2, highlightthickness=0, takefocus=0)
-
-        def status_field(self, text="", width=20):
-            label = self.tk.Label(self.status_frame, text=text, font=self.FONT, bg=self.FACE, relief="sunken", bd=1,
-                                  width=width)
-            label.pack(side="right", padx=1, before=self.status_label)
-            return label
-
-        def status(self, text):
-            self.status_label.config(text=text)
-
-        def set_title(self, text):
-            self.root.title(text)
-            self.title_label.config(text=text)
-
-        def from_menu(self, action):
-            """Menu commands run after the menu has closed (a box opened inside the menu's click could keep the
-            clicks captured on Windows)."""
-            return lambda: self.root.after(10, action)
-
-        def add_menu(self, text, items):
-            """items: (label, accelerator, command) / None (separator) / ("check", label, variable, command) /
-            ("cascade", label, tk.Menu). Returns the tk.Menu."""
-            tk = self.tk
-            button = tk.Menubutton(self.menubar, text=text, font=self.FONT, bg=self.FACE, fg=self.BLACK,
-                                   activebackground=self.NAVY, activeforeground=self.LIGHT, relief="flat", bd=0, padx=6,
-                                   pady=2, underline=0, takefocus=0, highlightthickness=0)
-            button.pack(side="left")
-            menu = tk.Menu(button, tearoff=0, font=self.FONT, bg=self.FACE, fg=self.BLACK, activebackground=self.NAVY,
-                           activeforeground=self.LIGHT)
-            for item in items:
-                if item is None:
-                    menu.add_separator()
-                elif item[0] == "check":
-                    menu.add_checkbutton(label=item[1], variable=item[2], command=self.from_menu(item[3]))
-                elif item[0] == "cascade":
-                    menu.add_cascade(label=item[1], menu=item[2])
-                else:
-                    menu.add_command(label=item[0], accelerator=item[1], command=self.from_menu(item[2]))
-            button.config(menu=menu)
-            return menu
-
-        def sub_menu(self):
-            return self.tk.Menu(self.menubar, tearoff=0, font=self.FONT, bg=self.FACE, fg=self.BLACK,
-                                activebackground=self.NAVY, activeforeground=self.LIGHT)
-
-        # ----- frame behaviour ---------------------------------------------------------------------------
-        def _active(self, active):
-            for widget in self.caption_parts:
-                widget.config(bg=self.NAVY if active else self.SHADOW)
-            self.title_label.config(fg=self.LIGHT if active else self.FACE)
-
-        def _enable_custom_frame(self):
-            self.root.overrideredirect(True)
-            self.root.update_idletasks()
-            # the taskbar button is set once Tk has finished making the window borderless (set at once, Tk took
-            # it back when it showed the window again, so the program had no button in the taskbar)
-            self.root.after(30, self._apply_taskbar_style)
-
-        def _apply_taskbar_style(self, attempt=0):
-            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
-            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
-            return None
-
-        def _check_taskbar(self, attempt):
-            """The taskbar button of this window without the Windows frame is kept by the global Bitpack
-            layer (w95_commands_all.py): nothing to do here (no ctypes in a tool)."""
-            return None
-
-        def _on_map(self, event):
-            if event.widget is self.root and self.minimizing and self.root.state() == "normal":
-                self.minimizing = False
-                self.root.overrideredirect(True)
-                self.root.after(10, self._apply_taskbar_style)
-
-        def minimize(self):
-            if self.custom_frame:
-                self.minimizing = True
-                self.root.overrideredirect(False)
-            self.root.iconify()
-
-        def toggle_maximize(self):
-            root = self.root
-            if self.maximized:
-                root.geometry(self.normal_geometry)
-            else:
-                self.normal_geometry = root.geometry()
-                x, y, width, height = 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
-                if self.is_windows:
-                    work_area = globals().get("w95_work_area")          # the screen without the taskbar (global layer)
-                    area = work_area() if work_area is not None else None
-                    if area:
-                        x, y, width, height = area[0], area[1], area[2] - area[0], area[3] - area[1]
-                root.geometry("%dx%d+%d+%d" % (width, height, x, y))
-            self.maximized = not self.maximized
-            self.btn_max.config(text=self.glyphs["restore" if self.maximized else "max"])
-
-        def _press(self, event):
-            self._drag_from = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
-
-        def _drag(self, event):
-            if self.custom_frame and not self.maximized:
-                self.root.geometry("+%d+%d" % (event.x_root - self._drag_from[0], event.y_root - self._drag_from[1]))
-
-        def _grip_press(self, event):
-            self._resize = (event.x_root, event.y_root, self.root.winfo_width(), self.root.winfo_height())
-
-        def _grip_drag(self, event):
-            if not self.maximized:
-                x0, y0, width, height = self._resize
-                self.root.geometry("%dx%d" % (max(self.min_size[0], width + event.x_root - x0),
-                                              max(self.min_size[1], height + event.y_root - y0)))
-
-        def _focus_on_click(self, event):
-            """A window without the Windows title bar does not take the keyboard back by itself: a click in a text
-            field gives it the keyboard again."""
-            if isinstance(event.widget, (self.tk.Entry, self.tk.Text, self.tk.Listbox)):
-                try:
-                    event.widget.focus_force()
-                except self.tk.TclError:
-                    pass
-
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    # TICKET DESK 95 - engine: areas, people, tags, support levels, the ticket workflow, SLA, history, export
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    import os
-    import sys
-    import sqlite3
-    import datetime as dt
-    import traceback
-    import tkinter as tk
-    from tkinter import filedialog
-    import re
-    import time
-    import queue
-    import threading
-
-    TD_APP_NAME = "Ticket System"
-    TD_VERSION = "1.0"
-    TD_PRIORITIES = {1: "Critical", 2: "High", 3: "Normal", 4: "Low"}
-    TD_STATUSES = ("New", "Open", "In progress", "On hold", "Resolved", "Closed")
-    TD_OPEN_STATUSES = ("New", "Open", "In progress", "On hold")
-    # the stations of a ticket's path (the flow graph): where a ticket can be at any moment
-    TD_STAGES = ("logged", "triage", "l1", "l2", "hold", "resolved", "closed")
-    TD_STAGE_NAMES = {"logged": "Logged", "triage": "Triage", "l1": "Level 1", "l2": "Level 2", "hold": "On hold",
-                      "resolved": "Resolved", "closed": "Closed"}
-    TD_DEFAULT_AREAS = [("Hardware", "Computers, monitors, peripherals"), ("Software", "Applications and licences"),
-                        ("Network", "Connection, Wi-Fi, VPN"), ("Accounts and access", "Logins, passwords, rights"),
-                        ("Printers", "Printing and scanning")]
-    TD_DEFAULT_TAGS = [("Incident", "class", "#ffb0b0"), ("Service request", "class", "#b0d0ff"),
-                       ("Question", "class", "#d0ffd0"), ("Change", "class", "#ffe0a0"),
-                       ("Solved", "close", "#a0e0a0"), ("Workaround", "close", "#ffff90"),
-                       ("Duplicate", "close", "#d0d0d0"), ("Cancelled by requester", "close", "#e0c0ff"),
-                       ("No reply from requester", "close", "#ffd0a0"), ("Not reproducible", "close", "#c0e0ff")]
-    TD_DEFAULT_HOLD_REASONS = "Waiting for requester|Waiting for vendor|Waiting for parts|Scheduled for later"
-    # the messages of a ticket's stream (they do not move the ticket; kept in ticket_desk_events with these kinds)
-    TD_MESSAGE_KINDS = {"note": "Internal note", "to requester": "Reply to requester",
-                        "from requester": "Message from requester"}
-
-
-    def _td_app_dir():
-        if getattr(sys, "frozen", False):
-            return os.path.dirname(os.path.abspath(sys.executable))
-        try:
-            return os.path.dirname(os.path.abspath(__file__))
-        except NameError:
-            return os.getcwd()
-
-
-    TD_DB_PATH = os.path.join(_td_app_dir(), "Config", "dbo_bitpack.db")
-    TD_SCHEMA = [
-        "CREATE TABLE IF NOT EXISTS ticket_desk_areas (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, "
-        "description TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_agents (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, "
-        "email TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_area_members (area_id INTEGER NOT NULL, agent_id INTEGER NOT NULL, "
-        "level INTEGER NOT NULL, PRIMARY KEY (area_id, agent_id, level))",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
-        "kind TEXT NOT NULL DEFAULT 'class', color TEXT NOT NULL DEFAULT '#ffffff', active INTEGER NOT NULL DEFAULT 1, "
-        "sort_order INTEGER NOT NULL DEFAULT 0, UNIQUE (kind, name))",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
-        "description TEXT NOT NULL DEFAULT '', requester TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '', "
-        "area_id INTEGER, priority INTEGER NOT NULL DEFAULT 3, status TEXT NOT NULL DEFAULT 'New', "
-        "level INTEGER NOT NULL DEFAULT 0, assignee_id INTEGER, close_tag_id INTEGER, "
-        "resolution TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, updated TEXT NOT NULL, resolved_at TEXT, "
-        "closed_at TEXT, hold_reason TEXT NOT NULL DEFAULT '', hold_from_status TEXT NOT NULL DEFAULT '', "
-        "hold_since TEXT, hold_seconds INTEGER NOT NULL DEFAULT 0, escalations INTEGER NOT NULL DEFAULT 0, "
-        "returns INTEGER NOT NULL DEFAULT 0, reassignments INTEGER NOT NULL DEFAULT 0, "
-        "holds INTEGER NOT NULL DEFAULT 0, reopens INTEGER NOT NULL DEFAULT 0)",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_ticket_tags (ticket_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, "
-        "PRIMARY KEY (ticket_id, tag_id))",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, "
-        "at TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, from_stage TEXT NOT NULL DEFAULT '', "
-        "to_stage TEXT NOT NULL DEFAULT '', from_status TEXT NOT NULL DEFAULT '', to_status TEXT NOT NULL DEFAULT '', "
-        "from_agent TEXT NOT NULL DEFAULT '', to_agent TEXT NOT NULL DEFAULT '', from_area TEXT NOT NULL DEFAULT '', "
-        "to_area TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '')",
-        "CREATE INDEX IF NOT EXISTS ticket_desk_events_ticket ON ticket_desk_events (ticket_id, id)",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_settings (id INTEGER PRIMARY KEY CHECK (id = 1), "
-        "level1_enabled INTEGER NOT NULL DEFAULT 1, level2_enabled INTEGER NOT NULL DEFAULT 1, "
-        "auto_assign INTEGER NOT NULL DEFAULT 1, require_class_tag INTEGER NOT NULL DEFAULT 1, "
-        "sla_critical REAL NOT NULL DEFAULT 4, sla_high REAL NOT NULL DEFAULT 8, sla_normal REAL NOT NULL DEFAULT 24, "
-        "sla_low REAL NOT NULL DEFAULT 72, hold_reasons TEXT NOT NULL DEFAULT '" + TD_DEFAULT_HOLD_REASONS + "', "
-        "acting_as TEXT NOT NULL DEFAULT '', last_view TEXT NOT NULL DEFAULT 'open')",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-        "ticket_id INTEGER NOT NULL, event_id INTEGER, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', "
-        "size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, added TEXT NOT NULL, added_by TEXT NOT NULL DEFAULT '')",
-        "CREATE INDEX IF NOT EXISTS ticket_desk_attachments_ticket ON ticket_desk_attachments (ticket_id, event_id)",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_mail (id INTEGER PRIMARY KEY CHECK (id = 1), "
-        "enabled INTEGER NOT NULL DEFAULT 0, address TEXT NOT NULL DEFAULT 'suport@muap.ro', "
-        "display_name TEXT NOT NULL DEFAULT 'Bitpack Support', imap_host TEXT NOT NULL DEFAULT '', "
-        "imap_port INTEGER NOT NULL DEFAULT 993, imap_ssl INTEGER NOT NULL DEFAULT 1, imap_user TEXT NOT NULL DEFAULT '', "
-        "imap_password TEXT NOT NULL DEFAULT '', imap_folder TEXT NOT NULL DEFAULT 'INBOX', "
-        "smtp_host TEXT NOT NULL DEFAULT '', smtp_port INTEGER NOT NULL DEFAULT 465, "
-        "smtp_security TEXT NOT NULL DEFAULT 'ssl', smtp_user TEXT NOT NULL DEFAULT '', "
-        "smtp_password TEXT NOT NULL DEFAULT '', interval_minutes INTEGER NOT NULL DEFAULT 2, "
-        "send_ack INTEGER NOT NULL DEFAULT 1, send_replies INTEGER NOT NULL DEFAULT 1, "
-        "send_resolved INTEGER NOT NULL DEFAULT 1, notify TEXT NOT NULL DEFAULT '', ack_text TEXT NOT NULL DEFAULT '', "
-        "last_check TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '')",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_mail_seen (message_id TEXT PRIMARY KEY, ticket_id INTEGER, "
-        "at TEXT NOT NULL)",
-        "CREATE TABLE IF NOT EXISTS ticket_desk_mail_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, "
-        "event_id INTEGER, to_addr TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, "
-        "attachment_ids TEXT NOT NULL DEFAULT '', auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, "
-        "sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')",
-    ]
-
-    TD_MAX_FILE = 25 * 1024 * 1024                                       # the largest attachment (bytes)
-    TD_MAIL_ACK = ("Hello {name},\n\nWe received your request and registered it as ticket {code}:\n\"{title}\"\n\n"
-                   "We will answer you by e-mail. To add details or files, reply to this e-mail and keep {code} in "
-                   "the subject.\n\n{signature}")
-    TD_IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico")
-    TD_TEXT_TYPES = (".txt", ".log", ".csv", ".json", ".xml", ".md", ".ini", ".cfg", ".py", ".sql", ".bat", ".html",
-                     ".htm", ".eml")
-    TD_LOCAL_MAIL = "Bitpack Mail: "                                     # contact of a ticket from Bitpack Mail
-    TD_LOCAL_TEXT = (".txt", ".csv", ".log", ".json", ".xml", ".md", ".ini", ".cfg", ".py", ".sql", ".bat", ".html",
-                     ".htm", ".bo95", ".js", ".java", ".php", ".sh")
-
-    class TDError(Exception):
-        """An action that the rules do not allow; the message says why (shown to the user as it is)."""
-
-
-    # ───────────────────────────────────────── time ─────────────────────────────────────────────────────
-    def td_stamp(moment):
-        return moment.strftime("%Y-%m-%d %H:%M:%S")
-
-
-    def td_parse(text):
-        return dt.datetime.strptime(text, "%Y-%m-%d %H:%M:%S") if text else None
-
-
-    def td_span(seconds):
-        """3d 4h / 2h 15m / 12m / 0m"""
-        seconds = int(max(0, seconds))
-        days, rest = divmod(seconds, 86400)
-        hours, rest = divmod(rest, 3600)
-        minutes = rest // 60
-        if days:
-            return "%dd %dh" % (days, hours)
-        if hours:
-            return "%dh %02dm" % (hours, minutes)
-        return "%dm" % minutes
-
-
-    def td_code(ticket_id):
-        return "T-%05d" % ticket_id
-
-
-    def td_stage(status, level):
-        if status == "New":
-            return "triage"
-        if status in ("Open", "In progress"):
-            return "l2" if level == 2 else "l1"
-        return {"On hold": "hold", "Resolved": "resolved", "Closed": "closed"}.get(status, "triage")
-
-
-    # ───────────────────────────────────────── the database ─────────────────────────────────────────────
-    class TDStore(object):
-        def __init__(self, path=TD_DB_PATH, clock=None):
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            self.conn = sqlite3.connect(path, timeout=10)
-            self.conn.row_factory = sqlite3.Row
-            self.clock = clock or dt.datetime.now                         # (the tests move the clock)
-            with self.conn:
-                for sql in TD_SCHEMA:                                     # the same tables as in setup_database_ALL()
-                    self.conn.execute(sql)
-                if not self.conn.execute("SELECT COUNT(*) FROM ticket_desk_areas").fetchone()[0]:
-                    for i, (name, text) in enumerate(TD_DEFAULT_AREAS):
-                        self.conn.execute("INSERT INTO ticket_desk_areas (name, description, sort_order) VALUES (?,?,?)",
-                                          (name, text, i))
-                if not self.conn.execute("SELECT COUNT(*) FROM ticket_desk_tags").fetchone()[0]:
-                    for i, (name, kind, color) in enumerate(TD_DEFAULT_TAGS):
-                        self.conn.execute("INSERT INTO ticket_desk_tags (name, kind, color, sort_order) VALUES (?,?,?,?)",
-                                          (name, kind, color, i))
-                self.conn.execute("INSERT OR IGNORE INTO ticket_desk_settings (id) VALUES (1)")
-                self.conn.execute("INSERT OR IGNORE INTO ticket_desk_mail (id) VALUES (1)")
-
-        def now(self):
-            return self.clock().replace(microsecond=0)
-
-        def close(self):
-            try:
-                self.conn.close()
-            except sqlite3.Error:
-                pass
-
-        def q(self, sql, args=()):
-            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
-
-        def one(self, sql, args=()):
-            row = self.conn.execute(sql, args).fetchone()
-            return dict(row) if row else None
-
-        # ----- settings ----------------------------------------------------------------------------------
-        def settings(self):
-            s = self.one("SELECT * FROM ticket_desk_settings WHERE id = 1")
-            s["hold_reason_list"] = [r for r in s["hold_reasons"].split("|") if r.strip()]
-            return s
-
-        def save_settings(self, **values):
-            cols = [k for k in values if k not in ("id", "hold_reason_list")]
-            if cols:
-                with self.conn:
-                    self.conn.execute("UPDATE ticket_desk_settings SET %s WHERE id = 1" %
-                                      ", ".join("%s = ?" % c for c in cols), [values[c] for c in cols])
-
-        def sla_hours(self, priority, settings=None):
-            s = settings or self.settings()
-            return float(s[{1: "sla_critical", 2: "sla_high", 3: "sla_normal", 4: "sla_low"}.get(priority, "sla_normal")])
-
-        # ----- areas, people, membership -------------------------------------------------------------------
-        def areas(self, include_inactive=True):
-            return self.q("SELECT * FROM ticket_desk_areas %s ORDER BY sort_order, name" %
-                          ("" if include_inactive else "WHERE active = 1"))
-
-        def area(self, area_id):
-            return self.one("SELECT * FROM ticket_desk_areas WHERE id = ?", (area_id,)) if area_id else None
-
-        def save_area(self, area_id, name, description, active):
-            name = name.strip()
-            if not name:
-                raise TDError("The area needs a name.")
-            clash = self.one("SELECT id FROM ticket_desk_areas WHERE lower(name) = lower(?) AND id != ?", (name, area_id or 0))
-            if clash:
-                raise TDError("There is already an area called '%s'." % name)
-            with self.conn:
-                if area_id:
-                    self.conn.execute("UPDATE ticket_desk_areas SET name = ?, description = ?, active = ? WHERE id = ?",
-                                      (name, description.strip(), int(active), area_id))
-                    return area_id
-                order = self.one("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ticket_desk_areas")["n"]
-                return self.conn.execute("INSERT INTO ticket_desk_areas (name, description, active, sort_order) "
-                                         "VALUES (?,?,?,?)", (name, description.strip(), int(active), order)).lastrowid
-
-        def delete_area(self, area_id):
-            """Deleted when no ticket uses it; otherwise only deactivated (the history keeps its name). -> 'deleted' or
-            'deactivated'"""
-            used = self.one("SELECT COUNT(*) AS n FROM ticket_desk_tickets WHERE area_id = ?", (area_id,))["n"]
-            with self.conn:
-                if used:
-                    self.conn.execute("UPDATE ticket_desk_areas SET active = 0 WHERE id = ?", (area_id,))
-                    return "deactivated"
-                self.conn.execute("DELETE FROM ticket_desk_area_members WHERE area_id = ?", (area_id,))
-                self.conn.execute("DELETE FROM ticket_desk_areas WHERE id = ?", (area_id,))
-                return "deleted"
-
-        def agents(self, include_inactive=True):
-            return self.q("SELECT * FROM ticket_desk_agents %s ORDER BY sort_order, name" %
-                          ("" if include_inactive else "WHERE active = 1"))
-
-        def agent(self, agent_id):
-            return self.one("SELECT * FROM ticket_desk_agents WHERE id = ?", (agent_id,)) if agent_id else None
-
-        def agent_by_name(self, name):
-            return self.one("SELECT * FROM ticket_desk_agents WHERE name = ?", (name,)) if name else None
-
-        def save_agent(self, agent_id, name, email, active):
-            name = name.strip()
-            if not name:
-                raise TDError("The person needs a name.")
-            clash = self.one("SELECT id FROM ticket_desk_agents WHERE lower(name) = lower(?) AND id != ?", (name, agent_id or 0))
-            if clash:
-                raise TDError("There is already a person called '%s'." % name)
-            with self.conn:
-                if agent_id:
-                    old = self.agent(agent_id)
-                    self.conn.execute("UPDATE ticket_desk_agents SET name = ?, email = ?, active = ? WHERE id = ?",
-                                      (name, email.strip(), int(active), agent_id))
-                    if old and old["name"] != name and self.settings()["acting_as"] == old["name"]:
-                        self.conn.execute("UPDATE ticket_desk_settings SET acting_as = ? WHERE id = 1", (name,))
-                    return agent_id
-                order = self.one("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ticket_desk_agents")["n"]
-                return self.conn.execute("INSERT INTO ticket_desk_agents (name, email, active, sort_order) VALUES (?,?,?,?)",
-                                         (name, email.strip(), int(active), order)).lastrowid
-
-        def delete_agent(self, agent_id):
-            used = self.one("SELECT COUNT(*) AS n FROM ticket_desk_tickets WHERE assignee_id = ?", (agent_id,))["n"]
-            with self.conn:
-                self.conn.execute("DELETE FROM ticket_desk_area_members WHERE agent_id = ?", (agent_id,))
-                if used:
-                    self.conn.execute("UPDATE ticket_desk_agents SET active = 0 WHERE id = ?", (agent_id,))
-                    return "deactivated"
-                self.conn.execute("DELETE FROM ticket_desk_agents WHERE id = ?", (agent_id,))
-                return "deleted"
-
-        def members(self, area_id, level, active_only=True):
-            return self.q("SELECT a.* FROM ticket_desk_area_members m JOIN ticket_desk_agents a ON a.id = m.agent_id "
-                          "WHERE m.area_id = ? AND m.level = ? %s ORDER BY a.sort_order, a.name" %
-                          ("AND a.active = 1" if active_only else ""), (area_id, level))
-
-        def set_members(self, area_id, level, agent_ids):
-            with self.conn:
-                self.conn.execute("DELETE FROM ticket_desk_area_members WHERE area_id = ? AND level = ?", (area_id, level))
-                for agent_id in agent_ids:
-                    self.conn.execute("INSERT OR IGNORE INTO ticket_desk_area_members (area_id, agent_id, level) "
-                                      "VALUES (?,?,?)", (area_id, agent_id, level))
-
-        def agent_areas(self, agent_id):
-            return self.q("SELECT m.level, ar.name FROM ticket_desk_area_members m JOIN ticket_desk_areas ar "
-                          "ON ar.id = m.area_id WHERE m.agent_id = ? ORDER BY m.level, ar.sort_order", (agent_id,))
-
-        def open_load(self):
-            """{agent_id: open tickets} - for the automatic assignment (the least busy person gets the ticket)."""
-            rows = self.q("SELECT assignee_id, COUNT(*) AS n FROM ticket_desk_tickets WHERE assignee_id IS NOT NULL "
-                          "AND status IN ('Open', 'In progress', 'On hold') GROUP BY assignee_id")
-            return {r["assignee_id"]: r["n"] for r in rows}
-
-        # ----- tags --------------------------------------------------------------------------------------
-        def tags(self, kind=None, include_inactive=True):
-            where, args = [], []
-            if kind:
-                where.append("kind = ?")
-                args.append(kind)
-            if not include_inactive:
-                where.append("active = 1")
-            return self.q("SELECT * FROM ticket_desk_tags %s ORDER BY sort_order, name" %
-                          ("WHERE " + " AND ".join(where) if where else ""), args)
-
-        def tag(self, tag_id):
-            return self.one("SELECT * FROM ticket_desk_tags WHERE id = ?", (tag_id,)) if tag_id else None
-
-        def save_tag(self, tag_id, name, kind, color, active):
-            name = name.strip()
-            if not name:
-                raise TDError("The tag needs a name.")
-            clash = self.one("SELECT id FROM ticket_desk_tags WHERE kind = ? AND lower(name) = lower(?) AND id != ?",
-                             (kind, name, tag_id or 0))
-            if clash:
-                raise TDError("There is already a %s tag called '%s'." % ("closing" if kind == "close" else
-                                                                          "classification", name))
-            with self.conn:
-                if tag_id:
-                    self.conn.execute("UPDATE ticket_desk_tags SET name = ?, color = ?, active = ? WHERE id = ?",
-                                      (name, color, int(active), tag_id))
-                    return tag_id
-                order = self.one("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ticket_desk_tags")["n"]
-                return self.conn.execute("INSERT INTO ticket_desk_tags (name, kind, color, active, sort_order) "
-                                         "VALUES (?,?,?,?,?)", (name, kind, color, int(active), order)).lastrowid
-
-        def delete_tag(self, tag_id):
-            used = self.one("SELECT (SELECT COUNT(*) FROM ticket_desk_ticket_tags WHERE tag_id = ?) + "
-                            "(SELECT COUNT(*) FROM ticket_desk_tickets WHERE close_tag_id = ?) AS n", (tag_id, tag_id))["n"]
-            with self.conn:
-                if used:
-                    self.conn.execute("UPDATE ticket_desk_tags SET active = 0 WHERE id = ?", (tag_id,))
-                    return "deactivated"
-                self.conn.execute("DELETE FROM ticket_desk_tags WHERE id = ?", (tag_id,))
-                return "deleted"
-
-        def ticket_tags(self, ticket_id):
-            return self.q("SELECT t.* FROM ticket_desk_ticket_tags x JOIN ticket_desk_tags t ON t.id = x.tag_id "
-                          "WHERE x.ticket_id = ? ORDER BY t.sort_order, t.name", (ticket_id,))
-
-        # ----- tickets -----------------------------------------------------------------------------------
-        def ticket(self, ticket_id):
-            return self.one("SELECT * FROM ticket_desk_tickets WHERE id = ?", (ticket_id,))
-
-        def tickets(self):
-            """All tickets with the names the list shows (area, assignee, closing tag)."""
-            return self.q("SELECT t.*, ar.name AS area_name, ag.name AS assignee_name, ct.name AS close_tag_name "
-                          "FROM ticket_desk_tickets t LEFT JOIN ticket_desk_areas ar ON ar.id = t.area_id "
-                          "LEFT JOIN ticket_desk_agents ag ON ag.id = t.assignee_id "
-                          "LEFT JOIN ticket_desk_tags ct ON ct.id = t.close_tag_id ORDER BY t.id DESC")
-
-        def message_summary(self):
-            """{ticket_id: (number of messages, kind of the last message)} for the list and the 'to answer' view."""
-            kinds = tuple(TD_MESSAGE_KINDS)
-            marks = ",".join("?" * len(kinds))
-            result = {}
-            for r in self.q("SELECT ticket_id, COUNT(*) AS n, MAX(id) AS last FROM ticket_desk_events WHERE kind IN (%s) "
-                            "GROUP BY ticket_id" % marks, kinds):
-                result[r["ticket_id"]] = [r["n"], r["last"]]
-            if result:
-                lasts = {r["id"]: r["kind"] for r in self.q("SELECT id, kind FROM ticket_desk_events WHERE id IN (%s)" %
-                                                             ",".join(str(v[1]) for v in result.values()))}
-                for ticket_id, value in result.items():
-                    result[ticket_id] = (value[0], lasts.get(value[1], ""))
-            return result
-
-        def events(self, ticket_id):
-            return self.q("SELECT * FROM ticket_desk_events WHERE ticket_id = ? ORDER BY id", (ticket_id,))
-
-        def all_events(self, since=None):
-            if since:
-                return self.q("SELECT * FROM ticket_desk_events WHERE at >= ? ORDER BY id", (td_stamp(since),))
-            return self.q("SELECT * FROM ticket_desk_events ORDER BY id")
-
-
-        # ----- attachments ------------------------------------------------------------------------------------
-        def add_attachment(self, ticket_id, event_id, name, data, added_by=""):
-            import mimetypes
-            name = os.path.basename(str(name or "file")) or "file"
-            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
-            return self.conn.execute("INSERT INTO ticket_desk_attachments (ticket_id, event_id, name, mime, size, data, "
-                                     "added, added_by) VALUES (?,?,?,?,?,?,?,?)",
-                                     (ticket_id, event_id, name, mime, len(data), sqlite3.Binary(data),
-                                      td_stamp(self.now()), added_by)).lastrowid
-
-        def attachments_by_event(self, ticket_id):
-            """{event_id: [attachment without its data]} of a ticket."""
-            result = {}
-            for r in self.q("SELECT id, event_id, name, mime, size, added, added_by FROM ticket_desk_attachments "
-                            "WHERE ticket_id = ? ORDER BY id", (ticket_id,)):
-                result.setdefault(r["event_id"], []).append(r)
-            return result
-
-        def attachment(self, attachment_id):
-            return self.one("SELECT * FROM ticket_desk_attachments WHERE id = ?", (attachment_id,))
-
-        # ----- e-mail -----------------------------------------------------------------------------------------
-        def mail_settings(self):
-            return self.one("SELECT * FROM ticket_desk_mail WHERE id = 1")
-
-        def save_mail_settings(self, **values):
-            cols = [k for k in values if k != "id"]
-            if cols:
-                with self.conn:
-                    self.conn.execute("UPDATE ticket_desk_mail SET %s WHERE id = 1" %
-                                      ", ".join("%s = ?" % c for c in cols), [values[c] for c in cols])
-
-        def outbox_add(self, ticket_id, event_id, to_addr, subject, body, attachment_ids=(), auto=False):
-            """An e-mail to send. To "bitpack:<name>" it is put at once in the Inbox of Bitpack Mail (no server)."""
-            with self.conn:
-                outbox_id = self.conn.execute(
-                    "INSERT INTO ticket_desk_mail_outbox (ticket_id, event_id, to_addr, subject, body, attachment_ids, "
-                    "auto, created) VALUES (?,?,?,?,?,?,?,?)",
-                    (ticket_id, event_id, to_addr, subject, body, ",".join(str(i) for i in attachment_ids), int(auto),
-                     td_stamp(self.now()))).lastrowid
-                if to_addr.startswith("bitpack:"):
-                    error = self.deliver_local(to_addr[8:], subject, body, attachment_ids)
-                    if error:
-                        self.conn.execute("UPDATE ticket_desk_mail_outbox SET tries = 10, error = ? WHERE id = ?",
-                                          (error, outbox_id))
-                    else:
-                        self.conn.execute("UPDATE ticket_desk_mail_outbox SET sent_at = ? WHERE id = ?",
-                                          (td_stamp(self.now()), outbox_id))
-
-        def deliver_local(self, to_name, subject, body, attachment_ids=()):
-            """Into the Inbox of Bitpack Mail (the tables emails / email_attachments of Mail Express). -> error or ''"""
-            import base64
-            tables = {r["name"] for r in self.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            if "emails" not in tables:
-                return "Bitpack Mail has no mailbox yet (open Mail Express once)"
-            m = self.mail_settings()
-            email_id = self.conn.execute(
-                "INSERT INTO emails (from_addr, to_addr, subject, date, body, folder) VALUES (?, ?, ?, ?, ?, 'Inbox')",
-                (m["address"], to_name or "Me", subject, dt.datetime.now().strftime("%a %m/%d/%Y %I:%M %p"),
-                 body)).lastrowid
-            if attachment_ids and "email_attachments" in tables:
-                for attachment_id in attachment_ids:
-                    a = self.attachment(attachment_id)
-                    if a is None:
-                        continue
-                    data = bytes(a["data"])
-                    content, binary = None, 1
-                    if os.path.splitext(a["name"])[1].lower() in TD_LOCAL_TEXT:
-                        try:
-                            content, binary = data.decode("utf-8"), 0
-                        except UnicodeDecodeError:
-                            content = None
-                    if content is None:
-                        content, binary = base64.b64encode(data).decode("ascii"), 1
-                    self.conn.execute("INSERT INTO email_attachments (email_id, file_name, file_content, is_binary) "
-                                      "VALUES (?, ?, ?, ?)", (email_id, a["name"], content, binary))
-            return ""
-
-        def outbox_pending(self):
-            return self.q("SELECT * FROM ticket_desk_mail_outbox WHERE sent_at IS NULL AND tries < 10 AND "
-                          "to_addr NOT LIKE 'bitpack:%' ORDER BY id")
-
-        def outbox_result(self, outbox_id, error=""):
-            with self.conn:
-                if error:
-                    self.conn.execute("UPDATE ticket_desk_mail_outbox SET tries = tries + 1, error = ? WHERE id = ?",
-                                      (error[:500], outbox_id))
-                else:
-                    self.conn.execute("UPDATE ticket_desk_mail_outbox SET sent_at = ?, error = '' WHERE id = ?",
-                                      (td_stamp(self.now()), outbox_id))
-
-        def outbox_by_event(self, ticket_id):
-            """{event_id: "sent" / "waiting" / "failed: ..."} for the messages that went by e-mail."""
-            result = {}
-            for r in self.q("SELECT event_id, sent_at, tries, error FROM ticket_desk_mail_outbox WHERE ticket_id = ? "
-                            "AND event_id IS NOT NULL", (ticket_id,)):
-                result[r["event_id"]] = ("sent" if r["sent_at"] else ("failed: " + r["error"]) if r["tries"] >= 10
-                                         else "waiting")
-            return result
-
-        def mail_seen(self, message_id):
-            return self.one("SELECT * FROM ticket_desk_mail_seen WHERE message_id = ?", (message_id,)) is not None
-
-        def mail_seen_add(self, message_id, ticket_id):
-            with self.conn:
-                self.conn.execute("INSERT OR REPLACE INTO ticket_desk_mail_seen (message_id, ticket_id, at) VALUES "
-                                  "(?,?,?)", (message_id, ticket_id, td_stamp(self.now())))
-
-    # ───────────────────────────────────────── the workflow (one class: every rule in one place) ────────
-    class TDDesk(object):
-        """Every change to a ticket goes through here: the rules are checked, the ticket is updated and one event is
-        written to its history (the history drives the flow graph and the timeline)."""
-
-        def __init__(self, store):
-            self.store = store
-
-        # ----- helpers -----------------------------------------------------------------------------------
-        def actor(self):
-            return self.store.settings()["acting_as"] or "Dispatcher"
-
-        def _names(self, t):
-            area = self.store.area(t["area_id"])
-            agent = self.store.agent(t["assignee_id"])
-            return (area["name"] if area else ""), (agent["name"] if agent else "")
-
-        def _log(self, ticket_id, kind, before, after, note="", when=None, actor=None):
-            area_b, agent_b = self._names(before) if before else ("", "")
-            area_a, agent_a = self._names(after)
-            stage_b = td_stage(before["status"], before["level"]) if before else "logged"
-            stage_a = td_stage(after["status"], after["level"])
-            self.last_event = self.store.conn.execute(
-                "INSERT INTO ticket_desk_events (ticket_id, at, actor, kind, from_stage, to_stage, from_status, to_status, "
-                "from_agent, to_agent, from_area, to_area, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (ticket_id, td_stamp(when or self.store.now()), actor or self.actor(), kind, stage_b, stage_a,
-                 before["status"] if before else "", after["status"], agent_b, agent_a, area_b, area_a, note.strip())).lastrowid
-
-        def _update(self, ticket_id, kind, note="", actor=None, **changes):
-            """Writes the changes and the event in one transaction (actor: who wrote it, if not the person acting)."""
-            store = self.store
-            before = store.ticket(ticket_id)
-            if before is None:
-                raise TDError("The ticket no longer exists.")
-            now = store.now()
-            changes["updated"] = td_stamp(now)
-            with store.conn:
-                store.conn.execute("UPDATE ticket_desk_tickets SET %s WHERE id = ?" %
-                                   ", ".join("%s = ?" % c for c in changes), list(changes.values()) + [ticket_id])
-                self._log(ticket_id, kind, before, store.ticket(ticket_id), note, now, actor)
-            return store.ticket(ticket_id)
-
-        def _need(self, t, statuses, action):
-            if t["status"] not in statuses:
-                raise TDError("'%s' is not possible while the ticket is %s." % (action, t["status"]))
-
-        def _need_note(self, note, what):
-            if not (note or "").strip():
-                raise TDError("Write %s: it stays in the ticket's history." % what)
-
-        def levels(self):
-            s = self.store.settings()
-            return [lvl for lvl, on in ((1, s["level1_enabled"]), (2, s["level2_enabled"])) if on]
-
-        def entry_level(self):
-            """The level a triaged ticket goes to: Level 1, or Level 2 when Level 1 support is off."""
-            return self.levels()[0] if self.levels() else 1
-
-        def auto_agent(self, area_id, level):
-            """The least busy member of the area at that level (by open tickets), or None."""
-            members = self.store.members(area_id, level)
-            if not members:
-                return None
-            load = self.store.open_load()
-            return min(members, key=lambda a: (load.get(a["id"], 0), a["sort_order"], a["name"]))["id"]
-
-        def _pick_agent(self, area_id, level, assignee):
-            """assignee: an agent id, "auto" or None (the queue: nobody)."""
-            if assignee == "auto":
-                return self.auto_agent(area_id, level) if self.store.settings()["auto_assign"] else None
-            return assignee
-
-        def _hold_end(self, t):
-            """Seconds to add to hold_seconds when the ticket leaves On hold."""
-            since = td_parse(t["hold_since"])
-            return int((self.store.now() - since).total_seconds()) if since else 0
-
-        # ----- the actions -------------------------------------------------------------------------------
-        def create(self, title, requester, description="", contact="", priority=3, area_id=None, tag_ids=(), files=(),
-                   actor=None):
-            title, requester = (title or "").strip(), (requester or "").strip()
-            if not title:
-                raise TDError("The ticket needs a title (what is the problem or the request?).")
-            if not requester:
-                raise TDError("Write who asked for it (the requester).")
-            self.check_files(files)
-            store = self.store
-            now = td_stamp(store.now())
-            with store.conn:
-                ticket_id = store.conn.execute(
-                    "INSERT INTO ticket_desk_tickets (title, description, requester, contact, area_id, priority, status, "
-                    "level, created, updated) VALUES (?,?,?,?,?,?,'New',0,?,?)",
-                    (title, description.strip(), requester, contact.strip(), area_id, int(priority), now, now)).lastrowid
-                for tag_id in tag_ids:
-                    store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
-                self._log(ticket_id, "logged", None, store.ticket(ticket_id), "Logged by %s for %s" % (
-                    actor or self.actor(), requester), actor=actor)
-                event_id = self.last_event
-            self.attach(ticket_id, event_id, files, actor or self.actor())
-            return store.ticket(ticket_id)
-
-        def triage(self, ticket_id, area_id, priority, tag_ids, level=None, assignee="auto", note=""):
-            """New -> Level 1 (or Level 2): area, priority and classification are decided here."""
-            store = self.store
-            t = store.ticket(ticket_id)
-            self._need(t, ("New",), "Triage")
-            if not area_id:
-                raise TDError("Choose the area the ticket belongs to.")
-            if store.settings()["require_class_tag"] and not tag_ids:
-                raise TDError("Choose at least one classification tag (the rules ask for it: Setup > Support levels).")
-            level = level or self.entry_level()
-            if level not in self.levels():
-                raise TDError("Level %d support is turned off (Setup > Support levels)." % level)
-            agent_id = self._pick_agent(area_id, level, assignee)
-            with store.conn:
-                store.conn.execute("DELETE FROM ticket_desk_ticket_tags WHERE ticket_id = ?", (ticket_id,))
-                for tag_id in tag_ids:
-                    store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
-            area = store.area(area_id)
-            text = "Area %s, priority %s, sent to Level %d" % (area["name"], TD_PRIORITIES[int(priority)], level)
-            if level == 2 and 1 in self.levels():
-                text += " directly"
-            return self._update(ticket_id, "triaged", (text + ". " + note).strip(), area_id=area_id, priority=int(priority),
-                                level=level, status="Open", assignee_id=agent_id)
-
-        def start(self, ticket_id):
-            """Open -> In progress, by the person acting (takes it if nobody has it)."""
-            store = self.store
-            t = store.ticket(ticket_id)
-            self._need(t, ("Open",), "Start work")
-            me = store.agent_by_name(store.settings()["acting_as"])
-            if not me:
-                raise TDError("Choose who you are in 'Acting as' (the toolbar) to start work on a ticket.")
-            changes = {"status": "In progress", "assignee_id": me["id"]}
-            if t["assignee_id"] and t["assignee_id"] != me["id"]:
-                changes["reassignments"] = t["reassignments"] + 1
-            return self._update(ticket_id, "started", "", **changes)
-
-        def assign(self, ticket_id, agent_id, note=""):
-            """Another person at the same level (agent_id None = back to the queue)."""
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("Open", "In progress", "On hold"), "Assign")
-            if agent_id == t["assignee_id"]:
-                raise TDError("The ticket is already with this person.")
-            changes = {"assignee_id": agent_id}
-            if t["assignee_id"]:                                          # a first assignment is not a re-assignment
-                changes["reassignments"] = t["reassignments"] + 1
-            if t["status"] == "In progress":                              # the new person has not started yet
-                changes["status"] = "Open"
-            return self._update(ticket_id, "reassigned" if t["assignee_id"] else "assigned", note, **changes)
-
-        def change_area(self, ticket_id, area_id, note=""):
-            """Wrong area: to another area at the same level (counts as a re-assignment)."""
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("Open", "In progress"), "Change area")
-            if not area_id or area_id == t["area_id"]:
-                raise TDError("Choose a different area.")
-            self._need_note(note, "why the ticket changes area")
-            agent_id = self._pick_agent(area_id, t["level"], "auto")
-            return self._update(ticket_id, "rerouted", note, area_id=area_id, assignee_id=agent_id, status="Open",
-                                reassignments=t["reassignments"] + 1)
-
-        def escalate(self, ticket_id, note, assignee="auto"):
-            """Level 1 -> Level 2."""
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("Open", "In progress"), "Escalate")
-            if t["level"] != 1:
-                raise TDError("Only a Level 1 ticket can be escalated.")
-            if 2 not in self.levels():
-                raise TDError("Level 2 support is turned off (Setup > Support levels).")
-            self._need_note(note, "what Level 1 tried and why Level 2 is needed")
-            return self._update(ticket_id, "escalated", note, level=2, status="Open",
-                                assignee_id=self._pick_agent(t["area_id"], 2, assignee), escalations=t["escalations"] + 1)
-
-        def send_back(self, ticket_id, target, note):
-            """A return ('retrimitere'): Level 2 -> Level 1 (target 'l1') or back to triage (target 'triage')."""
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("Open", "In progress"), "Send back")
-            self._need_note(note, "why the ticket is sent back")
-            if target == "l1":
-                if t["level"] != 2:
-                    raise TDError("Only a Level 2 ticket can be sent back to Level 1.")
-                if 1 not in self.levels():
-                    raise TDError("Level 1 support is turned off (Setup > Support levels).")
-                return self._update(ticket_id, "sent back", note, level=1, status="Open",
-                                    assignee_id=self._pick_agent(t["area_id"], 1, "auto"), returns=t["returns"] + 1)
-            return self._update(ticket_id, "sent back", note, level=0, status="New", assignee_id=None,
-                                returns=t["returns"] + 1)
-
-        def suspend(self, ticket_id, reason, note=""):
-            """On hold (the SLA clock stops) until it is resumed."""
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("New", "Open", "In progress"), "Suspend")
-            if not (reason or "").strip():
-                raise TDError("Choose why the ticket waits.")
-            text = reason.strip() + (": " + note.strip() if note.strip() else "")
-            return self._update(ticket_id, "suspended", text, status="On hold", hold_reason=reason.strip(),
-                                hold_from_status=t["status"], hold_since=td_stamp(self.store.now()), holds=t["holds"] + 1)
-
-        def resume(self, ticket_id, note=""):
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("On hold",), "Resume")
-            back = t["hold_from_status"] or "Open"
-            level = t["level"]
-            if back != "New" and level not in self.levels():               # its level was turned off meanwhile
-                level = self.entry_level()
-            return self._update(ticket_id, "resumed", note, status=back, level=level, hold_reason="", hold_since=None,
-                                hold_seconds=t["hold_seconds"] + self._hold_end(t))
-
-        def resolve(self, ticket_id, close_tag_id, resolution):
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("New", "Open", "In progress", "On hold"), "Resolve")
-            tag = self.store.tag(close_tag_id)
-            if not tag or tag["kind"] != "close":
-                raise TDError("Choose the closing tag (how the ticket ended).")
-            self._need_note(resolution, "the resolution (what was done)")
-            changes = dict(status="Resolved", close_tag_id=close_tag_id, resolution=resolution.strip(),
-                           resolved_at=td_stamp(self.store.now()))
-            if t["status"] == "On hold":
-                changes.update(hold_reason="", hold_since=None, hold_seconds=t["hold_seconds"] + self._hold_end(t))
-            done = self._update(ticket_id, "resolved", "%s: %s" % (tag["name"], resolution.strip()), **changes)
-            self.mail_resolved(done, tag["name"], resolution.strip())
-            return done
-
-        def close(self, ticket_id, note=""):
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("Resolved",), "Close")
-            return self._update(ticket_id, "closed", note, status="Closed", closed_at=td_stamp(self.store.now()))
-
-        def reopen(self, ticket_id, note):
-            """Resolved / Closed -> back to the level that resolved it (or the first level that is on)."""
-            t = self.store.ticket(ticket_id)
-            self._need(t, ("Resolved", "Closed"), "Reopen")
-            self._need_note(note, "why the ticket is reopened")
-            if t["level"] in self.levels():
-                level, status, agent = t["level"], "Open", t["assignee_id"]
-            elif t["level"] == 0:                                         # resolved straight from triage
-                level, status, agent = 0, "New", None
-            else:
-                level, status, agent = self.entry_level(), "Open", self._pick_agent(t["area_id"], self.entry_level(), "auto")
-            return self._update(ticket_id, "reopened", note, status=status, level=level, assignee_id=agent,
-                                close_tag_id=None, resolution="", resolved_at=None, closed_at=None,
-                                reopens=t["reopens"] + 1)
-
-        # ----- files and e-mail ---------------------------------------------------------------------------
-        def check_files(self, files):
-            for name, data in files or ():
-                if len(data) > TD_MAX_FILE:
-                    raise TDError("%s has %s: files up to %d MB can be attached." % (
-                        os.path.basename(name), td_size(len(data)), TD_MAX_FILE // (1024 * 1024)))
-
-        def attach(self, ticket_id, event_id, files, who=""):
-            """Keeps the files with the ticket (in the database), with the event they came with. -> their ids"""
-            ids = []
-            if files:
-                with self.store.conn:
-                    for name, data in files:
-                        ids.append(self.store.add_attachment(ticket_id, event_id, name, data, who))
-            return ids
-
-        def mail_on(self, flag=None, local=False):
-            """The e-mail settings when this kind of e-mail is to be sent, else None. Bitpack Mail needs no server:
-            it works also with the e-mail of the server off."""
-            m = self.store.mail_settings()
-            if not m or (not local and not m["enabled"]):
-                return None
-            if flag and not m[flag]:
-                return None
-            return m
-
-        def target_of(self, t):
-            """Where the e-mails of a ticket go: "bitpack:<name>" (Bitpack Mail) or the requester's address."""
-            contact = t["contact"] or ""
-            if contact.startswith(TD_LOCAL_MAIL):
-                return "bitpack:" + (contact[len(TD_LOCAL_MAIL):].strip() or "Me")
-            return self.address_of(t)
-
-        @staticmethod
-        def address_of(t):
-            """The e-mail address of the requester (from the contact, else the requester field)."""
-            for text in (t["contact"], t["requester"]):
-                found = re.search(r"[\w.+'-]+@[\w-]+(\.[\w-]+)+", text or "")
-                if found:
-                    return found.group(0)
-            return ""
-
-        def mail_ack(self, t):
-            to = self.target_of(t)
-            m = self.mail_on("send_ack", local=to.startswith("bitpack:"))
-            if m is None or not to or to.lower() == m["address"].lower():
-                return
-            text = (m["ack_text"] or TD_MAIL_ACK)
-            values = {"name": t["requester"], "requester": t["requester"], "code": td_code(t["id"]),
-                      "title": t["title"], "signature": m["display_name"]}
-            for key, value in values.items():
-                text = text.replace("{%s}" % key, value)
-            self.store.outbox_add(t["id"], None, to, "[%s] Received: %s" % (td_code(t["id"]), t["title"]), text,
-                                  auto=True)
-
-        def mail_team(self, t):
-            m = self.mail_on()
-            if m is None or not m["notify"].strip():
-                return
-            text = ("New ticket %s from %s:\n\n%s\n\n%s\n\n- Bitpack Ticket System" % (
-                td_code(t["id"]), t["requester"], t["title"], t["description"][:4000]))
-            self.store.outbox_add(t["id"], None, m["notify"], "[%s] New ticket: %s" % (td_code(t["id"]), t["title"]),
-                                  text, auto=True)
-
-        def mail_reply(self, t, event_id, text, attachment_ids):
-            to = self.target_of(t)
-            m = self.mail_on("send_replies", local=to.startswith("bitpack:"))
-            if m is None or not to:
-                return False
-            body = "%s\n\n--\n%s\nTicket %s: reply to this e-mail to answer (keep %s in the subject)." % (
-                text, m["display_name"], td_code(t["id"]), td_code(t["id"]))
-            self.store.outbox_add(t["id"], event_id, to, "[%s] %s" % (td_code(t["id"]), t["title"]), body,
-                                  attachment_ids)
-            return True
-
-        def mail_reopened(self, t):
-            to = self.target_of(t)
-            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
-            if m is None or not to:
-                return
-            body = ("Hello %s,\n\nYour answer was added to ticket %s \"%s\" and the ticket is open again: the support "
-                    "will look at it.\n\n%s" % (t["requester"], td_code(t["id"]), t["title"], m["display_name"]))
-            self.store.outbox_add(t["id"], None, to, "[%s] Reopened: %s" % (td_code(t["id"]), t["title"]), body,
-                                  auto=True)
-
-        def mail_resolved(self, t, tag_name, resolution):
-            to = self.target_of(t)
-            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
-            if m is None or not to:
-                return
-            body = ("Hello %s,\n\nYour ticket %s \"%s\" was resolved (%s).\n\nWhat was done:\n%s\n\nIf the problem is "
-                    "still there, reply to this e-mail and keep %s in the subject.\n\n%s" % (
-                        t["requester"], td_code(t["id"]), t["title"], tag_name, resolution, td_code(t["id"]),
-                        m["display_name"]))
-            self.store.outbox_add(t["id"], self.last_event, to, "[%s] Resolved: %s" % (td_code(t["id"]), t["title"]),
-                                  body, auto=True)
-
-        def add_message(self, ticket_id, kind, text, files=(), mail=True):
-            """A message in the ticket's stream: an internal note, a reply to the requester (also sent by e-mail when
-            the e-mail is on), or what the requester answered (written in the requester's name), with its files.
-            The ticket does not move."""
-            if kind not in TD_MESSAGE_KINDS:
-                raise TDError("Unknown kind of message.")
-            if not (text or "").strip() and not files:
-                raise TDError("Write the message first (or attach a file).")
-            t = self.store.ticket(ticket_id)
-            if t["status"] == "Closed":
-                raise TDError("The ticket is closed: reopen it to write in it.")
-            self.check_files(files)
-            if not (text or "").strip():
-                text = "(%d file(s) attached)" % len(files)
-            who = t["requester"] if kind == "from requester" else None
-            done = self._update(ticket_id, kind, text, actor=who)
-            event_id = self.last_event
-            ids = self.attach(ticket_id, event_id, files, who or self.actor())
-            if kind == "to requester" and mail:
-                self.mail_reply(done, event_id, text.strip(), ids)
-            return done
-
-        def add_note(self, ticket_id, note):
-            return self.add_message(ticket_id, "note", note)
-
-        def edit_details(self, ticket_id, title, requester, contact, description, priority, tag_ids):
-            t = self.store.ticket(ticket_id)
-            if t["status"] == "Closed":
-                raise TDError("The ticket is closed: reopen it to change it.")
-            if not (title or "").strip() or not (requester or "").strip():
-                raise TDError("The ticket needs a title and a requester.")
-            store = self.store
-            with store.conn:
-                store.conn.execute("DELETE FROM ticket_desk_ticket_tags WHERE ticket_id = ?", (ticket_id,))
-                for tag_id in tag_ids:
-                    store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
-            what = []
-            if int(priority) != t["priority"]:
-                what.append("priority %s -> %s" % (TD_PRIORITIES[t["priority"]], TD_PRIORITIES[int(priority)]))
-            if title.strip() != t["title"]:
-                what.append("title")
-            return self._update(ticket_id, "edited", ("Changed " + ", ".join(what)) if what else "Details changed",
-                                title=title.strip(), requester=requester.strip(), contact=contact.strip(),
-                                description=description.strip(), priority=int(priority))
-
-        def level_switch_moves(self, level1_enabled, level2_enabled):
-            """When a support level is turned off, its open tickets have to go to the other level: -> [(ticket, level)]"""
-            moves = []
-            for t in self.store.q("SELECT * FROM ticket_desk_tickets WHERE status IN ('Open', 'In progress', 'On hold')"):
-                if t["level"] == 1 and not level1_enabled and level2_enabled:
-                    moves.append((t, 2))
-                elif t["level"] == 2 and not level2_enabled and level1_enabled:
-                    moves.append((t, 1))
-            return moves
-
-        def move_level(self, ticket_id, level, why):
-            t = self.store.ticket(ticket_id)
-            status = "Open" if t["status"] == "In progress" else t["status"]
-            return self._update(ticket_id, "moved", why, level=level, status=status,
-                                assignee_id=self._pick_agent(t["area_id"], level, "auto"))
-
-        # ----- what can be done now (the buttons follow this) ----------------------------------------------
-        def allowed(self, t):
-            """{action: (allowed, why not)} for the ticket as it is."""
-            if t is None:
-                return {}
-            levels = self.levels()
-            st, lvl = t["status"], t["level"]
-            me = self.store.agent_by_name(self.store.settings()["acting_as"])
-            a = {}
-            a["triage"] = (st == "New", "Only a New ticket is triaged.")
-            a["start"] = (st == "Open" and me is not None,
-                          "Choose who you are in 'Acting as' first." if st == "Open" else "Only an Open ticket can be started.")
-            a["assign"] = (st in ("Open", "In progress", "On hold"), "Triage the ticket first." if st == "New"
-                           else "The ticket is finished.")
-            a["area"] = (st in ("Open", "In progress"), "Possible while the ticket is Open or In progress.")
-            a["escalate"] = (st in ("Open", "In progress") and lvl == 1 and 2 in levels,
-                             "Level 2 support is off." if 2 not in levels else "Only a Level 1 ticket (Open or In progress).")
-            a["back_l1"] = (st in ("Open", "In progress") and lvl == 2 and 1 in levels,
-                            "Level 1 support is off." if 1 not in levels else "Only a Level 2 ticket (Open or In progress).")
-            a["back_triage"] = (st in ("Open", "In progress"), "Possible while the ticket is Open or In progress.")
-            a["suspend"] = (st in ("New", "Open", "In progress"), "Not possible while the ticket is %s." % st)
-            a["resume"] = (st == "On hold", "Only a ticket On hold is resumed.")
-            a["resolve"] = (st in TD_OPEN_STATUSES, "The ticket is already %s." % st)
-            a["close"] = (st == "Resolved", "Only a Resolved ticket is closed.")
-            a["reopen"] = (st in ("Resolved", "Closed"), "Only a Resolved or Closed ticket is reopened.")
-            a["note"] = (st != "Closed", "The ticket is closed: reopen it to write in it.")
-            a["edit"] = (st != "Closed", "Reopen the ticket to change it.")
-            return a
-
-
-    # ───────────────────────────────────────── SLA, guidance ────────────────────────────────────────────
-    def td_sla(store, t, settings=None, now=None):
-        """(hours allowed, seconds used, seconds left or None when finished, paused). The clock stops On hold."""
-        now = now or store.now()
-        allowed = store.sla_hours(t["priority"], settings)
-        end = td_parse(t["resolved_at"]) or now
-        used = (end - td_parse(t["created"])).total_seconds() - t["hold_seconds"]
-        paused = t["status"] == "On hold"
-        if paused and t["hold_since"]:
-            used -= (now - td_parse(t["hold_since"])).total_seconds()
-        left = None if t["status"] in ("Resolved", "Closed") else allowed * 3600 - used
-        return allowed, max(0, used), left, paused
-
-
-    def td_sla_text(store, t, settings=None):
-        allowed, used, left, paused = td_sla(store, t, settings)
-        if left is None:
-            return "met" if used <= allowed * 3600 else "missed by " + td_span(used - allowed * 3600)
-        if paused:
-            return "paused, " + (td_span(left) + " left" if left >= 0 else "over by " + td_span(-left))
-        return td_span(left) + " left" if left >= 0 else "OVER by " + td_span(-left)
-
-
-    def td_guidance(store, t):
-        """One sentence: where the ticket is and what has to happen next."""
-        area = store.area(t["area_id"])
-        agent = store.agent(t["assignee_id"])
-        area_name = area["name"] if area else "no area"
-        lvl = "Level %d" % t["level"]
-        st = t["status"]
-        if st == "New":
-            if t["returns"]:
-                return "Sent back to triage: check the area and the level again, then triage it."
-            return "Waiting for triage: choose the area, the priority, the classification and the level."
-        if st == "Open":
-            if agent:
-                return "In the %s queue of %s, given to %s, who has not started yet." % (lvl, area_name, agent["name"])
-            return "In the %s queue of %s: nobody has it yet. Assign it or let someone start work." % (lvl, area_name)
-        if st == "In progress":
-            return "%s is working on it (%s, %s)." % (agent["name"] if agent else "Somebody", lvl, area_name)
-        if st == "On hold":
-            since = td_parse(t["hold_since"])
-            wait = td_span((store.now() - since).total_seconds()) if since else ""
-            return "Suspended for %s: %s. The SLA clock is stopped; resume it when the answer comes." % (wait, t["hold_reason"])
-        tag = store.tag(t["close_tag_id"])
-        if st == "Resolved":
-            return "Resolved (%s). Close it once the requester confirms, or reopen it." % (tag["name"] if tag else "-")
-        return "Closed (%s)." % (tag["name"] if tag else "-")
-
-
-    # ───────────────────────────────────────── the path of a ticket (graph data) ────────────────────────
-    TD_EDGE_KIND = {"escalated": "forward", "triaged": "forward", "resolved": "forward", "closed": "forward",
-                    "logged": "forward", "sent back": "back", "reopened": "reopen", "suspended": "hold",
-                    "resumed": "hold", "moved": "moved"}
-    TD_LOOP_KINDS = ("reassigned", "rerouted", "assigned")
-
-
-    def td_path(store, ticket_id, now=None):
-        """Everything the graphs need about one ticket:
-           steps: [(number, event)] for every event except notes
-           edges: {(from_stage, to_stage): [step numbers]}
-           loops: {stage: [(number, event)]} re-assignments, area changes, start of work inside a stage
-           stays: [(stage, start, end, agent)] one stay per stage visit (the timeline bars)
-           time:  {stage: seconds}, visited: set of stages, current: stage"""
-        now = now or store.now()
-        t = store.ticket(ticket_id)
-        events = store.events(ticket_id)
-        steps, edges, loops, stays = [], {}, {}, []
-        number = 0
-        current, since, agent = None, None, ""
-        for e in events:
-            if e["kind"] in TD_MESSAGE_KINDS:
-                continue
-            number += 1
-            steps.append((number, e))
-            at = td_parse(e["at"])
-            if e["kind"] == "logged":
-                edges.setdefault(("logged", "triage"), []).append(number)
-                current, since, agent = "triage", at, e["to_agent"]
-                continue
-            if e["from_stage"] != e["to_stage"]:
-                edges.setdefault((e["from_stage"], e["to_stage"]), []).append(number)
-                if current is not None:
-                    stays.append((current, since, at, agent))
-                current, since = e["to_stage"], at
-            elif e["kind"] in TD_LOOP_KINDS or e["from_agent"] != e["to_agent"] or e["from_area"] != e["to_area"]:
-                # a new person or a new area inside the same station (a loop on the station in the graph)
-                loops.setdefault(e["to_stage"], []).append((number, e))
-                if e["from_agent"] != e["to_agent"] and current is not None:    # a new person: a new piece of the bar
-                    stays.append((current, since, at, agent))
-                    since = at
-            agent = e["to_agent"]
-        if current is not None:
-            end = td_parse(t["closed_at"]) if current == "closed" else now
-            stays.append((current, since, end or now, agent))
-        time = {}
-        for stage, start, end, _a in stays:
-            if stage != "closed":
-                time[stage] = time.get(stage, 0) + max(0, (end - start).total_seconds())
-        visited = {"logged"} | {s for s, _a, _b, _c in stays}
-        return {"ticket": t, "steps": steps, "edges": edges, "loops": loops, "stays": stays, "time": time,
-                "visited": visited, "current": td_stage(t["status"], t["level"]), "notes":
-                [e for e in events if e["kind"] in TD_MESSAGE_KINDS]}
-
-
-    def td_overview(store, days=30):
-        """The whole desk: open tickets per stage, transitions in the last days, the suspended ones and the counters."""
-        tickets = store.tickets()
-        counts = {s: 0 for s in TD_STAGES}
-        for t in tickets:
-            counts[td_stage(t["status"], t["level"])] += 1
-        counts["logged"] = sum(1 for t in tickets if td_parse(t["created"]) >= store.now() - dt.timedelta(days=days))
-        edges = {}
-        for e in store.all_events(store.now() - dt.timedelta(days=days)):
-            if e["kind"] == "logged":
-                edges[("logged", "triage")] = edges.get(("logged", "triage"), 0) + 1
-            elif e["from_stage"] != e["to_stage"]:
-                key = (e["from_stage"], e["to_stage"])
-                edges[key] = edges.get(key, 0) + 1
-        open_t = [t for t in tickets if t["status"] in TD_OPEN_STATUSES]
-        settings = store.settings()
-        overdue = [t for t in open_t if (td_sla(store, t, settings)[2] or 0) < 0]
-        hold = {}
-        for t in open_t:
-            if t["status"] == "On hold":
-                hold[t["hold_reason"]] = hold.get(t["hold_reason"], 0) + 1
-        return {"counts": counts, "edges": edges, "open": len(open_t), "overdue": len(overdue), "hold": hold,
-                "sent_back": sum(1 for t in open_t if t["returns"]), "reassigned": sum(1 for t in open_t if t["reassignments"]),
-                "reopened": sum(1 for t in open_t if t["reopens"]), "days": days}
-
-
-    # ───────────────────────────────────────── e-mail: the support mailbox ──────────────────────────────
-    def td_size(n):
-        return "%d B" % n if n < 1024 else ("%.0f KB" % (n / 1024.0) if n < 1024 * 1024 else "%.1f MB" % (n / 1048576.0))
-
-
-    def td_html_text(html):
-        """The text of an HTML e-mail (paragraphs and line breaks kept, scripts and styles left out)."""
-        from html.parser import HTMLParser
-
-        class Reader(HTMLParser):
-            def __init__(self):
-                HTMLParser.__init__(self)
-                self.parts, self.skip = [], 0
-
-            def handle_starttag(self, tag, attrs):
-                if tag in ("script", "style", "head"):
-                    self.skip += 1
-                elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "table"):
-                    self.parts.append("\n")
-
-            def handle_endtag(self, tag):
-                if tag in ("script", "style", "head") and self.skip:
-                    self.skip -= 1
-                elif tag in ("p", "div", "tr", "table"):
-                    self.parts.append("\n")
-
-            def handle_data(self, data):
-                if not self.skip:
-                    self.parts.append(data)
-        reader = Reader()
-        try:
-            reader.feed(html)
-        except Exception:
-            return re.sub(r"<[^>]+>", " ", html)
-        text = "".join(reader.parts).replace("\xa0", " ")
-        return re.sub(r"\n\s*\n\s*\n+", "\n\n", text).strip()
-
-
-    def td_mail_text(msg):
-        body = msg.get_body(preferencelist=("plain", "html"))
-        if body is None:
-            return body, ""
-        try:
-            content = body.get_content()
-        except (LookupError, ValueError):
-            content = (body.get_payload(decode=True) or b"").decode("utf-8", "replace")
-        if body.get_content_type() == "text/html":
-            content = td_html_text(content)
-        return body, content.replace("\r\n", "\n").strip()[:20000]
-
-
-    def td_mail_files(msg, body):
-        """[(name, bytes)] of the e-mail's attachments and pictures; [names] of the ones too large."""
-        files, too_large, number = [], [], 0
-        for part in msg.walk():
-            if part.is_multipart() or part is body:
-                continue
-            name = part.get_filename()
-            if not name and part.get_content_disposition() != "attachment" and part.get_content_maintype() != "image":
-                continue
-            number += 1
-            data = part.get_payload(decode=True) or b""
-            name = os.path.basename(name or "picture%d.%s" % (number, part.get_content_subtype() or "bin"))
-            if len(data) > TD_MAX_FILE:
-                too_large.append("%s (%s)" % (name, td_size(len(data))))
-                continue
-            if data:
-                files.append((name, data))
-        return files, too_large
-
-
-    def td_strip_quote(text):
-        """A reply without the quoted e-mail under it."""
-        lines = text.split("\n")
-        for i, line in enumerate(lines):
-            s = line.strip()
-            if re.match(r"^(On .+wrote:|Pe .+a scris:|În .+a scris:|-+ ?Original Message ?-+|-+ ?Mesaj original ?-+|"
-                        r"From: .+|De la: .+|_{10,})$", s, re.I) and i > 0:
-                return "\n".join(lines[:i]).strip()
-        kept = [line for line in lines if not line.startswith(">")]
-        return "\n".join(kept).strip()
-
-
-    def td_is_automatic(msg, sender):
-        """An automatic e-mail (out of office, delivery failure, a list): it gets no confirmation back."""
-        if str(msg.get("Auto-Submitted", "no")).lower() not in ("", "no"):
-            return True
-        if str(msg.get("Precedence", "")).lower() in ("bulk", "junk", "list") or msg.get("List-Id"):
-            return True
-        if msg.get("X-Autoreply") or msg.get("X-Autorespond"):
-            return True
-        return bool(re.match(r"^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@", sender or "", re.I))
-
-
-    def td_mail_import(store, desk, m, raw):
-        """One e-mail of the mailbox: a reply to a ticket ([T-00012] in its subject) or a new ticket.
-        -> "new" / "reply" / "skipped" / "seen" """
-        import email
-        import email.policy
-        import hashlib
-        from email.utils import parseaddr, formataddr
-        msg = email.message_from_bytes(raw, policy=email.policy.default)
-        message_id = str(msg.get("Message-ID", "")).strip() or "sha1:" + hashlib.sha1(raw).hexdigest()
-        if store.mail_seen(message_id):
-            return "seen"
-        name, sender = parseaddr(str(msg.get("From", "")))
-        if not sender or sender.lower() == m["address"].lower() or td_is_automatic(msg, sender):
-            store.mail_seen_add(message_id, None)                     # (out of office, delivery failure, a list)
-            return "skipped"
-        subject = " ".join(str(msg.get("Subject", "")).split()) or "(no subject)"
-        body, text = td_mail_text(msg)
-        files, too_large = td_mail_files(msg, body)
-        if too_large:
-            text += "\n\n[Not kept, too large: %s]" % ", ".join(too_large)
-        name = name or sender
-        contact = formataddr((name, sender)) if name != sender else sender
-        return td_ticket_from_mail(store, desk, m, message_id, name, contact, subject, text, files)
-
-
-    def td_ticket_from_mail(store, desk, m, message_id, name, contact, subject, text, files):
-        """A message to the support: an answer to a ticket ([T-00012] in its subject) or a new ticket. -> "new" /
-        "reply" """
-        found = re.search(r"\bT-(\d{1,7})\b", subject)
-        ticket = store.ticket(int(found.group(1))) if found else None
-        if ticket is not None and ticket["status"] != "Closed":
-            answer = td_strip_quote(text) or text
-            desk.add_message(ticket["id"], "from requester", answer or "(no text)", files, mail=False)
-            if ticket["status"] == "On hold":
-                desk.resume(ticket["id"], "The requester answered by e-mail")
-            elif ticket["status"] == "Resolved":                    # not solved after all: back to the support
-                desk.reopen(ticket["id"], "The requester answered after the resolution: %s" % (
-                    answer[:300] or "(no text)"))
-                desk.mail_reopened(store.ticket(ticket["id"]))
-            store.mail_seen_add(message_id, ticket["id"])
-            return "reopened" if ticket["status"] == "Resolved" else "reply"
-        title = re.sub(r"^\s*((re|fw|fwd|tr|aw)\s*:\s*)+", "", subject, flags=re.I).strip() or subject
-        if ticket is not None:                                          # a closed ticket: a new one, linked to it
-            text = "Follow-up of %s (closed).\n\n%s" % (td_code(ticket["id"]), text)
-        desk.check_files(files)
-        t = desk.create(title[:200], name, text, contact, files=files, actor="E-mail")
-        desk.mail_ack(t)
-        desk.mail_team(t)
-        store.mail_seen_add(message_id, t["id"])
-        return "new"
-
-
-    def td_local_mail(store, desk):
-        """The messages written in Bitpack Mail (Mail Express) to the support address, not taken yet: tickets or
-        answers. Only the database: no server, quick (it runs in the window's loop). -> {"new": n, "replies": n}"""
-        import base64
-        import getpass
-        result = {"new": 0, "replies": 0}
-        m = store.mail_settings()
-        if not m or "@" not in (m["address"] or ""):
-            return result
-        tables = {r["name"] for r in store.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if "emails" not in tables:
-            return result
-        rows = store.q("SELECT id, from_addr, to_addr, subject, body FROM emails WHERE folder = 'Sent Items' AND "
-                       "lower(to_addr) LIKE ? ORDER BY id", ("%" + m["address"].lower() + "%",))
-        for row in rows:
-            message_id = "bitpack-mail:%d" % row["id"]
-            if store.mail_seen(message_id):
-                continue
-            files = []
-            if "email_attachments" in tables:
-                for a in store.q("SELECT file_name, file_content, is_binary FROM email_attachments WHERE email_id = ? "
-                                 "ORDER BY id", (row["id"],)):
-                    content = a["file_content"] or ""
-                    try:
-                        data = base64.b64decode(content) if a["is_binary"] else content.encode("utf-8")
-                    except (ValueError, TypeError):
-                        data = content.encode("utf-8")
-                    if len(data) <= TD_MAX_FILE:
-                        files.append((a["file_name"] or "file", data))
-            sender = (row["from_addr"] or "Me").strip()
-            try:
-                name = getpass.getuser() if sender.lower() == "me" else sender
-            except Exception:
-                name = sender
-            subject = " ".join((row["subject"] or "").split()) or "(no subject)"
-            try:
-                done = td_ticket_from_mail(store, desk, m, message_id, name, TD_LOCAL_MAIL + sender, subject,
-                                           (row["body"] or "").strip(), files)
-            except TDError:
-                store.mail_seen_add(message_id, None)
-                continue
-            result["new" if done == "new" else "replies"] += 1
-            seen = store.one("SELECT ticket_id FROM ticket_desk_mail_seen WHERE message_id = ?", (message_id,))
-            if seen and seen["ticket_id"]:
-                result.setdefault("tickets", []).append((done, seen["ticket_id"]))
-        return result
-
-
-    def td_imap_open(m):
-        import imaplib
-        if m["imap_ssl"]:
-            box = imaplib.IMAP4_SSL(m["imap_host"], int(m["imap_port"] or 993), timeout=30)
-        else:
-            box = imaplib.IMAP4(m["imap_host"], int(m["imap_port"] or 143), timeout=30)
-            try:
-                box.starttls()
-            except Exception:
-                pass
-        box.login(m["imap_user"] or m["address"], m["imap_password"])
-        typ, _data = box.select(m["imap_folder"] or "INBOX")
-        if typ != "OK":
-            box.logout()
-            raise RuntimeError("the folder %s was not found in the mailbox" % (m["imap_folder"] or "INBOX"))
-        return box
-
-
-    def td_smtp_open(m):
-        import smtplib
-        import ssl
-        port = int(m["smtp_port"] or 465)
-        if m["smtp_security"] == "ssl":
-            server = smtplib.SMTP_SSL(m["smtp_host"], port, timeout=30, context=ssl.create_default_context())
-        else:
-            server = smtplib.SMTP(m["smtp_host"], port, timeout=30)
-            if m["smtp_security"] == "starttls":
-                server.ehlo()
-                server.starttls(context=ssl.create_default_context())
-                server.ehlo()
-        if m["smtp_user"] or m["smtp_password"]:
-            server.login(m["smtp_user"] or m["imap_user"] or m["address"], m["smtp_password"])
-        return server
-
-
-    def td_mail_build(store, m, row):
-        import mimetypes
-        from email.message import EmailMessage
-        from email.utils import formataddr, formatdate, make_msgid
-        msg = EmailMessage()
-        msg["From"] = formataddr((m["display_name"], m["address"]))
-        msg["To"] = row["to_addr"]
-        msg["Subject"] = row["subject"]
-        msg["Date"] = formatdate(localtime=True)
-        msg["Message-ID"] = make_msgid(domain=m["address"].split("@")[-1] or None)
-        if row["auto"]:
-            msg["Auto-Submitted"] = "auto-replied"
-        if row["ticket_id"]:
-            msg["X-Bitpack-Ticket"] = td_code(row["ticket_id"])
-        msg.set_content(row["body"])
-        for attachment_id in [int(i) for i in row["attachment_ids"].split(",") if i.strip()]:
-            a = store.attachment(attachment_id)
-            if a is None:
-                continue
-            kind = (mimetypes.guess_type(a["name"])[0] or "application/octet-stream").split("/", 1)
-            msg.add_attachment(bytes(a["data"]), maintype=kind[0], subtype=kind[1], filename=a["name"])
-        return msg
-
-
-    def td_mail_cycle(db_path, mode="cycle", settings=None):
-        """One pass on the support mailbox: the new e-mails become tickets or messages, then the e-mails waiting
-        in the outbox are sent. Runs in its own thread with its own connection; it never touches a window."""
-        if mode == "test":
-            m = settings
-            lines = []
-            try:
-                box = td_imap_open(m)
-                typ, data = box.search(None, "UNSEEN")
-                box.logout()
-                lines.append("Incoming (IMAP): connected, %d unread e-mail(s) in %s." % (
-                    len(data[0].split()) if typ == "OK" and data and data[0] else 0, m["imap_folder"] or "INBOX"))
-            except Exception as exc:
-                lines.append("Incoming (IMAP): %s" % (exc or type(exc).__name__))
-            try:
-                server = td_smtp_open(m)
-                server.quit()
-                lines.append("Outgoing (SMTP): connected and logged in.")
-            except Exception as exc:
-                lines.append("Outgoing (SMTP): %s" % (exc or type(exc).__name__))
-            return {"test": "\n".join(lines)}
-        store = TDStore(db_path)
-        result = {"new": 0, "replies": 0, "sent": 0, "failed": 0, "errors": []}
-        try:
-            m = store.mail_settings()
-            if not m or not m["enabled"]:
-                result["off"] = True
-                return result
-            desk = TDDesk(store)
-            if m["imap_host"] and mode == "cycle":
-                try:
-                    box = td_imap_open(m)
-                    try:
-                        typ, data = box.search(None, "UNSEEN")
-                        for number in (data[0].split() if typ == "OK" and data and data[0] else [])[:50]:
-                            typ, parts = box.fetch(number, "(BODY.PEEK[])")
-                            raw = next((p[1] for p in parts or () if isinstance(p, tuple)), None)
-                            if raw is None:
-                                continue
-                            try:
-                                done = td_mail_import(store, desk, m, raw)
-                            except TDError as exc:
-                                result["errors"].append("an e-mail was not imported: %s" % exc)
-                                continue
-                            box.store(number, "+FLAGS", "\\Seen")
-                            if done == "skipped":
-                                result["skipped"] = result.get("skipped", 0) + 1
-                            elif done == "new":
-                                result["new"] += 1
-                            elif done in ("reply", "reopened"):
-                                result["replies"] += 1
-                    finally:
-                        try:
-                            box.logout()
-                        except Exception:
-                            pass
-                except Exception as exc:
-                    result["errors"].append("IMAP: %s" % (exc or type(exc).__name__))
-            pending = store.outbox_pending()
-            if pending and m["smtp_host"]:
-                try:
-                    server = td_smtp_open(m)
-                except Exception as exc:
-                    server = None
-                    result["errors"].append("SMTP: %s" % (exc or type(exc).__name__))
-                if server is not None:
-                    for row in pending:
-                        try:
-                            server.send_message(td_mail_build(store, m, row))
-                            store.outbox_result(row["id"])
-                            result["sent"] += 1
-                        except Exception as exc:
-                            store.outbox_result(row["id"], str(exc) or type(exc).__name__)
-                            result["failed"] += 1
-                    try:
-                        server.quit()
-                    except Exception:
-                        pass
-            elif pending:
-                result["errors"].append("SMTP: no server set, %d e-mail(s) wait" % len(pending))
-            result["waiting"] = len(store.outbox_pending())
-            store.save_mail_settings(last_check=td_stamp(store.now()), last_error="; ".join(result["errors"])[:500])
-            return result
-        finally:
-            store.close()
-
-
-    def td_mail_worker(db_path, mode, out_queue, settings=None):
-        """The thread of the e-mail: its result goes into the queue, the window reads it (no widget here)."""
-        try:
-            result = td_mail_cycle(db_path, mode, settings)
-        except Exception as exc:
-            result = {"errors": ["%s: %s" % (type(exc).__name__, exc)]}
-        out_queue.put(result)
-
-    # ───────────────────────────────────────── export ───────────────────────────────────────────────────
-    def td_export_xlsx(store, path, tickets):
-        """Two sheets: the tickets shown in the list, and every event of those tickets."""
-        import openpyxl
-        from openpyxl.styles import Font, PatternFill, Alignment
-        wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Tickets"
-        head = ["Ticket", "Title", "Requester", "Contact", "Area", "Priority", "Status", "Level", "Assignee",
-                "Classification", "Closing tag", "Resolution", "Created", "Resolved", "Closed", "Time on hold",
-                "Escalations", "Sent back", "Re-assignments", "Suspended", "Reopened", "SLA"]
-        ws.append(head)
-        settings = store.settings()
-        for t in tickets:
-            tags = ", ".join(x["name"] for x in store.ticket_tags(t["id"]))
-            ws.append([td_code(t["id"]), t["title"], t["requester"], t["contact"], t["area_name"] or "",
-                       TD_PRIORITIES.get(t["priority"], ""), t["status"], ("Level %d" % t["level"]) if t["level"] else "",
-                       t["assignee_name"] or "", tags, t["close_tag_name"] or "", t["resolution"], t["created"],
-                       t["resolved_at"] or "", t["closed_at"] or "", td_span(t["hold_seconds"]), t["escalations"],
-                       t["returns"], t["reassignments"], t["holds"], t["reopens"], td_sla_text(store, t, settings)])
-        ev = wb.create_sheet("History")
-        ev.append(["Ticket", "When", "Who", "What", "From", "To", "Person before", "Person after", "Area before",
-                   "Area after", "Note"])
-        for t in tickets:
-            for e in store.events(t["id"]):
-                ev.append([td_code(t["id"]), e["at"], e["actor"], e["kind"], TD_STAGE_NAMES.get(e["from_stage"], ""),
-                           TD_STAGE_NAMES.get(e["to_stage"], ""), e["from_agent"], e["to_agent"], e["from_area"],
-                           e["to_area"], e["note"]])
-        for sheet in (ws, ev):
-            for cell in sheet[1]:
-                cell.font = Font(bold=True, color="FFFFFF")
-                cell.fill = PatternFill("solid", fgColor="000080")
-                cell.alignment = Alignment(vertical="center")
-            sheet.freeze_panes = "A2"
-            for column in sheet.columns:
-                width = max(len(str(c.value or "")) for c in column[:200])
-                sheet.column_dimensions[column[0].column_letter].width = min(60, max(9, width + 2))
-        wb.save(path)
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    # TICKET DESK 95 - the window
-    # ═════════════════════════════════════════════════════════════════════════════════════════════════════════
-    import tkinter.font as tkfont
-
-    TD_FACE, TD_SHADOW, TD_LIGHT, TD_NAVY, TD_WHITE, TD_BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#ffffff", "#000000"
-    TD_FONT = ("MS Sans Serif", 8)
-    TD_FONT_B = ("MS Sans Serif", 8, "bold")
-    TD_FONT_BIG = ("MS Sans Serif", 10, "bold")
-    TD_PRIORITY_COLOURS = {1: "#c00000", 2: "#d06000", 3: TD_BLACK, 4: TD_SHADOW}
-    TD_EDGE_COLOURS = {"forward": TD_NAVY, "back": "#c00000", "reopen": "#d07000", "hold": "#800080", "moved": TD_SHADOW}
-    TD_LANE_COLOURS = {"triage": "#ffffa0", "l1": "#a0c8ff", "l2": "#7090ff", "hold": "#e0a0e0", "resolved": "#a0e0a0",
-                       "closed": "#c8c8c8"}
-    TD_VIEWS = [("open", "All open"), ("triage", "New - to triage"), ("l1", "Level 1"), ("l2", "Level 2"),
-                ("hold", "On hold (suspended)"), ("answer", "Requester wrote (to answer)"), ("sent_back", "Sent back"), ("reassigned", "Re-assigned"),
-                ("reopened", "Reopened"), ("overdue", "Over SLA"), ("mine", "My tickets"), ("unassigned", "Unassigned"),
-                ("resolved", "Resolved"), ("closed", "Closed"), ("all", "All tickets")]
-
-
-    def td_button(parent, text, command, width=None, bold=False):
-        b = tk.Button(parent, text=text, command=command, font=TD_FONT_B if bold else TD_FONT, bg=TD_FACE, fg=TD_BLACK,
-                      activebackground=TD_FACE, relief="raised", bd=2, highlightthickness=0, takefocus=0, padx=5, pady=1,
-                      disabledforeground=TD_SHADOW)
-        if width:
-            b.config(width=width)
-        return b
-
-
-    def td_label(parent, text="", **kw):
-        opts = dict(text=text, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, anchor="w")
-        opts.update(kw)
-        return tk.Label(parent, **opts)
-
-
-    def td_entry(parent, width=30, value=""):
-        e = tk.Entry(parent, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, relief="sunken", bd=2, highlightthickness=0,
-                     width=width, insertbackground=TD_BLACK)
-        e.insert(0, value or "")
-        return e
-
-
-    def td_text(parent, width=50, height=5, value=""):
-        frame = tk.Frame(parent, bg=TD_FACE)
-        t = tk.Text(frame, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, relief="sunken", bd=2, highlightthickness=0,
-                    width=width, height=height, wrap="word", insertbackground=TD_BLACK, undo=True)
-        sb = td_scrollbar(frame, "vertical", t.yview)
-        t.config(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        t.pack(side="left", fill="both", expand=True)
-        t.insert("1.0", value or "")
-        return frame, t
-
-
-    def td_spin(parent, lo, hi, value, width=6):
-        s = tk.Spinbox(parent, from_=lo, to=hi, increment=1, width=width, font=TD_FONT, bg=TD_WHITE, relief="sunken",
-                       bd=2, buttonbackground=TD_FACE, highlightthickness=0, justify="right")
-        s.delete(0, "end")
-        s.insert(0, ("%g" % value))
-        return s
-
-
-    def td_checkbox(parent, text, variable, command=None):
-        return tk.Checkbutton(parent, text=text, variable=variable, font=TD_FONT, bg=TD_FACE, activebackground=TD_FACE,
-                              selectcolor=TD_WHITE, highlightthickness=0, takefocus=0, anchor="w", command=command,
-                              disabledforeground=TD_SHADOW)
-
-
-    def td_radio(parent, text, variable, value, command=None):
-        return tk.Radiobutton(parent, text=text, variable=variable, value=value, font=TD_FONT, bg=TD_FACE,
-                              activebackground=TD_FACE, selectcolor=TD_WHITE, highlightthickness=0, takefocus=0,
-                              anchor="w", command=command, disabledforeground=TD_SHADOW)
-
-
-    def td_scrollbar(parent, orient, command):
-        return tk.Scrollbar(parent, orient=orient, command=command, bg=TD_FACE, troughcolor="#dfdfdf",
-                            activebackground=TD_FACE, bd=1, relief="raised", highlightthickness=0, width=16)
-
-
-    def td_group(parent, text):
-        return tk.LabelFrame(parent, text=text, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, bd=2, relief="groove", padx=6,
-                             pady=4)
-
-
-    def td_listbox(parent, height=10, width=30, multiple=False):
-        frame = tk.Frame(parent, bg=TD_FACE)
-        lb = tk.Listbox(frame, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, relief="sunken", bd=2, highlightthickness=0,
-                        selectbackground=TD_NAVY, selectforeground=TD_WHITE, activestyle="none", height=height,
-                        width=width, exportselection=False, selectmode="multiple" if multiple else "browse")
-        sb = td_scrollbar(frame, "vertical", lb.yview)
-        lb.config(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        lb.pack(side="left", fill="both", expand=True)
-        return frame, lb
-
-
-    def td_modal(win):
-        def grab():
-            try:
-                if win.winfo_exists() and win.winfo_viewable():
-                    win.grab_set()
-                    win.focus_force()
-                elif win.winfo_exists():
-                    win.after(80, grab)
-            except tk.TclError:
-                pass
-        win.after(120, grab)
-
-
-    def td_dialog(parent, title):
-        win = W95Toplevel(parent)
-        win.title(title)
-        win.configure(bg=TD_FACE)
-        win.resizable(False, False)
-        body = tk.Frame(win, bg=TD_FACE, padx=12, pady=10)
-        body.pack(fill="both", expand=True)
-        return win, body
-
-
-    def td_buttons(body, row, ok_text, ok, cancel, columnspan=2):
-        bar = tk.Frame(body, bg=TD_FACE)
-        bar.grid(row=row, column=0, columnspan=columnspan, sticky="e", pady=(10, 0))
-        td_button(bar, ok_text, ok, width=12, bold=True).pack(side="left", padx=3)
-        td_button(bar, "Cancel", cancel, width=10).pack(side="left", padx=3)
-        return bar
-
-
-    def td_text_colour(hex_colour):
-        try:
-            c = hex_colour.lstrip("#")
-            r, g, b = int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
-            return TD_BLACK if r * 0.299 + g * 0.587 + b * 0.114 > 140 else TD_WHITE
-        except (ValueError, IndexError):
-            return TD_BLACK
-
-
-    class TDCombo(tk.Frame):
-        """A Windows 95 drop-down list of (label, value) pairs."""
-
-        def __init__(self, parent, items, value=None, command=None, width=24):
-            tk.Frame.__init__(self, parent, bg=TD_WHITE, bd=2, relief="sunken")
-            self.items = list(items)
-            self.command = command
-            self.value = None
-            self.label = tk.Label(self, text="", bg=TD_WHITE, fg=TD_BLACK, font=TD_FONT, anchor="w", width=width, padx=2)
-            self.label.pack(side="left", fill="x", expand=True)
-            self._pixel = tk.PhotoImage(master=self, width=1, height=1)
-            marlett = "Marlett" in tkfont.families(self)
-            self.button = tk.Button(self, text="6" if marlett else "v", font=("Marlett", 8) if marlett else TD_FONT_B,
-                                    image=self._pixel, compound="center", width=13, height=13, padx=0, pady=0, bg=TD_FACE,
-                                    activebackground=TD_FACE, bd=2, relief="raised", highlightthickness=0, takefocus=0,
-                                    command=self.open)
-            self.button.pack(side="right")
-            self.label.bind("<Button-1>", lambda e: self.open())
-            self.set(value if value is not None or not self.items else self.items[0][1])
-
-        def set_items(self, items, value=None):
-            self.items = list(items)
-            values = [v for _l, v in self.items]
-            self.set(value if value in values else (values[0] if values else None))
-
-        def get(self):
-            return self.value
-
-        def set(self, value):
-            self.value = value
-            label = next((l for l, v in self.items if v == value), "")
-            self.label.config(text=label)
-
-        def open(self):
-            if str(self.button.cget("state")) == "disabled":
-                return
-            menu = tk.Menu(self, tearoff=0, font=TD_FONT, bg=TD_WHITE, fg=TD_BLACK, activebackground=TD_NAVY,
-                           activeforeground=TD_WHITE)
-            for label, value in self.items:
-                menu.add_command(label=label, command=lambda v=value: self.choose(v))
-            menu.tk_popup(self.winfo_rootx(), self.winfo_rooty() + self.winfo_height())
-
-        def choose(self, value):
-            self.set(value)
-            if self.command:
-                self.command(value)
-
-        def enable(self, on):
-            self.button.config(state="normal" if on else "disabled")
-            self.label.config(fg=TD_BLACK if on else TD_SHADOW)
-
-
-    # ───────────────────────────────────────── the ticket list (a Windows 95 list view) ─────────────────
-    class TDTable(tk.Frame):
-        ROW_H, HEAD_H = 19, 20
-
-        def __init__(self, parent, columns, on_select, on_double=None):
-            """columns: [(key, title, width, align)]; width 0 = takes the remaining room."""
-            tk.Frame.__init__(self, parent, bg=TD_FACE, bd=2, relief="sunken")
-            self.columns = columns
-            self.on_select, self.on_double = on_select, on_double
-            self.rows, self.keys = [], []
-            self.selected = None
-            self.sort_key, self.sort_rev = None, False
-            self.top = 0
-            self.font = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1])
-            self.canvas = tk.Canvas(self, bg=TD_WHITE, highlightthickness=0, bd=0, takefocus=1)
-            self.vbar = td_scrollbar(self, "vertical", self._scroll)
-            self.vbar.pack(side="right", fill="y")
-            self.canvas.pack(side="left", fill="both", expand=True)
-            self.canvas.bind("<Configure>", lambda e: self.draw())
-            self.canvas.bind("<Button-1>", self._click)
-            self.canvas.bind("<Double-Button-1>", self._double)
-            self.canvas.bind("<MouseWheel>", lambda e: self._scroll("scroll", -1 if e.delta > 0 else 1, "units"))
-            self.canvas.bind("<Button-4>", lambda e: self._scroll("scroll", -1, "units"))
-            self.canvas.bind("<Button-5>", lambda e: self._scroll("scroll", 1, "units"))
-            self.canvas.bind("<Up>", lambda e: self.move(-1))
-            self.canvas.bind("<Down>", lambda e: self.move(1))
-            self.canvas.bind("<Prior>", lambda e: self.move(-self.visible()))
-            self.canvas.bind("<Next>", lambda e: self.move(self.visible()))
-
-        def widths(self):
-            total = max(100, self.canvas.winfo_width())
-            fixed = sum(w for _k, _t, w, _a in self.columns if w)
-            flex = max(80, total - fixed)
-            return [w or flex for _k, _t, w, _a in self.columns]
-
-        def visible(self):
-            return max(1, (self.canvas.winfo_height() - self.HEAD_H) // self.ROW_H)
-
-        def set_rows(self, rows, keep=True):
-            """rows: [(key, {column: (text, colour)}, sort_values)]"""
-            self.rows = rows
-            if self.sort_key:
-                index = [k for k, _t, _w, _a in self.columns].index(self.sort_key)
-                self.rows.sort(key=lambda r: r[2][index], reverse=self.sort_rev)
-            self.keys = [r[0] for r in self.rows]
-            if not keep or self.selected not in self.keys:
-                self.selected = None
-            self.top = max(0, min(self.top, len(self.rows) - self.visible()))
-            self.draw()
-
-        def select(self, key, notify=True):
-            self.selected = key
-            if key in self.keys:
-                i = self.keys.index(key)
-                if i < self.top:
-                    self.top = i
-                elif i >= self.top + self.visible():
-                    self.top = i - self.visible() + 1
-            self.draw()
-            if notify:
-                self.on_select(key)
-
-        def move(self, step):
-            if not self.keys:
-                return "break"
-            i = self.keys.index(self.selected) if self.selected in self.keys else -1
-            self.select(self.keys[max(0, min(len(self.keys) - 1, i + step))])
-            return "break"
-
-        def _scroll(self, *args):
-            if args[0] == "moveto":
-                self.top = int(float(args[1]) * max(1, len(self.rows)))
-            else:
-                step = int(args[1]) * (self.visible() if args[2] == "pages" else 3)
-                self.top += step
-            self.top = max(0, min(self.top, len(self.rows) - self.visible()))
-            self.draw()
-
-        def _row_at(self, event):
-            if event.y < self.HEAD_H:
-                return None
-            i = self.top + (event.y - self.HEAD_H) // self.ROW_H
-            return self.keys[i] if 0 <= i < len(self.keys) else None
-
-        def _click(self, event):
-            self.canvas.focus_set()
-            if event.y < self.HEAD_H:
-                x = 0
-                for (key, _t, _w, _a), w in zip(self.columns, self.widths()):
-                    if x <= event.x < x + w:
-                        self.sort_rev = not self.sort_rev if self.sort_key == key else False
-                        self.sort_key = key
-                        self.set_rows(self.rows)
-                        return
-                    x += w
-                return
-            key = self._row_at(event)
-            if key is not None:
-                self.select(key)
-
-        def _double(self, event):
-            key = self._row_at(event)
-            if key is not None and self.on_double:
-                self.on_double(key)
-
-        def fit(self, text, width):
-            if self.font.measure(text) <= width:
-                return text
-            while text and self.font.measure(text + "...") > width:
-                text = text[:-1]
-            return text + "..."
-
-        def draw(self):
-            c = self.canvas
-            c.delete("all")
-            widths = self.widths()
-            cw = max(100, c.winfo_width())
-            x = 0
-            for (key, title, _w, align), w in zip(self.columns, widths):
-                c.create_rectangle(x, 0, x + w, self.HEAD_H, fill=TD_FACE, outline="")
-                c.create_line(x, self.HEAD_H - 1, x, 0, x + w - 1, 0, fill=TD_LIGHT)
-                c.create_line(x, self.HEAD_H - 1, x + w - 1, self.HEAD_H - 1, x + w - 1, 0, fill=TD_SHADOW)
-                mark = (" v" if self.sort_rev else " ^") if key == self.sort_key else ""
-                c.create_text(x + 5, self.HEAD_H // 2, text=self.fit(title + mark, w - 8), anchor="w", font=TD_FONT)
-                x += w
-            y = self.HEAD_H
-            for key, cells, _sort in self.rows[self.top:self.top + self.visible() + 1]:
-                selected = key == self.selected
-                if selected:
-                    c.create_rectangle(0, y, cw, y + self.ROW_H, fill=TD_NAVY, outline="")
-                x = 0
-                for (ckey, _t, _w, align), w in zip(self.columns, widths):
-                    text, colour = cells.get(ckey, ("", TD_BLACK))
-                    tx = x + w - 5 if align == "e" else x + 5
-                    c.create_text(tx, y + self.ROW_H // 2, text=self.fit(text, w - 10), anchor=align, font=TD_FONT,
-                                  fill=TD_WHITE if selected else colour)
-                    x += w
-                y += self.ROW_H
-            if not self.rows:
-                c.create_text(cw // 2, self.HEAD_H + 30, text="No tickets in this view.", font=TD_FONT, fill=TD_SHADOW)
-            total = max(1, len(self.rows))
-            self.vbar.set(self.top / float(total), min(1.0, (self.top + self.visible()) / float(total)))
-
-
-    # ───────────────────────────────────────── the main window ──────────────────────────────────────────
-    class TDApp(object):
-        COLUMNS = [("code", "Ticket", 70, "w"), ("prio", "Priority", 62, "w"), ("title", "Title", 0, "w"),
-                   ("req", "Requester", 100, "w"), ("area", "Area", 110, "w"), ("stage", "Where", 76, "w"),
-                   ("status", "Status", 78, "w"), ("agent", "Assigned to", 96, "w"), ("msgs", "Msgs", 44, "e"),
-                   ("age", "Age", 58, "e"),
-                   ("sla", "SLA", 112, "w")]
-        ACTIONS = [("triage", "Triage..."), ("start", "Start work"), ("assign", "Assign..."), ("area", "Change area..."),
-                   ("escalate", "Escalate..."), ("back", "Send back..."), ("suspend", "Suspend..."), ("resume", "Resume"),
-                   ("resolve", "Resolve..."), ("close", "Close"), ("reopen", "Reopen..."), ("note", "Message..."),
-                   ("edit", "Edit...")]
-        TABS = [("stream", "Stream"), ("flow", "Flow"), ("timeline", "Timeline"), ("history", "History"),
-                ("overview", "Desk overview")]
-        STREAM_COLOURS = {"from requester": ("#ffffff", TD_SHADOW), "to requester": ("#dce8ff", TD_NAVY),
-                          "note": ("#fff6c0", "#a08000")}
-
-        def __init__(self, root, store=None):
-            self.root = root
-            self.store = store or TDStore()
-            self.desk = TDDesk(self.store)
-            self.app = W95App(root, TD_APP_NAME, self.on_close, 1400, 900, (1080, 640), ("#000080", "#ff4040"))
-            self.view = self.store.settings().get("last_view") or "open"
-            self.tab = "stream"
-            self.current = None
-            self.msg_summary = {}
-            self._stream_state = None
-            self.tickets = []
-            self.hover_items = {}
-            root.report_callback_exception = self.on_error
-            self.build_menus()
-            self.build_toolbar()
-            self.build_body()
-            self.st_count = self.app.status_field("", 18)
-            self.st_levels = self.app.status_field("", 24)
-            self.st_mail = self.app.status_field("", 30)
-            self.st_mail.bind("<Double-Button-1>", lambda e: self.mail_check_now())
-            root.bind("<Control-n>", lambda e: self.new_ticket())
-            root.bind("<Control-N>", lambda e: self.new_ticket())
-            root.bind("<F5>", lambda e: self.reload())
-            root.bind("<Control-f>", lambda e: (self.search.focus_set(), "break")[1])
-            self.reload()
-            self._tick()
-            self._mail_start()
-
-        # ═════════════════════════════════════ building ══════════════════════════════════════════════════
-        def build_menus(self):
-            a = self.app
-            a.add_menu("File", [("New ticket...", "Ctrl+N", self.new_ticket), None,
-                                ("Check e-mail now", "", self.mail_check_now), None,
-                                ("Export list to Excel...", "", self.export), None, ("Exit", "", self.on_close)])
-            self.ticket_menu = a.add_menu("Ticket", [(label, "", lambda k=key: self.do(k)) for key, label in self.ACTIONS])
-            a.add_menu("View", [("Flow of the ticket", "", lambda: self.set_tab("flow")),
-                                ("Timeline of the ticket", "", lambda: self.set_tab("timeline")),
-                                ("History of the ticket", "", lambda: self.set_tab("history")),
-                                ("Desk overview", "", lambda: self.set_tab("overview")), None,
-                                ("Refresh", "F5", self.reload)])
-            a.add_menu("Setup", [("Areas and responsible people...", "", self.areas_dialog),
-                                 ("People...", "", self.people_dialog), ("Tags...", "", self.tags_dialog), None,
-                                 ("Support levels and rules...", "", self.rules_dialog), None,
-                                 ("E-mail...", "", self.mail_dialog)])
-            a.add_menu("Help", [("How a ticket moves", "", self.help_flow),
-                                ("E-mail and attachments", "", self.help_mail), ("About", "", self.about)])
-
-        def build_toolbar(self):
-            bar = tk.Frame(self.app.body, bg=TD_FACE, bd=1, relief="raised")
-            bar.pack(side="top", fill="x")
-            td_button(bar, "New ticket...", self.new_ticket, bold=True).pack(side="left", padx=(4, 2), pady=3)
-            td_button(bar, "Refresh", self.reload).pack(side="left", padx=2, pady=3)
-            td_button(bar, "Export...", self.export).pack(side="left", padx=2, pady=3)
-            tk.Frame(bar, bg=TD_SHADOW, width=2, height=22).pack(side="left", padx=8)
-            td_label(bar, "Acting as:").pack(side="left")
-            self.acting = TDCombo(bar, [], None, self.set_acting, width=20)
-            self.acting.pack(side="left", padx=(4, 8))
-            tk.Frame(bar, bg=TD_SHADOW, width=2, height=22).pack(side="left", padx=4)
-            td_label(bar, "Search:").pack(side="left", padx=(4, 4))
-            self.search_var = tk.StringVar()
-            self.search = tk.Entry(bar, textvariable=self.search_var, font=TD_FONT, bg=TD_WHITE, relief="sunken", bd=2,
-                                   highlightthickness=0, width=28)
-            self.search.pack(side="left")
-            self.search_var.trace_add("write", lambda *a: self.fill_list())
-            td_button(bar, "x", lambda: self.search_var.set(""), width=2).pack(side="left", padx=2)
-
-        def build_body(self):
-            body = tk.Frame(self.app.body, bg=TD_FACE)
-            body.pack(fill="both", expand=True, padx=4, pady=4)
-            left = tk.Frame(body, bg=TD_FACE)
-            left.pack(side="left", fill="y", padx=(0, 4))
-            td_label(left, "Views", font=TD_FONT_B).pack(anchor="w")
-            frame, self.views = td_listbox(left, height=len(TD_VIEWS), width=26)
-            frame.pack(fill="x")
-            self.views.bind("<<ListboxSelect>>", self.on_view)
-            self.summary = tk.Label(left, text="", font=TD_FONT, bg=TD_FACE, justify="left", anchor="nw")
-            self.summary.pack(fill="x", pady=(8, 0))
-            pane = tk.PanedWindow(body, orient="vertical", bg=TD_FACE, sashwidth=6, sashrelief="raised", bd=0)
-            pane.pack(side="left", fill="both", expand=True)
-            self.table = TDTable(pane, self.COLUMNS, self.on_select, lambda key: self.set_tab("flow"))
-            pane.add(self.table, minsize=120, height=250)
-            detail = tk.Frame(pane, bg=TD_FACE)
-            pane.add(detail, minsize=280)
-            self.build_detail(detail)
-
-        def build_detail(self, parent):
-            head = tk.Frame(parent, bg=TD_FACE)
-            head.pack(fill="x", pady=(4, 0))
-            self.d_title = tk.Label(head, text="", font=TD_FONT_BIG, bg=TD_FACE, anchor="w")
-            self.d_title.pack(side="left", fill="x", expand=True)
-            self.d_chip = tk.Label(head, text="", font=TD_FONT_B, bg=TD_NAVY, fg=TD_WHITE, padx=8, pady=1)
-            self.d_chip.pack(side="right", padx=4)
-            info = tk.Frame(parent, bg=TD_FACE)
-            info.pack(fill="x")
-            self.d_info = []
-            for r in range(2):
-                for c in range(4):
-                    name = td_label(info, "", font=TD_FONT_B)
-                    name.grid(row=r, column=c * 2, sticky="w", padx=(0, 4))
-                    value = td_label(info, "")
-                    value.grid(row=r, column=c * 2 + 1, sticky="w", padx=(0, 18))
-                    self.d_info.append((name, value))
-            self.d_tags = tk.Frame(parent, bg=TD_FACE)
-            self.d_tags.pack(fill="x", pady=(3, 0))
-            self.d_guide = tk.Label(parent, text="", font=TD_FONT, bg="#ffffe0", fg=TD_BLACK, anchor="w", justify="left",
-                                    relief="solid", bd=1, padx=6, pady=3)
-            self.d_guide.pack(fill="x", pady=(4, 2))
-            actions = tk.Frame(parent, bg=TD_FACE)
-            actions.pack(fill="x", pady=(2, 2))
-            self.buttons = {}
-            for key, label in self.ACTIONS:
-                b = td_button(actions, label, lambda k=key: self.do(k))
-                b.pack(side="left", padx=(0, 2))
-                b.bind("<Enter>", lambda e, k=key: self.explain(k))
-                b.bind("<Leave>", lambda e: self.app.status(""))
-                self.buttons[key] = b
-            tabs = tk.Frame(parent, bg=TD_FACE)
-            tabs.pack(fill="x", pady=(4, 0))
-            self.tab_buttons = {}
-            for key, label in self.TABS:
-                b = tk.Label(tabs, text=label, font=TD_FONT, bg=TD_FACE, relief="raised", bd=2, padx=10, pady=1,
-                             cursor="hand2")
-                b.pack(side="left")
-                b.bind("<Button-1>", lambda e, k=key: self.set_tab(k))
-                self.tab_buttons[key] = b
-            area = tk.Frame(parent, bg=TD_FACE, bd=2, relief="sunken")
-            area.pack(fill="both", expand=True)
-            self.graph = tk.Canvas(area, bg=TD_WHITE, highlightthickness=0, bd=0)
-            self.graph_bar = td_scrollbar(area, "vertical", self.graph.yview)
-            self.graph.config(yscrollcommand=self.graph_bar.set)
-            self.graph_bar.pack(side="right", fill="y")
-            self.graph.pack(side="left", fill="both", expand=True)
-            self.graph.bind("<Configure>", lambda e: self.draw_tab())
-            self.graph.bind("<Motion>", self.on_graph_motion)
-            self.graph.bind("<Button-1>", self.on_graph_click)
-            self.graph.bind("<MouseWheel>", lambda e: self.graph.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-            self.history = tk.Text(area, font=TD_FONT, bg=TD_WHITE, relief="flat", bd=0, wrap="word", padx=8, pady=6,
-                                   state="disabled", cursor="arrow")
-            for kind, colour in (("escalated", TD_NAVY), ("sent back", "#c00000"), ("reopened", "#d07000"),
-                                 ("suspended", "#800080"), ("resumed", "#800080"), ("resolved", "#008000"),
-                                 ("closed", "#008000")):
-                self.history.tag_config(kind.replace(" ", "_"), foreground=colour)
-            self.history.tag_config("when", foreground=TD_SHADOW)
-            self.history.tag_config("bold", font=TD_FONT_B)
-            self.history.tag_config("note", lmargin1=40, lmargin2=40, foreground="#404040")
-            self.build_stream(area)
-
-        def build_stream(self, area):
-            """The stream of a ticket: the request, every message and (optionally) every move, in time order, with a
-            box at the bottom to write in it."""
-            frame = self.stream_frame = tk.Frame(area, bg=TD_FACE)
-            top = tk.Frame(frame, bg=TD_FACE)
-            top.pack(side="top", fill="x", padx=4, pady=(2, 2))
-            self.show_moves = tk.IntVar(value=1)
-            td_checkbox(top, "Show the moves of the ticket between the messages", self.show_moves,
-                        self.draw_stream).pack(side="left")
-            self.stream_info = td_label(top, "", fg=TD_SHADOW)
-            self.stream_info.pack(side="right")
-            compose = tk.Frame(frame, bg=TD_FACE, bd=2, relief="groove")
-            compose.pack(side="bottom", fill="x", padx=2, pady=(3, 2))
-            kinds = tk.Frame(compose, bg=TD_FACE)
-            kinds.pack(fill="x", padx=4, pady=(3, 0))
-            self.msg_kind = tk.StringVar(value="note")
-            self.kind_radios = []
-            for kind in ("note", "to requester", "from requester"):
-                r = td_radio(kinds, TD_MESSAGE_KINDS[kind], self.msg_kind, kind, self.update_composer)
-                r.pack(side="left", padx=(0, 12))
-                self.kind_radios.append(r)
-            self.then_suspend = tk.IntVar(value=0)
-            self.suspend_check = td_checkbox(kinds, "then suspend it: waiting for the requester", self.then_suspend)
-            self.suspend_check.pack(side="left", padx=(8, 0))
-            self.pending_files = []
-            self._thumb_cache = {}
-            self.pending_frame = tk.Frame(compose, bg=TD_FACE)
-            self.pending_label = td_label(self.pending_frame, "", fg=TD_NAVY)
-            self.pending_label.pack(side="left", fill="x", expand=True)
-            td_button(self.pending_frame, "Remove the files", self.clear_pending).pack(side="right")
-            row = self.compose_row = tk.Frame(compose, bg=TD_FACE)
-            row.pack(fill="x", padx=4, pady=(2, 4))
-            box, self.compose = td_text(row, 60, 3)
-            box.pack(side="left", fill="x", expand=True)
-            side = tk.Frame(row, bg=TD_FACE)
-            side.pack(side="left", fill="y", padx=(6, 0))
-            self.post_button = td_button(side, "Post", self.post_message, width=10, bold=True)
-            self.post_button.pack(anchor="n")
-            self.attach_button = td_button(side, "Attach...", self.attach_files, width=10)
-            self.attach_button.pack(anchor="n", pady=(3, 0))
-            self.compose_hint = td_label(side, "Ctrl+Enter", fg=TD_SHADOW)
-            self.compose_hint.pack(anchor="n", pady=(4, 0))
-            self.compose.bind("<Control-Return>", lambda e: (self.post_message(), "break")[1])
-            holder = tk.Frame(frame, bg=TD_FACE, bd=1, relief="sunken")
-            holder.pack(side="top", fill="both", expand=True, padx=2)
-            self.stream = tk.Canvas(holder, bg="#f4f4f4", highlightthickness=0, bd=0)
-            bar = td_scrollbar(holder, "vertical", self.stream.yview)
-            self.stream.config(yscrollcommand=bar.set)
-            bar.pack(side="right", fill="y")
-            self.stream.pack(side="left", fill="both", expand=True)
-            self.stream.bind("<Configure>", lambda e: self.draw_stream())
-            self.stream.bind("<MouseWheel>", lambda e: self.stream.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-            self.stream.bind("<Button-4>", lambda e: self.stream.yview_scroll(-1, "units"))
-            self.stream.bind("<Button-5>", lambda e: self.stream.yview_scroll(1, "units"))
-            self.stream.bind("<Button-3>", self.stream_menu)
-            self.stream.bind("<Motion>", self.stream_motion)
-            self.stream_items = {}
-
-        # ═════════════════════════════════════ data ══════════════════════════════════════════════════════
-        def reload(self):
-            s = self.store.settings()
-            self.settings = s
-            agents = self.store.agents(include_inactive=False)
-            self.acting.set_items([("(Dispatcher)", "")] + [(a["name"], a["name"]) for a in agents], s["acting_as"])
-            self.tickets = self.store.tickets()
-            self.msg_summary = self.store.message_summary()
-            levels = self.desk.levels()
-            self.st_levels.config(text="Level 1: %s   Level 2: %s" % ("on" if 1 in levels else "OFF",
-                                                                       "on" if 2 in levels else "OFF"))
-            self.fill_views()
-            self.fill_list()
-            self.show_ticket()
-
-        def in_view(self, t, view, me):
-            st, stage = t["status"], td_stage(t["status"], t["level"])
-            open_ = st in TD_OPEN_STATUSES
-            if view == "open":
-                return open_
-            if view in ("triage", "l1", "l2", "hold", "resolved", "closed"):
-                return stage == view
-            if view == "answer":
-                return open_ and self.msg_summary.get(t["id"], (0, ""))[1] == "from requester"
-            if view == "sent_back":
-                return open_ and t["returns"] > 0
-            if view == "reassigned":
-                return open_ and t["reassignments"] > 0
-            if view == "reopened":
-                return open_ and t["reopens"] > 0
-            if view == "overdue":
-                return open_ and (td_sla(self.store, t, self.settings)[2] or 0) < 0
-            if view == "mine":
-                return open_ and me is not None and t["assignee_id"] == me["id"]
-            if view == "unassigned":
-                return st in ("Open", "On hold") and not t["assignee_id"] and t["level"]
-            return True
-
-        def fill_views(self):
-            me = self.store.agent_by_name(self.settings["acting_as"])
-            levels = self.desk.levels()
-            self.views.delete(0, "end")
-            for key, label in TD_VIEWS:
-                n = sum(1 for t in self.tickets if self.in_view(t, key, me))
-                off = (key == "l1" and 1 not in levels) or (key == "l2" and 2 not in levels)
-                self.views.insert("end", "%s  (%d)%s" % (label, n, "  - off" if off else ""))
-                if key in ("overdue", "answer") and n:
-                    self.views.itemconfig("end", fg="#c00000")
-                if off:
-                    self.views.itemconfig("end", fg=TD_SHADOW)
-            keys = [k for k, _l in TD_VIEWS]
-            i = keys.index(self.view) if self.view in keys else 0
-            self.views.selection_clear(0, "end")
-            self.views.selection_set(i)
-            ov = td_overview(self.store)
-            lines = ["Open tickets: %d" % ov["open"], "Over SLA: %d" % ov["overdue"],
-                     "Suspended: %d" % ov["counts"]["hold"]]
-            for reason, n in sorted(ov["hold"].items()):
-                lines.append("   %s: %d" % (reason, n))
-            lines += ["Sent back (open): %d" % ov["sent_back"], "Re-assigned (open): %d" % ov["reassigned"],
-                      "Reopened (open): %d" % ov["reopened"]]
-            self.summary.config(text="\n".join(lines))
-
-        def on_view(self, event=None):
-            sel = self.views.curselection()
-            if not sel:
-                return
-            self.view = TD_VIEWS[sel[0]][0]
-            self.store.save_settings(last_view=self.view)
-            self.fill_list()
-
-        def fill_list(self):
-            me = self.store.agent_by_name(self.settings["acting_as"])
-            needle = self.search_var.get().strip().lower()
-            rows = []
-            now = self.store.now()
-            for t in self.tickets:
-                if not self.in_view(t, self.view, me):
-                    continue
-                if needle and needle not in " ".join([td_code(t["id"]).lower(), t["title"].lower(), t["requester"].lower(),
-                                                      t["description"].lower(), (t["area_name"] or "").lower(),
-                                                      (t["assignee_name"] or "").lower()]):
-                    continue
-                stage = td_stage(t["status"], t["level"])
-                age = (now - td_parse(t["created"])).total_seconds()
-                sla = td_sla_text(self.store, t, self.settings)
-                left = td_sla(self.store, t, self.settings)[2]
-                sla_colour = "#c00000" if (left is not None and left < 0) or sla.startswith("missed") else (
-                    "#800080" if "paused" in sla else ("#008000" if sla == "met" else TD_BLACK))
-                cells = {"code": (td_code(t["id"]), TD_BLACK),
-                         "prio": (TD_PRIORITIES[t["priority"]], TD_PRIORITY_COLOURS[t["priority"]]),
-                         "title": (t["title"], TD_BLACK), "req": (t["requester"], TD_BLACK),
-                         "area": (t["area_name"] or "-", TD_BLACK if t["area_name"] else TD_SHADOW),
-                         "stage": (TD_STAGE_NAMES[stage], TD_BLACK),
-                         "status": (t["status"], "#800080" if t["status"] == "On hold" else TD_BLACK),
-                         "agent": (t["assignee_name"] or "-", TD_BLACK if t["assignee_name"] else TD_SHADOW),
-                         "age": (td_span(age), TD_BLACK), "sla": (sla, sla_colour)}
-                msgs, last_kind = self.msg_summary.get(t["id"], (0, ""))
-                cells["msgs"] = (str(msgs) if msgs else "", "#c00000" if last_kind == "from requester" and
-                                 t["status"] in TD_OPEN_STATUSES else TD_BLACK)
-                sort = (t["id"], t["priority"], t["title"].lower(), t["requester"].lower(), (t["area_name"] or "~").lower(),
-                        TD_STAGES.index(stage), TD_STATUSES.index(t["status"]), (t["assignee_name"] or "~").lower(),
-                        msgs, age, left if left is not None else 10 ** 12)
-                rows.append((t["id"], cells, sort))
-            self.table.set_rows(rows)
-            self.st_count.config(text="%d ticket(s) shown" % len(rows))
-            if self.current is not None and self.current not in self.table.keys:
-                pass                                                     # the ticket stays shown below
-
-        def on_select(self, ticket_id):
-            self.current = ticket_id
-            if self.tab == "overview":
-                self.tab = "stream"
-            self.show_ticket()
-
-        def set_acting(self, name):
-            self.store.save_settings(acting_as=name or "")
-            self.reload()
-            self.app.status("Acting as %s: the actions are written in the history with this name." % (name or "Dispatcher"))
-
-        # ═════════════════════════════════════ the ticket panel ═══════════════════════════════════════════
-        def show_ticket(self):
-            t = self.store.ticket(self.current) if self.current else None
-            if t is None:
-                self.current = None
-                self.d_title.config(text="No ticket selected - pick one in the list, or see the whole desk below")
-                self.d_chip.config(text="", bg=TD_FACE)
-                for name, value in self.d_info:
-                    name.config(text="")
-                    value.config(text="")
-                for child in self.d_tags.winfo_children():
-                    child.destroy()
-                self.d_guide.config(text="Click a station in the Desk overview to list its tickets.")
-                for b in self.buttons.values():
-                    b.config(state="disabled")
-                self.update_composer()
-                self.tab = "overview"
-                self.set_tab("overview")
-                return
-            stage = td_stage(t["status"], t["level"])
-            self.d_title.config(text="%s   %s" % (td_code(t["id"]), t["title"]))
-            chip = t["status"] if t["status"] == TD_STAGE_NAMES[stage] else "%s  -  %s" % (t["status"], TD_STAGE_NAMES[stage])
-            self.d_chip.config(text=chip,
-                               bg={"hold": "#800080", "resolved": "#008000", "closed": TD_SHADOW,
-                                   "triage": "#808000"}.get(stage, TD_NAVY))
-            area = self.store.area(t["area_id"])
-            agent = self.store.agent(t["assignee_id"])
-            values = [("Requester:", t["requester"] + (("  (%s)" % t["contact"]) if t["contact"] else "")),
-                      ("Area:", area["name"] if area else "- (decided at triage)"),
-                      ("Priority:", TD_PRIORITIES[t["priority"]]),
-                      ("Assigned to:", agent["name"] if agent else "nobody (queue)"),
-                      ("Created:", td_parse(t["created"]).strftime("%d.%m.%Y %H:%M")),
-                      ("SLA:", "%s  (%g h)" % (td_sla_text(self.store, t, self.settings),
-                                               self.store.sla_hours(t["priority"], self.settings))),
-                      ("Time on hold:", td_span(t["hold_seconds"] + (
-                          (self.store.now() - td_parse(t["hold_since"])).total_seconds() if t["hold_since"] else 0))),
-                      ("Counters:", "escalated %d, sent back %d, re-assigned %d, suspended %d, reopened %d" % (
-                          t["escalations"], t["returns"], t["reassignments"], t["holds"], t["reopens"]))]
-            for (name, value), (n, v) in zip(self.d_info, values):
-                name.config(text=n)
-                value.config(text=v, fg=TD_PRIORITY_COLOURS[t["priority"]] if n == "Priority:" else TD_BLACK)
-            for child in self.d_tags.winfo_children():
-                child.destroy()
-            td_label(self.d_tags, "Classification:", font=TD_FONT_B).pack(side="left", padx=(0, 4))
-            tags = self.store.ticket_tags(t["id"])
-            for tag in tags:
-                tk.Label(self.d_tags, text=tag["name"], font=TD_FONT, bg=tag["color"], fg=td_text_colour(tag["color"]),
-                         relief="solid", bd=1, padx=4).pack(side="left", padx=2)
-            if not tags:
-                td_label(self.d_tags, "none", fg=TD_SHADOW).pack(side="left")
-            close_tag = self.store.tag(t["close_tag_id"])
-            if close_tag:
-                td_label(self.d_tags, "   Closing tag:", font=TD_FONT_B).pack(side="left", padx=(8, 4))
-                tk.Label(self.d_tags, text=close_tag["name"], font=TD_FONT, bg=close_tag["color"],
-                         fg=td_text_colour(close_tag["color"]), relief="solid", bd=1, padx=4).pack(side="left")
-                td_label(self.d_tags, "  " + t["resolution"][:120]).pack(side="left")
-            self.d_guide.config(text="Now: " + td_guidance(self.store, t))
-            allowed = self.desk.allowed(t)
-            for key, b in self.buttons.items():
-                if key == "back":
-                    on = allowed["back_l1"][0] or allowed["back_triage"][0]
-                else:
-                    on = allowed[key][0]
-                b.config(state="normal" if on else "disabled")
-            self.update_composer()
-            self.set_tab(self.tab)
-
-        def explain(self, key):
-            t = self.store.ticket(self.current) if self.current else None
-            if t is None:
-                self.app.status("Pick a ticket first.")
-                return
-            allowed = self.desk.allowed(t)
-            info = {"triage": "Choose the area, priority, classification and the level (New -> Level 1 / Level 2).",
-                    "start": "The person acting takes the ticket and starts work (Open -> In progress).",
-                    "assign": "Give the ticket to another person at the same level, or back to the queue.",
-                    "area": "Wrong area: the ticket goes to another area at the same level.",
-                    "escalate": "Level 1 -> Level 2, with what Level 1 already tried.",
-                    "back": "A return: Level 2 -> Level 1, or back to triage.",
-                    "suspend": "On hold: the SLA clock stops until the ticket is resumed.",
-                    "resume": "Back from On hold to where the ticket was.",
-                    "resolve": "Finished: choose the closing tag and write the resolution.",
-                    "close": "The requester confirmed: Resolved -> Closed.",
-                    "reopen": "It came back: to the level that resolved it.",
-                    "note": "Write in the ticket's stream: an internal note, a reply to the requester, or the requester's answer.",
-                    "edit": "Title, requester, priority, tags."}
-            if key == "back":
-                ok = allowed["back_l1"][0] or allowed["back_triage"][0]
-                why = allowed["back_triage"][1]
-            else:
-                ok, why = allowed[key]
-            self.app.status(info[key] if ok else "Not now: " + why)
-
-        # ═════════════════════════════════════ tabs ════════════════════════════════════════════════════════
-        def set_tab(self, key):
-            if key != "overview" and self.current is None:
-                key = "overview"
-            self.tab = key
-            for k, b in self.tab_buttons.items():
-                b.config(relief="sunken" if k == key else "raised", bg=TD_WHITE if k == key else TD_FACE,
-                         font=TD_FONT_B if k == key else TD_FONT)
-            for widget in (self.graph, self.graph_bar, self.history, self.stream_frame):
-                widget.pack_forget()
-            if key == "history":
-                self.history.pack(fill="both", expand=True)
-            elif key == "stream":
-                self.stream_frame.pack(fill="both", expand=True)
-            else:
-                self.graph_bar.pack(side="right", fill="y")
-                self.graph.pack(side="left", fill="both", expand=True)
-            self.draw_tab()
-
-        def draw_tab(self):
-            if self.tab == "history":
-                self.draw_history()
-                return
-            if self.tab == "stream":
-                self.draw_stream()
-                return
-            self.graph.delete("all")
-            self.hover_items = {}
-            width, height = max(600, self.graph.winfo_width()), max(240, self.graph.winfo_height())
-            if self.tab == "overview":
-                used = self.draw_overview(width, height)
-            elif self.tab == "timeline":
-                used = self.draw_timeline(width, height)
-            else:
-                used = self.draw_flow(width, height)
-            self.graph.config(scrollregion=(0, 0, width, max(height, used)))
-
-        # ----- the station map (flow of one ticket, and the desk overview) ----------------------------------
-        def station_xy(self, width, top, map_h):
-            pos = {"logged": (0.07, 0.36), "triage": (0.22, 0.36), "l1": (0.41, 0.36), "l2": (0.61, 0.36),
-                   "resolved": (0.79, 0.36), "closed": (0.93, 0.36), "hold": (0.51, 0.86)}
-            return {k: (int(x * width), int(top + y * map_h)) for k, (x, y) in pos.items()}
-
-        def edge_kind(self, a, b):
-            order = ["logged", "triage", "l1", "l2", "resolved", "closed"]
-            if "hold" in (a, b):
-                return "hold"
-            if a in ("resolved", "closed") and b in ("triage", "l1", "l2"):
-                return "reopen"
-            if a in order and b in order and order.index(b) < order.index(a):
-                return "back"
-            return "forward"
-
-        def draw_edge(self, xy, a, b, kind, width=2, label="", colour=None, dash=None, faint=False, tip=""):
-            c = self.graph
-            (x1, y1), (x2, y2) = xy[a], xy[b]
-            nw, nh = self.node_w // 2, self.node_h // 2
-            colour = colour or TD_EDGE_COLOURS[kind]
-            order = ["logged", "triage", "l1", "l2", "resolved", "closed"]
-            if kind == "hold":
-                hx, hy = xy["hold"]
-                stage_x, stage_y = (x1, y1) if b == "hold" else (x2, y2)
-                spread = (stage_x - hx) * 0.18                            # each station meets the hold box elsewhere
-                if b == "hold":                                           # down to the hold station (left line)
-                    sx, sy, ex, ey = stage_x - 12, stage_y + nh, hx + spread - 14, hy - nh
-                else:                                                     # back up from it (right line)
-                    sx, sy, ex, ey = hx + spread + 14, hy - nh, stage_x + 12, stage_y + nh
-                points = [sx, sy, ex, ey]
-                lx, ly = sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4       # the two labels do not meet
-            elif a in order and b in order and abs(order.index(a) - order.index(b)) == 1 and kind in ("forward", "moved"):
-                off = -6 if kind == "moved" else 0
-                sx = x1 + (nw if x2 > x1 else -nw)
-                ex = x2 - (nw if x2 > x1 else -nw)
-                points = [sx, y1 + off, ex, y2 + off]
-                lx, ly = (sx + ex) / 2, y1 - 10 + off
-            else:
-                distance = abs(order.index(a) - order.index(b)) if a in order and b in order else 1
-                up = kind in ("forward", "moved")
-                sx, sy = x1 + (10 if x2 > x1 else -10), y1 + (-nh if up else nh)
-                ex, ey = x2 - (10 if x2 > x1 else -10), y2 + (-nh if up else nh)
-                bulge = (26 + 16 * distance) * (-1 if up else 1)
-                if kind == "reopen":
-                    bulge += 18
-                cx, cy = (sx + ex) / 2, sy + bulge * 2
-                points = [sx, sy, cx, cy, ex, ey]
-                lx, ly = cx, (sy + cy) / 2
-            item = c.create_line(*points, smooth=True, width=width, fill="#d8d8d8" if faint else colour, arrow="last",
-                                 arrowshape=(9 + width, 11 + width, 4 + width // 2), dash=dash or ())
-            if label:
-                text = c.create_text(lx, ly, text=label, font=TD_FONT_B, fill=colour)
-                box = c.bbox(text)
-                back = c.create_rectangle(box[0] - 3, box[1] - 1, box[2] + 3, box[3] + 1, fill=TD_WHITE, outline=colour)
-                c.tag_raise(text, back)
-                if tip:
-                    for i in (text, back, item):
-                        self.hover_items[i] = tip
-            elif tip:
-                self.hover_items[item] = tip
-
-        def draw_node(self, x, y, stage, lines, state, count=None):
-            """state: current / visited / unvisited / off"""
-            c = self.graph
-            w, h = self.node_w, self.node_h
-            x0, y0, x1, y1 = x - w // 2, y - h // 2, x + w // 2, y + h // 2
-            fill = {"current": TD_NAVY, "visited": TD_WHITE, "unvisited": "#ececec", "off": "#e0e0e0"}[state]
-            ink = {"current": TD_WHITE, "visited": TD_BLACK, "unvisited": TD_SHADOW, "off": TD_SHADOW}[state]
-            c.create_rectangle(x0 + 3, y0 + 3, x1 + 3, y1 + 3, fill="#a0a0a0", outline="")
-            rect = c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=TD_BLACK, width=3 if state == "current" else 1,
-                                      stipple="gray50" if state == "off" else "", tags=("node", "node:" + stage))
-            stripe = TD_LANE_COLOURS.get(stage, TD_FACE)
-            c.create_rectangle(x0 + 1, y0 + 1, x1 - 1 if state != "current" else x1 - 2, y0 + 6, fill=stripe, outline="",
-                               tags=("node:" + stage,))
-            c.create_text(x, y0 + 16, text=TD_STAGE_NAMES[stage] + ("  (off)" if state == "off" else ""), font=TD_FONT_B,
-                          fill=ink, tags=("node:" + stage,))
-            if count is not None:
-                c.create_text(x, y + 3, text=str(count), font=("MS Sans Serif", 14, "bold"), fill=ink,
-                              tags=("node:" + stage,))
-            for i, line in enumerate(lines):
-                c.create_text(x, (y + 21 if count is not None else y + 4) + i * 12, text=line, font=TD_FONT, fill=ink,
-                              tags=("node:" + stage,))
-            return rect
-
-        def draw_flow(self, width, height):
-            path = td_path(self.store, self.current)
-            t = path["ticket"]
-            c = self.graph
-            levels = self.desk.levels()
-            self.node_w, self.node_h = max(84, min(124, int(width * 0.105))), 60
-            map_h = max(210, min(270, height - 120))
-            top = 20
-            xy = self.station_xy(width, top, map_h)
-            c.create_text(10, 8, text="The path of %s: every arrow is a move, the numbers are the steps in order." %
-                          td_code(t["id"]), anchor="nw", font=TD_FONT_B)
-            # the possible routes, faint, so the path is read on the map of the desk
-            for a, b in (("logged", "triage"), ("triage", "l1"), ("l1", "l2"), ("l2", "resolved"), ("resolved", "closed"),
-                         ("triage", "l2"), ("l1", "resolved"), ("l2", "l1"), ("resolved", "l1")):
-                self.draw_edge(xy, a, b, self.edge_kind(a, b), width=1, faint=True, dash=(3, 3))
-            steps = dict(path["steps"])
-            for (a, b), numbers in sorted(path["edges"].items(), key=lambda kv: kv[1][0]):
-                moved = all(steps[n]["kind"] == "moved" for n in numbers)
-                kind = "moved" if moved else self.edge_kind(a, b)
-                tip = "   ".join("%d. %s %s%s" % (n, steps[n]["at"][5:16], steps[n]["kind"],
-                                                 (": " + steps[n]["note"][:60]) if steps[n]["note"] else "")
-                                 for n in numbers)
-                self.draw_edge(xy, a, b, kind, width=min(5, 1 + len(numbers)), label=", ".join(str(n) for n in numbers),
-                               dash=(6, 3) if kind in ("hold", "moved") else None, tip=tip)
-            for stage, items in path["loops"].items():                  # re-assignments inside a station
-                x, y = xy[stage]
-                y0 = y - self.node_h // 2
-                c.create_line(x - 18, y0, x - 26, y0 - 26, x + 26, y0 - 26, x + 18, y0, smooth=True, width=2,
-                              fill="#008080", arrow="last")
-                label = "%s  %s" % (", ".join(str(n) for n, _e in items), "re-assigned" if len(items) == 1 else
-                                    "x%d re-assigned" % len(items))
-                text = c.create_text(x, y0 - 28, text=label, font=TD_FONT_B, fill="#008080", anchor="s")
-                self.hover_items[text] = "   ".join("%d. %s  %s -> %s%s" % (
-                    n, e["at"][5:16], e["from_agent"] or e["from_area"] or "queue", e["to_agent"] or "queue",
-                    ("  (area %s -> %s)" % (e["from_area"], e["to_area"])) if e["from_area"] != e["to_area"] else "")
-                    for n, e in items)
-            current = path["current"]
-            for stage, (x, y) in xy.items():
-                if stage == "l1" and 1 not in levels and stage not in path["visited"]:
-                    state = "off"
-                elif stage == "l2" and 2 not in levels and stage not in path["visited"]:
-                    state = "off"
-                elif stage == current:
-                    state = "current"
-                elif stage in path["visited"]:
-                    state = "visited"
-                else:
-                    state = "unvisited"
-                lines = []
-                if stage == "logged":
-                    lines = [td_parse(t["created"]).strftime("%d.%m %H:%M")]
-                elif stage in path["time"]:
-                    lines = ["%s here" % td_span(path["time"][stage])]
-                elif stage == "closed" and t["closed_at"]:
-                    lines = [td_parse(t["closed_at"]).strftime("%d.%m %H:%M")]
-                if stage == current and stage not in ("closed",):
-                    agent = self.store.agent(t["assignee_id"])
-                    tag = self.store.tag(t["close_tag_id"])
-                    lines.append(t["hold_reason"][:18] if stage == "hold" else (tag["name"][:18] if stage == "resolved" and tag
-                                                                               else t["status"]))
-                    if agent and stage in ("l1", "l2"):
-                        lines[-1] = "%s: %s" % (t["status"], agent["name"])
-                self.draw_node(x, y, stage, lines[:2], state)
-            # the step strip: the same steps, in reading order
-            y = top + map_h + 30
-            c.create_text(10, y, text="Steps", anchor="nw", font=TD_FONT_B)
-            y += 18
-            x = 10
-            for number, e in path["steps"]:
-                text = self.step_text(e)
-                w = int(tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(text)) + 34
-                if x + w > width - 10:
-                    x, y = 10, y + 24
-                kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
-                colour = TD_EDGE_COLOURS.get(kind, "#008080")
-                c.create_rectangle(x, y, x + w, y + 19, fill="#f4f4f4", outline=colour)
-                c.create_oval(x + 3, y + 2, x + 18, y + 17, fill=colour, outline=colour)
-                c.create_text(x + 10, y + 10, text=str(number), font=TD_FONT_B, fill=TD_WHITE)
-                item = c.create_text(x + 24, y + 10, text=text, anchor="w", font=TD_FONT)
-                self.hover_items[item] = "%d. %s  by %s%s" % (number, e["at"], e["actor"],
-                                                              ("  -  " + e["note"]) if e["note"] else "")
-                x += w + 6
-            y += 30
-            legend = [("forward", "forward"), ("back", "sent back"), ("reopen", "reopened"), ("hold", "suspended"),
-                      ("loop", "re-assigned"), ("moved", "moved (level off)")]
-            x = 10
-            for kind, text in legend:
-                colour = TD_EDGE_COLOURS.get(kind, "#008080")
-                c.create_line(x, y + 6, x + 26, y + 6, width=3, fill=colour, arrow="last",
-                              dash=(6, 3) if kind in ("hold", "moved") else ())
-                c.create_text(x + 32, y + 6, text=text, anchor="w", font=TD_FONT)
-                x += 46 + tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(text)
-            return y + 24
-
-        def step_text(self, e):
-            names = TD_STAGE_NAMES
-            kind = e["kind"]
-            if kind == "logged":
-                return "Logged"
-            if e["from_stage"] != e["to_stage"]:
-                text = "%s: %s -> %s" % (kind.capitalize(), names[e["from_stage"]], names[e["to_stage"]])
-                if e["to_agent"] and e["to_stage"] in ("l1", "l2"):
-                    text += " (%s)" % e["to_agent"]
-                return text
-            if e["from_area"] != e["to_area"]:
-                return "Area: %s -> %s" % (e["from_area"], e["to_area"])
-            if e["from_agent"] != e["to_agent"]:
-                return "%s: %s -> %s" % (kind.capitalize(), e["from_agent"] or "queue", e["to_agent"] or "queue")
-            return kind.capitalize() + ((": " + e["note"][:30]) if kind == "edited" else "")
-
-        def draw_overview(self, width, height):
-            ov = td_overview(self.store)
-            c = self.graph
-            levels = self.desk.levels()
-            self.node_w, self.node_h = max(84, min(124, int(width * 0.105))), 64
-            map_h = max(230, min(300, height - 70))
-            top = 22
-            xy = self.station_xy(width, top, map_h)
-            c.create_text(10, 8, text="The whole desk now: open tickets in each station; the arrows count the moves of the "
-                                      "last %d days. Click a station to list its tickets." % ov["days"],
-                          anchor="nw", font=TD_FONT_B)
-            for a, b in (("logged", "triage"), ("triage", "l1"), ("l1", "l2"), ("l2", "resolved"), ("resolved", "closed")):
-                self.draw_edge(xy, a, b, "forward", width=1, faint=True, dash=(3, 3))
-            biggest = max([1] + list(ov["edges"].values()))
-            for (a, b), n in ov["edges"].items():
-                kind = self.edge_kind(a, b)
-                self.draw_edge(xy, a, b, kind, width=1 + int(4 * n / biggest), label=str(n),
-                               dash=(6, 3) if kind == "hold" else None,
-                               tip="%d move(s) %s -> %s in the last %d days" % (n, TD_STAGE_NAMES[a], TD_STAGE_NAMES[b],
-                                                                               ov["days"]))
-            for stage, (x, y) in xy.items():
-                n = ov["counts"][stage]
-                off = (stage == "l1" and 1 not in levels) or (stage == "l2" and 2 not in levels)
-                caption = {"logged": "last %d days" % ov["days"], "closed": "in total", "resolved": "to confirm"}.get(
-                    stage, "open")
-                if stage == "hold":
-                    caption = "suspended"
-                state = "off" if off and not n else ("current" if n and stage not in ("logged", "closed") else "visited")
-                rect = self.draw_node(x, y, stage, [caption], state, count=n)
-                self.hover_items[rect] = "%s: %d ticket(s). Click to list them." % (TD_STAGE_NAMES[stage], n)
-            y = top + map_h + 26
-            facts = ["Open: %d" % ov["open"], "Over SLA: %d" % ov["overdue"], "Sent back (open): %d" % ov["sent_back"],
-                     "Re-assigned (open): %d" % ov["reassigned"], "Reopened (open): %d" % ov["reopened"]]
-            facts += ["On hold - %s: %d" % (r, n) for r, n in sorted(ov["hold"].items())]
-            x = 10
-            for fact in facts:
-                w = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(fact) + 16
-                if x + w > width - 10:
-                    x, y = 10, y + 24
-                c.create_rectangle(x, y, x + w, y + 19, fill="#f4f4f4", outline=TD_SHADOW)
-                c.create_text(x + 8, y + 10, text=fact, anchor="w", font=TD_FONT,
-                              fill="#c00000" if fact.startswith("Over SLA") and ov["overdue"] else TD_BLACK)
-                x += w + 6
-            return y + 30
-
-        # ----- the timeline (swimlanes) ---------------------------------------------------------------------
-        def draw_timeline(self, width, height):
-            path = td_path(self.store, self.current)
-            t = path["ticket"]
-            c = self.graph
-            lanes = ["triage", "l1", "l2", "hold", "resolved"]
-            label_w, top, lane_h = 86, 46, 34
-            start = td_parse(t["created"])
-            end = td_parse(t["closed_at"]) or self.store.now()
-            allowed, used, left, paused = td_sla(self.store, t, self.settings)
-            due = None
-            if left is not None:
-                due = self.store.now() + dt.timedelta(seconds=left) if not paused else None
-                if due:
-                    end = max(end, due + dt.timedelta(minutes=5))
-            else:
-                hold_total = t["hold_seconds"]
-                due = start + dt.timedelta(hours=allowed, seconds=hold_total)
-            span = max(60.0, (end - start).total_seconds())
-            x0, x1 = label_w, width - 20
-
-            def X(moment):
-                return x0 + (x1 - x0) * (moment - start).total_seconds() / span
-            c.create_text(10, 8, text="Timeline of %s: where the ticket was, and for how long (lanes = stations)." %
-                          td_code(t["id"]), anchor="nw", font=TD_FONT_B)
-            # the time axis
-            steps = [60, 300, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800]
-            step = next((s for s in steps if span / s <= 9), 604800)
-            first = start.replace(second=0, microsecond=0)
-            if step >= 3600:
-                first = first.replace(minute=0)
-            if step >= 86400:
-                first = first.replace(hour=0)
-            moment = first
-            bottom = top + lane_h * len(lanes)
-            while moment <= end:
-                if moment >= start:
-                    x = X(moment)
-                    c.create_line(x, top - 4, x, bottom, fill="#e4e4e4")
-                    fmt = "%H:%M" if step < 86400 else "%d.%m"
-                    if step < 86400 and (moment.hour == 0 and moment.minute == 0 or moment == first):
-                        fmt = "%d.%m %H:%M"
-                    c.create_text(x, top - 8, text=moment.strftime(fmt), font=TD_FONT, fill=TD_SHADOW, anchor="s")
-                moment += dt.timedelta(seconds=step)
-            for i, lane in enumerate(lanes):
-                y = top + i * lane_h
-                c.create_rectangle(0, y, label_w - 6, y + lane_h - 2, fill=TD_FACE, outline="")
-                c.create_text(8, y + lane_h // 2, text=TD_STAGE_NAMES[lane], anchor="w", font=TD_FONT_B)
-                c.create_line(x0, y + lane_h - 1, x1, y + lane_h - 1, fill="#ececec")
-            for stage, s_from, s_to, agent in path["stays"]:
-                if stage not in lanes:
-                    continue
-                i = lanes.index(stage)
-                y = top + i * lane_h
-                bx0, bx1 = X(s_from), max(X(s_from) + 3, X(s_to))
-                c.create_rectangle(bx0, y + 6, bx1, y + lane_h - 7, fill=TD_LANE_COLOURS[stage], outline=TD_BLACK)
-                label = agent if stage in ("l1", "l2") and agent else td_span((s_to - s_from).total_seconds())
-                if stage in ("l1", "l2") and agent:
-                    label = "%s, %s" % (agent, td_span((s_to - s_from).total_seconds()))
-                if bx1 - bx0 > tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(label) + 8:
-                    c.create_text((bx0 + bx1) / 2, y + lane_h // 2, text=label, font=TD_FONT)
-            # the steps on the axis (close steps are stacked so every number stays readable)
-            last_x = {}
-            for number, e in path["steps"]:
-                x = X(td_parse(e["at"]))
-                c.create_line(x, top, x, bottom, fill="#b0b0b0", dash=(2, 3))
-                kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
-                colour = TD_EDGE_COLOURS.get(kind, "#008080")
-                row = next((r for r in range(4) if x - last_x.get(r, -99) >= 18), 3)
-                last_x[row] = x
-                yy = bottom + 4 + row * 18
-                dot = c.create_oval(x - 8, yy, x + 8, yy + 16, fill=colour, outline=colour)
-                num = c.create_text(x, yy + 8, text=str(number), font=TD_FONT_B, fill=TD_WHITE)
-                for item in (dot, num):
-                    self.hover_items[item] = "%d. %s  %s  by %s%s" % (number, e["at"], self.step_text(e), e["actor"],
-                                                                      ("  -  " + e["note"]) if e["note"] else "")
-            now_x = X(min(self.store.now(), end))
-            if not t["closed_at"]:
-                c.create_line(now_x, top - 4, now_x, bottom, fill=TD_NAVY, width=2)
-                c.create_text(now_x - 3, top - 8, text="now", anchor="se", font=TD_FONT_B, fill=TD_NAVY)
-            if due and start <= due <= end:
-                dx = X(due)
-                c.create_line(dx, top - 4, dx, bottom, fill="#c00000", width=2, dash=(6, 3))
-                c.create_text(dx + 3, top + 2, text="SLA due", anchor="nw", font=TD_FONT_B, fill="#c00000")
-            y = bottom + 4 + 18 * (max(last_x) + 1 if last_x else 1) + 14
-            c.create_text(10, y, text="Total: %s from logging to %s.  Time on hold (not counted in the SLA): %s." % (
-                td_span((end if t["closed_at"] else self.store.now()).timestamp() - start.timestamp()),
-                "closing" if t["closed_at"] else "now", td_span(path["time"].get("hold", 0))), anchor="nw", font=TD_FONT)
-            return y + 30
-
-        # ----- the stream (messages) ---------------------------------------------------------------------------
-        MOVES_WITH_TEXT = ("escalated", "sent back", "rerouted", "reassigned", "assigned", "reopened", "resolved",
-                           "closed")
-
-        def stream_entries(self, t):
-            """[(kind, side, who, at, label, text, colours, event id)] - 'msg' entries are boxes, 'move' entries are
-            lines."""
-            events = self.store.events(t["id"])
-            logged = next((e["id"] for e in events if e["kind"] == "logged"), None)
-            mailed = self.store.outbox_by_event(t["id"])
-            entries = [("msg", "left", "%s (requester)" % t["requester"], td_parse(t["created"]), "the request",
-                        t["title"] + (("\n\n" + t["description"]) if t["description"] else ""), ("#ffffff", TD_SHADOW),
-                        logged)]
-            for e in events:
-                k = e["kind"]
-                at = td_parse(e["at"])
-                if k in TD_MESSAGE_KINDS:
-                    side = {"from requester": "left", "to requester": "right", "note": "middle"}[k]
-                    who = e["actor"] + (" (requester)" if k == "from requester" else "")
-                    label = TD_MESSAGE_KINDS[k].lower()
-                    if e["id"] in mailed:
-                        label += {"sent": " - e-mailed", "waiting": " - e-mail waiting"}.get(
-                            mailed[e["id"]], " - e-mail failed")
-                    entries.append(("msg", side, who, at, label, e["note"], self.STREAM_COLOURS[k], e["id"]))
-                elif k == "logged":
-                    continue
-                elif k in self.MOVES_WITH_TEXT and e["note"]:
-                    kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
-                    colour = TD_EDGE_COLOURS.get(kind, "#008080")
-                    entries.append(("reason", "right", e["actor"], at, self.step_text(e), e["note"], ("#f0f0f0", colour),
-                                    e["id"]))
-                else:
-                    entries.append(("move", "", e["actor"], at, self.step_text(e),
-                                    e["note"] if k in ("triaged", "suspended", "resumed") else "", None, e["id"]))
-            return entries
-
-        def draw_stream(self):
-            c = self.stream
-            if not c.winfo_exists():
-                return
-            state = c.yview()
-            c.delete("all")
-            self.stream_items = {}
-            self.stream_files = {}
-            t = self.store.ticket(self.current) if self.current else None
-            if t is None:
-                self.stream_info.config(text="")
-                return
-            width = max(480, c.winfo_width())
-            entries = self.stream_entries(t)
-            files = self.store.attachments_by_event(t["id"])
-            messages = sum(1 for e in entries if e[0] == "msg") - 1
-            reasons = sum(1 for e in entries if e[0] == "reason")
-            count = sum(len(v) for v in files.values())
-            self.stream_info.config(text="%d message(s)%s%s" % (messages, (", %d written with the moves" % reasons)
-                                                                if reasons else "", (", %d file(s)" % count) if count
-                                                                else ""))
-            bubble_max = int(min(600, width * 0.68))
-            font_b = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1], weight="bold")
-            y, day = 10, None
-            for kind, side, who, at, label, text, colours, event_id in entries:
-                if kind in ("move", "reason") and not self.show_moves.get():
-                    continue                                             # only the conversation
-                if at.date() != day:                                     # a line for each new day
-                    day = at.date()
-                    caption = at.strftime("%A, %d %B %Y")
-                    c.create_line(20, y + 8, width - 20, y + 8, fill="#d0d0d0")
-                    item = c.create_text(width // 2, y + 8, text=caption, font=TD_FONT_B, fill=TD_SHADOW)
-                    bb = c.bbox(item)
-                    back = c.create_rectangle(bb[0] - 8, bb[1] - 1, bb[2] + 8, bb[3] + 1, fill="#f4f4f4", outline="")
-                    c.tag_raise(item, back)
-                    y += 26
-                if kind == "move":
-                    line = "%s   %s: %s%s" % (at.strftime("%H:%M"), who, label, ("  -  " + text) if text else "")
-                    item = c.create_text(width // 2, y + 7, text=line, font=TD_FONT, fill="#606060", width=width - 80,
-                                         justify="center")
-                    bb = c.bbox(item)
-                    c.create_line(30, (bb[1] + bb[3]) // 2, bb[0] - 10, (bb[1] + bb[3]) // 2, fill="#dcdcdc")
-                    c.create_line(bb[2] + 10, (bb[1] + bb[3]) // 2, width - 30, (bb[1] + bb[3]) // 2, fill="#dcdcdc")
-                    y = bb[3] + 10
-                    continue
-                fill, edge = colours
-                pad = 8
-                attached = files.get(event_id, []) if kind == "msg" else []
-                places, files_h, files_w = self.attachment_layout(attached, bubble_max - 2 * pad - 4)
-                body = c.create_text(0, 0, text=text, font=TD_FONT, width=bubble_max - 2 * pad, anchor="nw")
-                head_who = c.create_text(0, 0, text=who, font=TD_FONT_B, anchor="nw", fill=TD_BLACK)
-                head_rest = c.create_text(0, 0, text="   %s   %s" % (at.strftime("%H:%M"), label), font=TD_FONT,
-                                          anchor="nw", fill=edge if edge != TD_SHADOW else TD_SHADOW)
-                bw = max(c.bbox(body)[2] - c.bbox(body)[0], files_w + 4, 0) + 2 * pad
-                hw = font_b.measure(who) + tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(
-                    "   %s   %s" % (at.strftime("%H:%M"), label))
-                bw = min(bubble_max, max(bw, 120))
-                if side == "left":
-                    x0 = 16
-                elif side == "right":
-                    x0 = width - 16 - bw
-                else:
-                    x0 = (width - bw) // 2
-                hx = x0 if side != "right" else max(16, x0 + bw - hw)
-                c.move(head_who, hx, y)
-                c.move(head_rest, hx + font_b.measure(who), y)
-                y += 16
-                text_h = c.bbox(body)[3] - c.bbox(body)[1]
-                bh = text_h + 2 * pad + (files_h + 8 if places else 0)
-                c.create_rectangle(x0 + 3, y + 3, x0 + bw + 3, y + bh + 3, fill="#d4d4d4", outline="")
-                rect = c.create_rectangle(x0, y, x0 + bw, y + bh, fill=fill, outline=edge)
-                c.create_rectangle(x0, y, x0 + 4, y + bh, fill=edge, outline=edge)       # the colour of the kind
-                c.move(body, x0 + pad + 2, y + pad)
-                c.tag_raise(body)
-                for item in (rect, body):
-                    self.stream_items[item] = (text, "%s  -  %s  %s" % (who, at.strftime("%d.%m.%Y %H:%M"), label))
-                if places:
-                    self.draw_files(places, x0 + pad + 2, y + pad + text_h + 8)
-                y += bh + 14
-            c.config(scrollregion=(0, 0, width, max(y + 10, c.winfo_height())))
-            key = (t["id"], len(entries), self.show_moves.get(), count)
-            if key != self._stream_state:                                # a new ticket or a new message: the end
-                c.yview_moveto(1.0)
-                self._stream_state = key
-            else:
-                c.yview_moveto(state[0])
-
-        def stream_motion(self, event):
-            x, y = self.stream.canvasx(event.x), self.stream.canvasy(event.y)
-            items = reversed(self.stream.find_overlapping(x, y, x + 1, y + 1))
-            for item in items:
-                if item in getattr(self, "stream_files", {}):
-                    a = self.stream_files[item]
-                    self.app.status("%s, %s   (double-click: open, right-click: save)" % (a["name"], td_size(a["size"])))
-                    self.stream.config(cursor="hand2")
-                    return
-                if item in self.stream_items:
-                    self.app.status(self.stream_items[item][1] + "   (right-click: copy the text)")
-                    self.stream.config(cursor="")
-                    return
-            self.stream.config(cursor="")
-
-        def stream_menu(self, event):
-            x, y = self.stream.canvasx(event.x), self.stream.canvasy(event.y)
-            under = list(reversed(self.stream.find_overlapping(x, y, x + 1, y + 1)))
-            menu = tk.Menu(self.stream, tearoff=0, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, activebackground=TD_NAVY,
-                           activeforeground=TD_WHITE)
-            a = next((self.stream_files[i] for i in under if i in getattr(self, "stream_files", {})), None)
-            if a is not None:
-                menu.add_command(label="Open", command=lambda: self.open_attachment(a["id"]))
-                menu.add_command(label="Save As...", command=lambda: self.save_attachment(a["id"]))
-                menu.tk_popup(event.x_root, event.y_root)
-                return
-            found = next((self.stream_items[i] for i in under if i in self.stream_items), None)
-            if not found:
-                return
-
-            def copy():
-                self.root.clipboard_clear()
-                self.root.clipboard_append(found[0])
-                self.app.status("Copied.")
-            menu.add_command(label="Copy the text", command=copy)
-            menu.tk_popup(event.x_root, event.y_root)
-
-        def update_composer(self):
-            t = self.store.ticket(self.current) if self.current else None
-            can_write = t is not None and t["status"] != "Closed"
-            self.compose.config(state="normal" if can_write else "disabled", bg=TD_WHITE if can_write else "#ececec")
-            self.post_button.config(state="normal" if can_write else "disabled")
-            for r in self.kind_radios:
-                r.config(state="normal" if can_write else "disabled")
-            if t is None:
-                self.compose_hint.config(text="")
-            elif t["status"] == "Closed":
-                self.compose_hint.config(text="Closed:\nreopen it\nto write")
-            else:
-                self.compose_hint.config(text="Ctrl+Enter")
-            suspend_ok = can_write and self.msg_kind.get() == "to requester" and t["status"] in ("New", "Open",
-                                                                                                  "In progress")
-            self.suspend_check.config(state="normal" if suspend_ok else "disabled")
-            if not suspend_ok:
-                self.then_suspend.set(0)
-            self.attach_button.config(state="normal" if can_write else "disabled")
-            target = self.desk.target_of(t) if can_write else ""
-            if can_write and self.msg_kind.get() == "to requester" and target and \
-                    self.desk.mail_on("send_replies", local=target.startswith("bitpack:")):
-                self.compose_hint.config(text="Ctrl+Enter\n%s" % ("to Bitpack Mail" if target.startswith(
-                    "bitpack:") else "e-mailed to\n" + target[:24]))
-
-        def focus_composer(self, t=None):
-            self.set_tab("stream")
-            self.compose.focus_set()
-
-        def post_message(self):
-            t = self.store.ticket(self.current) if self.current else None
-            if t is None:
-                return
-            kind, text = self.msg_kind.get(), self.compose.get("1.0", "end-1c")
-            suspend_after = self.then_suspend.get()
-            try:
-                files = self.read_files(self.pending_files)
-            except (OSError, TDError) as exc:
-                messagebox.showwarning(TD_APP_NAME, "The files could not be attached:\n%s" % exc, parent=self.root)
-                return
-            if self.run(self.desk.add_message, t["id"], kind, text, files) is None:
-                return
-            self.compose.delete("1.0", "end")
-            self.clear_pending()
-            self.then_suspend.set(0)
-            if kind == "to requester" and suspend_after:
-                reason = next((r for r in self.settings["hold_reason_list"] if "requester" in r.lower()),
-                              "Waiting for requester")
-                self.run(self.desk.suspend, t["id"], reason, "")
-            elif kind == "from requester" and t["status"] == "On hold":
-                if messagebox.askyesno(TD_APP_NAME, "The requester answered while the ticket waits (%s).\nResume the "
-                                       "ticket now?" % t["hold_reason"], parent=self.root):
-                    self.run(self.desk.resume, t["id"], "The requester answered")
-            if kind == "to requester":
-                self.mail_kick()
-            self.app.status("%s posted on %s%s." % (TD_MESSAGE_KINDS[kind], td_code(t["id"]),
-                                                    (" with %d file(s)" % len(files)) if files else ""))
-            self.compose.focus_set()
-
-        # ----- the history (text) ---------------------------------------------------------------------------
-        def draw_history(self):
-            h = self.history
-            h.config(state="normal")
-            h.delete("1.0", "end")
-            if self.current is None:
-                h.config(state="disabled")
-                return
-            t = self.store.ticket(self.current)
-            files = self.store.attachments_by_event(self.current)
-            h.insert("end", "%s  %s\n" % (td_code(t["id"]), t["title"]), "bold")
-            h.insert("end", "Requester: %s   Contact: %s\n" % (t["requester"], t["contact"] or "-"))
-            if t["description"]:
-                h.insert("end", t["description"] + "\n", "note")
-            h.insert("end", "\n")
-            number = 0
-            for e in self.store.events(self.current):
-                if e["kind"] not in TD_MESSAGE_KINDS:
-                    number += 1
-                    h.insert("end", "%3d. " % number, "bold")
-                else:
-                    h.insert("end", "      ")
-                h.insert("end", td_parse(e["at"]).strftime("%d.%m.%Y %H:%M") + "   ", "when")
-                h.insert("end", e["actor"] + "   ", "bold")
-                h.insert("end", TD_MESSAGE_KINDS[e["kind"]] if e["kind"] in TD_MESSAGE_KINDS else self.step_text(e),
-                         e["kind"].replace(" ", "_"))
-                if e["kind"] == "triaged" or (e["from_area"] != e["to_area"] and e["to_area"]):
-                    h.insert("end", "   area: %s" % e["to_area"])
-                h.insert("end", "\n")
-                if e["note"] and e["kind"] != "logged":
-                    h.insert("end", e["note"] + "\n", "note")
-                if files.get(e["id"]):
-                    h.insert("end", "Files: %s\n" % ", ".join("%s (%s)" % (a["name"], td_size(a["size"]))
-                                                            for a in files[e["id"]]), "note")
-            h.config(state="disabled")
-
-        # ----- hover / click on the graph -------------------------------------------------------------------
-        def on_graph_motion(self, event):
-            x, y = self.graph.canvasx(event.x), self.graph.canvasy(event.y)
-            for item in reversed(self.graph.find_overlapping(x - 2, y - 2, x + 2, y + 2)):
-                if item in self.hover_items:
-                    self.app.status(self.hover_items[item])
-                    self.graph.config(cursor="hand2")
-                    return
-            self.graph.config(cursor="")
-
-        def on_graph_click(self, event):
-            if self.tab != "overview":
-                return
-            x, y = self.graph.canvasx(event.x), self.graph.canvasy(event.y)
-            for item in self.graph.find_overlapping(x - 2, y - 2, x + 2, y + 2):
-                for tag in self.graph.gettags(item):
-                    if tag.startswith("node:"):
-                        stage = tag[5:]
-                        if stage in ("triage", "l1", "l2", "hold", "resolved", "closed"):
-                            self.view = stage
-                            self.store.save_settings(last_view=stage)
-                            self.fill_views()
-                            self.fill_list()
-                            self.app.status("Showing the tickets in %s." % TD_STAGE_NAMES[stage])
-                        return
-
-        # ═════════════════════════════════════ actions ═════════════════════════════════════════════════════
-        def run(self, func, *args, **kwargs):
-            """Runs a workflow action; a rule that stops it is shown in a Windows 95 box. -> the ticket or None"""
-            try:
-                result = func(*args, **kwargs)
-            except TDError as exc:
-                messagebox.showwarning(TD_APP_NAME, str(exc), parent=self.root)
-                return None
-            self.reload()
-            return result
-
-        def do(self, key):
-            if key != "new" and self.current is None:
-                self.app.status("Pick a ticket first.")
-                return
-            t = self.store.ticket(self.current)
-            allowed = self.desk.allowed(t)
-            check = ("back_l1" if allowed["back_l1"][0] else "back_triage") if key == "back" else key
-            if not allowed[check][0]:
-                messagebox.showinfo(TD_APP_NAME, "Not now: " + allowed[check][1], parent=self.root)
-                return
-            {"triage": self.triage_dialog, "start": self.start_work, "assign": self.assign_dialog,
-             "area": self.area_dialog, "escalate": self.escalate_dialog, "back": self.send_back_dialog,
-             "suspend": self.suspend_dialog, "resume": self.resume, "resolve": self.resolve_dialog,
-             "close": self.close_ticket, "reopen": self.reopen_dialog, "note": self.focus_composer,
-             "edit": self.edit_dialog}[key](t)
-
-        def tag_checks(self, parent, kind, chosen):
-            """Checkboxes for the classification tags. -> (frame, function returning the chosen ids)"""
-            frame = tk.Frame(parent, bg=TD_FACE)
-            variables = []
-            for i, tag in enumerate(self.store.tags(kind, include_inactive=False)):
-                var = tk.IntVar(value=1 if tag["id"] in chosen else 0)
-                cb = td_checkbox(frame, tag["name"], var)
-                cb.grid(row=i // 3, column=i % 3, sticky="w", padx=(0, 10))
-                variables.append((tag["id"], var))
-            return frame, lambda: [tag_id for tag_id, var in variables if var.get()]
-
-        def priority_combo(self, parent, value=3):
-            return TDCombo(parent, [(TD_PRIORITIES[p], p) for p in (1, 2, 3, 4)], value, width=12)
-
-        def ticket_form(self, title, t=None, after_create=False):
-            win, body = td_dialog(self.root, title)
-            fields = {}
-            rows = [("Title (what is wrong / what is needed):", "title", 56), ("Requester:", "requester", 30),
-                    ("Contact (phone, e-mail, location):", "contact", 40)]
-            for r, (label, key, width) in enumerate(rows):
-                td_label(body, label).grid(row=r, column=0, sticky="w", pady=2)
-                fields[key] = td_entry(body, width, t[key] if t else "")
-                fields[key].grid(row=r, column=1, sticky="w", pady=2)
-            td_label(body, "Description:").grid(row=3, column=0, sticky="nw", pady=2)
-            frame, desc = td_text(body, 56, 6, t["description"] if t else "")
-            frame.grid(row=3, column=1, sticky="w", pady=2)
-            td_label(body, "Priority:").grid(row=4, column=0, sticky="w", pady=2)
-            prio = self.priority_combo(body, t["priority"] if t else 3)
-            prio.grid(row=4, column=1, sticky="w", pady=2)
-            td_label(body, "Classification:").grid(row=5, column=0, sticky="nw", pady=2)
-            chosen = [x["id"] for x in self.store.ticket_tags(t["id"])] if t else []
-            tag_frame, get_tags = self.tag_checks(body, "class", chosen)
-            tag_frame.grid(row=5, column=1, sticky="w", pady=2)
-            result = {}
-
-            def save(triage_after=False):
-                values = dict(title=fields["title"].get(), requester=fields["requester"].get(),
-                              contact=fields["contact"].get(), description=desc.get("1.0", "end-1c"),
-                              priority=prio.get(), tag_ids=get_tags())
-                if t:
-                    done = self.run(self.desk.edit_details, t["id"], **values)
-                else:
-                    try:
-                        files = self.read_files(new_files)
-                    except (OSError, TDError) as exc:
-                        messagebox.showwarning(TD_APP_NAME, "The files could not be attached:\n%s" % exc,
-                                               parent=win)
-                        return
-                    done = self.run(self.desk.create, files=files, **values)
-                if done:
-                    result["ticket"] = done
-                    result["triage"] = triage_after
-                    win.destroy()
-            new_files = []
-            if not t:                                                  # files with a new ticket
-                td_label(body, "Files:").grid(row=6, column=0, sticky="nw", pady=2)
-                files_row = tk.Frame(body, bg=TD_FACE)
-                files_row.grid(row=6, column=1, sticky="w", pady=2)
-                files_label = td_label(files_row, "none", fg=TD_SHADOW, wraplength=330, justify="left")
-
-                def add_files():
-                    for path in filedialog.askopenfilenames(parent=win, title="Attach files") or ():
-                        if path not in new_files:
-                            new_files.append(path)
-                    files_label.config(text=", ".join(os.path.basename(p) for p in new_files) or "none",
-                                       fg=TD_BLACK if new_files else TD_SHADOW)
-
-                def clear_files():
-                    del new_files[:]
-                    files_label.config(text="none", fg=TD_SHADOW)
-                td_button(files_row, "Attach...", add_files).pack(side="left")
-                td_button(files_row, "Remove", clear_files).pack(side="left", padx=4)
-                files_label.pack(side="left", padx=6)
-            bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=7, column=0, columnspan=2, sticky="e", pady=(10, 0))
-            if t:
-                td_button(bar, "Save", save, width=12, bold=True).pack(side="left", padx=3)
-            else:
-                td_button(bar, "Create", save, width=12, bold=True).pack(side="left", padx=3)
-                td_button(bar, "Create and triage...", lambda: save(True), width=18).pack(side="left", padx=3)
-            td_button(bar, "Cancel", win.destroy, width=10).pack(side="left", padx=3)
-            win.bind("<Escape>", lambda e: win.destroy())
-            fields["title"].focus_set()
-            td_modal(win)
-            self.root.wait_window(win)
-            return result
-
-        def new_ticket(self):
-            result = self.ticket_form("New ticket")
-            if result.get("ticket"):
-                self.current = result["ticket"]["id"]
-                if self.view not in ("open", "triage", "all"):
-                    self.view = "open"
-                self.reload()
-                self.table.select(self.current, notify=False)
-                self.show_ticket()
-                if result.get("triage"):
-                    self.triage_dialog(self.store.ticket(self.current))
-
-        def edit_dialog(self, t):
-            self.ticket_form("Edit %s" % td_code(t["id"]), t)
-
-        def agent_items(self, area_id, level, include_auto=True, include_queue=True):
-            items = []
-            if include_auto:
-                items.append(("(Automatic: the least busy of the area)", "auto"))
-            if include_queue:
-                items.append(("(Nobody: leave it in the queue)", None))
-            members = self.store.members(area_id, level) if area_id else []
-            load = self.store.open_load()
-            for a in members:
-                items.append(("%s  - %d open" % (a["name"], load.get(a["id"], 0)), a["id"]))
-            member_ids = {a["id"] for a in members}
-            for a in self.store.agents(include_inactive=False):
-                if a["id"] not in member_ids:
-                    items.append(("%s  (not in this area at Level %d)" % (a["name"], level), a["id"]))
-            return items
-
-        def triage_dialog(self, t):
-            win, body = td_dialog(self.root, "Triage %s" % td_code(t["id"]))
-            td_label(body, t["title"], font=TD_FONT_B).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-            areas = self.store.areas(include_inactive=False)
-            td_label(body, "Area:").grid(row=1, column=0, sticky="w", pady=2)
-            area = TDCombo(body, [("(choose the area)", None)] + [(a["name"], a["id"]) for a in areas], t["area_id"],
-                           width=30)
-            area.grid(row=1, column=1, sticky="w", pady=2)
-            td_label(body, "Priority:").grid(row=2, column=0, sticky="w", pady=2)
-            prio = self.priority_combo(body, t["priority"])
-            prio.grid(row=2, column=1, sticky="w", pady=2)
-            td_label(body, "Classification:").grid(row=3, column=0, sticky="nw", pady=2)
-            tag_frame, get_tags = self.tag_checks(body, "class", [x["id"] for x in self.store.ticket_tags(t["id"])])
-            tag_frame.grid(row=3, column=1, sticky="w", pady=2)
-            levels = self.desk.levels()
-            td_label(body, "Send to:").grid(row=4, column=0, sticky="nw", pady=2)
-            level = tk.IntVar(value=self.desk.entry_level())
-            lv = tk.Frame(body, bg=TD_FACE)
-            lv.grid(row=4, column=1, sticky="w", pady=2)
-            r1 = td_radio(lv, "Level 1 support", level, 1)
-            r2 = td_radio(lv, "Level 2 support directly", level, 2)
-            r1.pack(anchor="w")
-            r2.pack(anchor="w")
-            if 1 not in levels:
-                r1.config(state="disabled", text="Level 1 support (turned off)")
-            if 2 not in levels:
-                r2.config(state="disabled", text="Level 2 support (turned off)")
-            td_label(body, "Give it to:").grid(row=5, column=0, sticky="w", pady=2)
-            who = TDCombo(body, [], "auto", width=44)
-            who.grid(row=5, column=1, sticky="w", pady=2)
-            hint = td_label(body, "", fg=TD_SHADOW)
-            hint.grid(row=6, column=1, sticky="w")
-
-            def refresh(*_a):
-                items = self.agent_items(area.get(), level.get(), include_auto=bool(self.settings["auto_assign"]))
-                who.set_items(items, who.get() if who.get() in [v for _l, v in items] else items[0][1])
-                n = len(self.store.members(area.get(), level.get())) if area.get() else 0
-                if not area.get():
-                    hint.config(text="Choose the area first: its responsible people are offered here.")
-                else:
-                    hint.config(text=("%d person(s) responsible for this area at Level %d." % (n, level.get())) if n else
-                                "Nobody is responsible for this area at Level %d yet (Setup > Areas)." % level.get())
-            area.command = refresh
-            r1.config(command=refresh)
-            r2.config(command=refresh)
-            td_label(body, "Note (optional):").grid(row=7, column=0, sticky="w", pady=2)
-            note = td_entry(body, 50)
-            note.grid(row=7, column=1, sticky="w", pady=2)
-            refresh()
-
-            def ok():
-                if self.run(self.desk.triage, t["id"], area.get(), prio.get(), get_tags(), level.get(), who.get(),
-                            note.get()):
-                    win.destroy()
-            td_buttons(body, 8, "Triage", ok, win.destroy)
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-        def start_work(self, t):
-            me = self.store.agent_by_name(self.settings["acting_as"])
-            if t["assignee_id"] and me and t["assignee_id"] != me["id"]:
-                other = self.store.agent(t["assignee_id"])
-                if not messagebox.askyesno(TD_APP_NAME, "%s is given to %s.\nTake it over and start work as %s?" % (
-                        td_code(t["id"]), other["name"], me["name"]), parent=self.root):
-                    return
-            self.run(self.desk.start, t["id"])
-
-        def simple_dialog(self, title, intro, fields, ok_text, action):
-            """fields: [(label, key, widget factory)] -> runs action(values) and closes when it is accepted."""
-            win, body = td_dialog(self.root, title)
-            td_label(body, intro, justify="left", wraplength=460).grid(row=0, column=0, columnspan=2, sticky="w",
-                                                                       pady=(0, 8))
-            getters = {}
-            for r, (label, key, factory) in enumerate(fields, start=1):
-                td_label(body, label).grid(row=r, column=0, sticky="nw", pady=3, padx=(0, 8))
-                widget, getter = factory(body)
-                widget.grid(row=r, column=1, sticky="w", pady=3)
-                getters[key] = getter
-
-            def ok():
-                if self.run(action, {k: g() for k, g in getters.items()}):
-                    win.destroy()
-            td_buttons(body, len(fields) + 1, ok_text, ok, win.destroy)
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-        @staticmethod
-        def note_field(height=4):
-            def factory(body):
-                frame, text = td_text(body, 50, height)
-                text.after(150, text.focus_set)
-                return frame, lambda: text.get("1.0", "end-1c")
-            return factory
-
-        def assign_dialog(self, t):
-            items = self.agent_items(t["area_id"], t["level"], include_auto=False)
-
-            def factory(body):
-                combo = TDCombo(body, items, t["assignee_id"] if t["assignee_id"] else None, width=44)
-                return combo, combo.get
-            self.simple_dialog("Assign %s" % td_code(t["id"]), "Give the ticket to another person at Level %d, or back "
-                               "to the queue. A change of person counts as a re-assignment." % t["level"],
-                               [("Person:", "agent", factory), ("Note:", "note", self.note_field(3))], "Assign",
-                               lambda v: self.desk.assign(t["id"], v["agent"], v["note"]))
-
-        def area_dialog(self, t):
-            areas = [(a["name"], a["id"]) for a in self.store.areas(include_inactive=False) if a["id"] != t["area_id"]]
-
-            def factory(body):
-                combo = TDCombo(body, areas, areas[0][1] if areas else None, width=30)
-                return combo, combo.get
-            self.simple_dialog("Change area of %s" % td_code(t["id"]), "The ticket goes to another area, at the same "
-                               "level (Level %d); the person is chosen there automatically." % t["level"],
-                               [("New area:", "area", factory), ("Why:", "note", self.note_field(3))], "Change area",
-                               lambda v: self.desk.change_area(t["id"], v["area"], v["note"]))
-
-        def escalate_dialog(self, t):
-            items = self.agent_items(t["area_id"], 2, include_auto=bool(self.settings["auto_assign"]))
-
-            def factory(body):
-                combo = TDCombo(body, items, items[0][1], width=44)
-                return combo, combo.get
-            self.simple_dialog("Escalate %s to Level 2" % td_code(t["id"]),
-                               "Write what Level 1 already tried: Level 2 starts from there.",
-                               [("What was tried / why:", "note", self.note_field(5)), ("Give it to:", "agent", factory)],
-                               "Escalate", lambda v: self.desk.escalate(t["id"], v["note"], v["agent"]))
-
-        def send_back_dialog(self, t):
-            allowed = self.desk.allowed(t)
-            options = []
-            if allowed["back_l1"][0]:
-                options.append(("Back to Level 1 (Level 1 can solve it)", "l1"))
-            options.append(("Back to triage (wrong area or wrong level)", "triage"))
-
-            def factory(body):
-                combo = TDCombo(body, options, options[0][1], width=40)
-                return combo, combo.get
-            self.simple_dialog("Send back %s" % td_code(t["id"]), "A return is counted on the ticket and drawn in red in "
-                               "its flow.", [("Send to:", "target", factory), ("Why:", "note", self.note_field(4))],
-                               "Send back", lambda v: self.desk.send_back(t["id"], v["target"], v["note"]))
-
-        def suspend_dialog(self, t):
-            reasons = [(r, r) for r in self.settings["hold_reason_list"]] or [("Waiting", "Waiting")]
-
-            def factory(body):
-                combo = TDCombo(body, reasons, reasons[0][1], width=30)
-                return combo, combo.get
-            self.simple_dialog("Suspend %s" % td_code(t["id"]), "On hold the SLA clock stops. Resume the ticket when the "
-                               "answer comes; it goes back to where it was.",
-                               [("Waiting for:", "reason", factory), ("Note:", "note", self.note_field(3))], "Suspend",
-                               lambda v: self.desk.suspend(t["id"], v["reason"], v["note"]))
-
-        def resume(self, t):
-            self.run(self.desk.resume, t["id"])
-
-        def resolve_dialog(self, t):
-            tags = [(x["name"], x["id"]) for x in self.store.tags("close", include_inactive=False)]
-            if not tags:
-                messagebox.showwarning(TD_APP_NAME, "There are no closing tags. Add them in Setup > Tags.", parent=self.root)
-                return
-
-            def factory(body):
-                var = tk.IntVar(value=tags[0][1])
-                frame = tk.Frame(body, bg=TD_FACE)
-                for i, (name, tag_id) in enumerate(tags):
-                    td_radio(frame, name, var, tag_id).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12))
-                return frame, var.get
-            self.simple_dialog("Resolve %s" % td_code(t["id"]), "How did it end? The closing tag classifies the outcome; "
-                               "the resolution says what was done.",
-                               [("Closing tag:", "tag", factory), ("Resolution:", "text", self.note_field(4))], "Resolve",
-                               lambda v: self.desk.resolve(t["id"], v["tag"], v["text"]))
-
-        def close_ticket(self, t):
-            if messagebox.askyesno(TD_APP_NAME, "Close %s?\nDo it once the requester confirmed the resolution." %
-                                   td_code(t["id"]), parent=self.root):
-                self.run(self.desk.close, t["id"])
-
-        def reopen_dialog(self, t):
-            self.simple_dialog("Reopen %s" % td_code(t["id"]), "The ticket goes back to the level that resolved it.",
-                               [("Why:", "note", self.note_field(4))], "Reopen",
-                               lambda v: self.desk.reopen(t["id"], v["note"]))
-
-        def note_dialog(self, t):
-            self.simple_dialog("Note on %s" % td_code(t["id"]), "A note stays in the history; the ticket does not move.",
-                               [("Note:", "note", self.note_field(5))], "Add note",
-                               lambda v: self.desk.add_note(t["id"], v["note"]))
-
-        # ═════════════════════════════════════ setup ═══════════════════════════════════════════════════════
-        def areas_dialog(self):
-            win, body = td_dialog(self.root, "Areas and responsible people")
-            left = tk.Frame(body, bg=TD_FACE)
-            left.grid(row=0, column=0, sticky="ns", padx=(0, 10))
-            td_label(left, "Areas", font=TD_FONT_B).pack(anchor="w")
-            frame, lb = td_listbox(left, 16, 26)
-            frame.pack(fill="y", expand=True)
-            right = tk.Frame(body, bg=TD_FACE)
-            right.grid(row=0, column=1, sticky="n")
-            td_label(right, "Name:").grid(row=0, column=0, sticky="w", pady=2)
-            name = td_entry(right, 34)
-            name.grid(row=0, column=1, columnspan=2, sticky="w", pady=2)
-            td_label(right, "Description:").grid(row=1, column=0, sticky="w", pady=2)
-            desc = td_entry(right, 50)
-            desc.grid(row=1, column=1, columnspan=2, sticky="w", pady=2)
-            active = tk.IntVar(value=1)
-            td_checkbox(right, "Active (new tickets can go to it)", active).grid(row=2, column=1, columnspan=2,
-                                                                                  sticky="w")
-            levels = self.desk.levels()
-            lists = {}
-            for col, level in ((1, 1), (2, 2)):
-                group = td_group(right, "Level %d people%s" % (level, "" if level in levels else " (support level off)"))
-                group.grid(row=3, column=col, sticky="n", padx=(0, 8), pady=(8, 0))
-                f, box = td_listbox(group, 10, 24, multiple=True)
-                f.pack()
-                lists[level] = box
-            td_label(right, "Click people to mark who is responsible at each level. With automatic assignment\nthe "
-                            "least busy of them gets the ticket.", fg=TD_SHADOW, justify="left").grid(
-                row=4, column=1, columnspan=2, sticky="w", pady=(4, 0))
-            agents = self.store.agents(include_inactive=False)
-            state = {"areas": [], "id": None}
-
-            def fill(select_id=None):
-                state["areas"] = self.store.areas()
-                lb.delete(0, "end")
-                for a in state["areas"]:
-                    lb.insert("end", a["name"] + ("" if a["active"] else "  (inactive)"))
-                    if not a["active"]:
-                        lb.itemconfig("end", fg=TD_SHADOW)
-                for level, box in lists.items():
-                    box.delete(0, "end")
-                    for a in agents:
-                        box.insert("end", a["name"])
-                ids = [a["id"] for a in state["areas"]]
-                if select_id in ids:
-                    lb.selection_set(ids.index(select_id))
-                    show()
-                elif ids:
-                    lb.selection_set(0)
-                    show()
-
-            def show(event=None):
-                sel = lb.curselection()
-                if not sel:
-                    return
-                a = state["areas"][sel[0]]
-                state["id"] = a["id"]
-                name.delete(0, "end")
-                name.insert(0, a["name"])
-                desc.delete(0, "end")
-                desc.insert(0, a["description"])
-                active.set(a["active"])
-                for level, box in lists.items():
-                    member_ids = {m["id"] for m in self.store.members(a["id"], level)}
-                    box.selection_clear(0, "end")
-                    for i, ag in enumerate(agents):
-                        if ag["id"] in member_ids:
-                            box.selection_set(i)
-            lb.bind("<<ListboxSelect>>", show)
-
-            def new():
-                state["id"] = None
-                lb.selection_clear(0, "end")
-                for widget in (name, desc):
-                    widget.delete(0, "end")
-                active.set(1)
-                for box in lists.values():
-                    box.selection_clear(0, "end")
-                name.focus_set()
-
-            def save():
-                try:
-                    area_id = self.store.save_area(state["id"], name.get(), desc.get(), active.get())
-                except TDError as exc:
-                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
-                    return
-                for level, box in lists.items():
-                    self.store.set_members(area_id, level, [agents[i]["id"] for i in box.curselection()])
-                fill(area_id)
-                self.reload()
-                self.app.status("Area '%s' saved." % name.get().strip())
-
-            def delete():
-                if not state["id"]:
-                    return
-                a = self.store.area(state["id"])
-                if not messagebox.askyesno(TD_APP_NAME, "Delete the area '%s'?\nIf tickets use it, it is only made "
-                                           "inactive (the history keeps it)." % a["name"], parent=win):
-                    return
-                done = self.store.delete_area(state["id"])
-                fill()
-                self.reload()
-                self.app.status("Area '%s' %s." % (a["name"], done))
-            bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-            td_button(bar, "New area", new, width=10).pack(side="left", padx=2)
-            td_button(bar, "Save", save, width=10, bold=True).pack(side="left", padx=2)
-            td_button(bar, "Delete", delete, width=10).pack(side="left", padx=2)
-            td_button(bar, "People...", lambda: (self.people_dialog(), win.destroy(), self.areas_dialog()),
-                      width=10).pack(side="left", padx=12)
-            td_button(bar, "Close", win.destroy, width=10).pack(side="right", padx=2)
-            if not agents:
-                td_label(right, "No people yet: add them first with 'People...'.", fg="#c00000").grid(
-                    row=5, column=1, columnspan=2, sticky="w", pady=(4, 0))
-            fill()
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-        def people_dialog(self):
-            win, body = td_dialog(self.root, "People (who handles tickets)")
-            left = tk.Frame(body, bg=TD_FACE)
-            left.grid(row=0, column=0, sticky="ns", padx=(0, 10))
-            frame, lb = td_listbox(left, 14, 26)
-            frame.pack(fill="y", expand=True)
-            right = tk.Frame(body, bg=TD_FACE)
-            right.grid(row=0, column=1, sticky="n")
-            td_label(right, "Name:").grid(row=0, column=0, sticky="w", pady=2)
-            name = td_entry(right, 30)
-            name.grid(row=0, column=1, sticky="w", pady=2)
-            td_label(right, "E-mail:").grid(row=1, column=0, sticky="w", pady=2)
-            email = td_entry(right, 36)
-            email.grid(row=1, column=1, sticky="w", pady=2)
-            active = tk.IntVar(value=1)
-            td_checkbox(right, "Active (can receive tickets)", active).grid(row=2, column=1, sticky="w")
-            where = td_label(right, "", justify="left", fg=TD_SHADOW)
-            where.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
-            state = {"people": [], "id": None}
-
-            def fill(select_id=None):
-                state["people"] = self.store.agents()
-                load = self.store.open_load()
-                lb.delete(0, "end")
-                for a in state["people"]:
-                    lb.insert("end", "%s  (%d open)%s" % (a["name"], load.get(a["id"], 0), "" if a["active"] else
-                                                          "  - inactive"))
-                    if not a["active"]:
-                        lb.itemconfig("end", fg=TD_SHADOW)
-                ids = [a["id"] for a in state["people"]]
-                if select_id in ids:
-                    lb.selection_set(ids.index(select_id))
-                    show()
-
-            def show(event=None):
-                sel = lb.curselection()
-                if not sel:
-                    return
-                a = state["people"][sel[0]]
-                state["id"] = a["id"]
-                name.delete(0, "end")
-                name.insert(0, a["name"])
-                email.delete(0, "end")
-                email.insert(0, a["email"])
-                active.set(a["active"])
-                areas = self.store.agent_areas(a["id"])
-                where.config(text=("Responsible for:\n" + "\n".join("   Level %d: %s" % (x["level"], x["name"])
-                                                                    for x in areas)) if areas else
-                             "Not responsible for any area yet (Setup > Areas).")
-            lb.bind("<<ListboxSelect>>", show)
-
-            def new():
-                state["id"] = None
-                lb.selection_clear(0, "end")
-                name.delete(0, "end")
-                email.delete(0, "end")
-                active.set(1)
-                where.config(text="")
-                name.focus_set()
-
-            def save():
-                try:
-                    agent_id = self.store.save_agent(state["id"], name.get(), email.get(), active.get())
-                except TDError as exc:
-                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
-                    return
-                fill(agent_id)
-                self.reload()
-
-            def delete():
-                if not state["id"]:
-                    return
-                a = self.store.agent(state["id"])
-                if not messagebox.askyesno(TD_APP_NAME, "Delete %s?\nIf tickets were given to this person, the person is "
-                                           "only made inactive." % a["name"], parent=win):
-                    return
-                done = self.store.delete_agent(state["id"])
-                new()
-                fill()
-                self.reload()
-                self.app.status("%s %s." % (a["name"], done))
-            bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-            td_button(bar, "New person", new, width=10).pack(side="left", padx=2)
-            td_button(bar, "Save", save, width=10, bold=True).pack(side="left", padx=2)
-            td_button(bar, "Delete", delete, width=10).pack(side="left", padx=2)
-            td_button(bar, "Close", win.destroy, width=10).pack(side="right", padx=2)
-            fill()
-            new() if not state["people"] else (lb.selection_set(0), show())
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-        def tags_dialog(self):
-            win, body = td_dialog(self.root, "Tags")
-            kind = tk.StringVar(value="class")
-            top = tk.Frame(body, bg=TD_FACE)
-            top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
-            td_radio(top, "Classification tags (what kind of ticket, chosen at triage)", kind, "class",
-                     lambda: fill()).pack(anchor="w")
-            td_radio(top, "Closing tags (how it ended, chosen when it is resolved)", kind, "close",
-                     lambda: fill()).pack(anchor="w")
-            frame, lb = td_listbox(body, 12, 30)
-            frame.grid(row=1, column=0, sticky="ns", padx=(0, 10))
-            right = tk.Frame(body, bg=TD_FACE)
-            right.grid(row=1, column=1, sticky="n")
-            td_label(right, "Name:").grid(row=0, column=0, sticky="w", pady=2)
-            name = td_entry(right, 28)
-            name.grid(row=0, column=1, sticky="w", pady=2)
-            td_label(right, "Colour:").grid(row=1, column=0, sticky="w", pady=2)
-            colour = tk.Label(right, text="  sample  ", font=TD_FONT, bg="#ffffff", relief="solid", bd=1)
-            colour.grid(row=1, column=1, sticky="w", pady=2)
-            active = tk.IntVar(value=1)
-            td_checkbox(right, "Active (offered in the dialogs)", active).grid(row=2, column=1, sticky="w")
-            state = {"tags": [], "id": None, "colour": "#ffffff"}
-
-            def pick_colour(event=None):
-                chosen = colorchooser.askcolor(state["colour"], parent=win, title="Tag colour")
-                if chosen and chosen[1]:
-                    state["colour"] = chosen[1]
-                    colour.config(bg=chosen[1], fg=td_text_colour(chosen[1]))
-            colour.bind("<Button-1>", pick_colour)
-            td_button(right, "Change...", pick_colour).grid(row=1, column=1, sticky="e")
-
-            def fill(select_id=None):
-                state["tags"] = self.store.tags(kind.get())
-                lb.delete(0, "end")
-                for x in state["tags"]:
-                    lb.insert("end", x["name"] + ("" if x["active"] else "  (inactive)"))
-                    lb.itemconfig("end", bg=x["color"], fg=td_text_colour(x["color"]) if x["active"] else TD_SHADOW)
-                ids = [x["id"] for x in state["tags"]]
-                if select_id in ids:
-                    lb.selection_set(ids.index(select_id))
-                    show()
-                else:
-                    new()
-
-            def show(event=None):
-                sel = lb.curselection()
-                if not sel:
-                    return
-                x = state["tags"][sel[0]]
-                state["id"], state["colour"] = x["id"], x["color"]
-                name.delete(0, "end")
-                name.insert(0, x["name"])
-                colour.config(bg=x["color"], fg=td_text_colour(x["color"]))
-                active.set(x["active"])
-            lb.bind("<<ListboxSelect>>", show)
-
-            def new():
-                state["id"], state["colour"] = None, "#ffffff"
-                name.delete(0, "end")
-                colour.config(bg="#ffffff", fg=TD_BLACK)
-                active.set(1)
-
-            def save():
-                try:
-                    tag_id = self.store.save_tag(state["id"], name.get(), kind.get(), state["colour"], active.get())
-                except TDError as exc:
-                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
-                    return
-                fill(tag_id)
-                self.reload()
-
-            def delete():
-                if not state["id"]:
-                    return
-                x = self.store.tag(state["id"])
-                if messagebox.askyesno(TD_APP_NAME, "Delete the tag '%s'?\nIf tickets use it, it is only made inactive." %
-                                       x["name"], parent=win):
-                    self.app.status("Tag '%s' %s." % (x["name"], self.store.delete_tag(state["id"])))
-                    fill()
-                    self.reload()
-            bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-            td_button(bar, "New tag", new, width=10).pack(side="left", padx=2)
-            td_button(bar, "Save", save, width=10, bold=True).pack(side="left", padx=2)
-            td_button(bar, "Delete", delete, width=10).pack(side="left", padx=2)
-            td_button(bar, "Close", win.destroy, width=10).pack(side="right", padx=2)
-            fill()
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-        def rules_dialog(self):
-            s = self.store.settings()
-            win, body = td_dialog(self.root, "Support levels and rules")
-            levels = td_group(body, "Support levels")
-            levels.grid(row=0, column=0, sticky="ew")
-            l1, l2 = tk.IntVar(value=s["level1_enabled"]), tk.IntVar(value=s["level2_enabled"])
-            td_checkbox(levels, "Level 1 support enabled (first line: triaged tickets go here)", l1).pack(anchor="w")
-            td_checkbox(levels, "Level 2 support enabled (specialists: escalated tickets go here)", l2).pack(anchor="w")
-            td_label(levels, "With one level only, every ticket goes to it and escalation / sending back between levels "
-                             "is not offered.", fg=TD_SHADOW, wraplength=440, justify="left").pack(anchor="w", pady=(2, 0))
-            rules = td_group(body, "Rules")
-            rules.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-            auto, need_tag = tk.IntVar(value=s["auto_assign"]), tk.IntVar(value=s["require_class_tag"])
-            td_checkbox(rules, "Assign automatically to the least busy responsible person", auto).pack(anchor="w")
-            td_checkbox(rules, "A classification tag is required at triage", need_tag).pack(anchor="w")
-            sla = td_group(body, "SLA: hours to resolve (the time on hold is not counted)")
-            sla.grid(row=2, column=0, sticky="ew", pady=(8, 0))
-            spins = {}
-            for i, (key, label) in enumerate((("sla_critical", "Critical"), ("sla_high", "High"), ("sla_normal", "Normal"),
-                                              ("sla_low", "Low"))):
-                td_label(sla, label + ":").grid(row=0, column=i * 2, sticky="w", padx=(0, 4))
-                spins[key] = td_spin(sla, 1, 2000, s[key])
-                spins[key].grid(row=0, column=i * 2 + 1, sticky="w", padx=(0, 14))
-            hold = td_group(body, "Reasons for suspending a ticket (one per line)")
-            hold.grid(row=3, column=0, sticky="ew", pady=(8, 0))
-            frame, reasons = td_text(hold, 50, 5, "\n".join(s["hold_reason_list"]))
-            frame.pack(fill="x")
-
-            def ok():
-                if not l1.get() and not l2.get():
-                    messagebox.showwarning(TD_APP_NAME, "At least one support level has to stay on.", parent=win)
-                    return
-                values = {"level1_enabled": l1.get(), "level2_enabled": l2.get(), "auto_assign": auto.get(),
-                          "require_class_tag": need_tag.get()}
-                try:
-                    for key, spin in spins.items():
-                        values[key] = float(spin.get().replace(",", "."))
-                        if values[key] <= 0:
-                            raise ValueError
-                except ValueError:
-                    messagebox.showwarning(TD_APP_NAME, "The SLA hours must be numbers above 0.", parent=win)
-                    return
-                lines = [r.strip().replace("|", "/") for r in reasons.get("1.0", "end-1c").splitlines() if r.strip()]
-                if not lines:
-                    messagebox.showwarning(TD_APP_NAME, "Keep at least one reason for suspending.", parent=win)
-                    return
-                values["hold_reasons"] = "|".join(lines)
-                moves = self.desk.level_switch_moves(l1.get(), l2.get())
-                if moves:
-                    off = 1 if not l1.get() else 2
-                    if not messagebox.askyesno(TD_APP_NAME, "%d open ticket(s) are at Level %d, which you are turning off.\n"
-                                               "Move them to Level %d now?\n(No = nothing is changed)" %
-                                               (len(moves), off, 3 - off), parent=win):
-                        return
-                self.store.save_settings(**values)
-                for t, level in moves:
-                    self.desk.move_level(t["id"], level, "Level %d support was turned off" % (3 - level))
-                win.destroy()
-                self.reload()
-                self.app.status("Rules saved." + (" %d ticket(s) moved." % len(moves) if moves else ""))
-            bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=4, column=0, sticky="e", pady=(10, 0))
-            td_button(bar, "OK", ok, width=10, bold=True).pack(side="left", padx=3)
-            td_button(bar, "Cancel", win.destroy, width=10).pack(side="left", padx=3)
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-        # ═════════════════════════════════════ the rest ═══════════════════════════════════════════════════
-        def export(self):
-            rows = [t for t in self.tickets if t["id"] in set(self.table.keys)]
-            if not rows:
-                messagebox.showinfo(TD_APP_NAME, "There are no tickets in this view to export.", parent=self.root)
-                return
-            path = filedialog.asksaveasfilename(parent=self.root, title="Export tickets", defaultextension=".xlsx",
-                                                initialfile="tickets_%s.xlsx" % self.store.now().strftime("%Y-%m-%d"),
-                                                filetypes=[("Excel workbook", "*.xlsx")])
-            if not path:
-                return
-            try:
-                td_export_xlsx(self.store, path, rows)
-            except PermissionError:
-                messagebox.showerror(TD_APP_NAME, "The file is open in another program. Close it and try again.",
-                                     parent=self.root)
-                return
-            except ImportError:
-                messagebox.showerror(TD_APP_NAME, "Excel export needs the openpyxl library.", parent=self.root)
-                return
-            self.app.status("Exported %d ticket(s) to %s" % (len(rows), path))
-
-        def help_flow(self):
-            messagebox.showinfo(TD_APP_NAME, "How a ticket moves\n\n"
-                                "1. Logged: someone writes down the request (New).\n"
-                                "2. Triage: the area, priority and classification are chosen and the ticket goes to "
-                                "Level 1 (or Level 2 directly).\n"
-                                "3. Level 1 works on it. If needed, it escalates to Level 2.\n"
-                                "4. Level 2 can send it back to Level 1, or back to triage when the area or the level was "
-                                "wrong.\n"
-                                "5. Anywhere on the way it can be suspended (On hold): the SLA clock stops.\n"
-                                "6. Resolved with a closing tag and a resolution; Closed when the requester confirms. "
-                                "A reopened ticket goes back to the level that resolved it.\n\n"
-                                "The Flow tab draws this path for each ticket; the Desk overview draws it for all of them.",
-                                parent=self.root)
-
-        def about(self):
-            messagebox.showinfo(TD_APP_NAME, "%s %s\n\nTickets with areas, responsible people, Level 1 and Level 2 "
-                                "support, triage, escalations, returns, suspensions, SLA and the graph of every ticket.\n\n"
-                                "Data: %s" % (TD_APP_NAME, TD_VERSION, TD_DB_PATH), parent=self.root)
-
-        def _tick(self):
-            """Ages and SLA move on their own: the list is refreshed every minute."""
-            try:
-                self.tickets = self.store.tickets()
-                self.fill_views()
-                self.fill_list()
-                if self.tab in ("timeline", "overview") or self.current:
-                    self.show_ticket()
-                self.root.after(60000, self._tick)
-            except tk.TclError:
-                pass
-
-        def on_error(self, exc_type, exc, tb):
-            text = "".join(traceback.format_exception(exc_type, exc, tb))
-            try:
-                with open(os.path.join(os.path.dirname(TD_DB_PATH), "ticket_desk_errors.log"), "a", encoding="utf-8") as f:
-                    f.write("%s\n%s\n" % (td_stamp(dt.datetime.now()), text))
-            except OSError:
-                pass
-            messagebox.showerror(TD_APP_NAME, "Something went wrong:\n%s\n\nThe details are in "
-                                 "Config/ticket_desk_errors.log." % exc, parent=self.root)
-
-        def on_close(self):
-            self.store.close()
-            self.root.destroy()
-
-        # ═════════════════════════════════════ e-mail and attachments ══════════════════════════════════════
-        def _mail_start(self):
-            self._mail_queue = queue.Queue()
-            self._mail_thread = None
-            self._mail_done = None
-            self._mail_next = 0
-            self._mail_result = None
-            self._mail_show()
-            self.root.after(3000, self._mail_timer)
-
-        def _mail_timer(self):
-            try:
-                self.check_local_mail()
-                m = self.store.mail_settings()
-                if m and m["enabled"] and time.time() >= self._mail_next:
-                    self.mail_check(quiet=True)
-                self.root.after(5000, self._mail_timer)
-            except (tk.TclError, sqlite3.Error):
-                pass
-
-        def check_local_mail(self, quiet=True):
-            """Bitpack Mail: the messages to the support become tickets (quick, no thread)."""
-            try:
-                done = td_local_mail(self.store, self.desk)
-            except (sqlite3.Error, TDError) as exc:
-                if not quiet:
-                    self.app.status("Bitpack Mail: %s" % exc)
-                return
-            if done.get("new") or done.get("replies"):
-                self.reload()
-                words = []
-                for kind, ticket_id in done.get("tickets", []):
-                    words.append({"new": "new %s", "reopened": "answer on %s (opened again)"}.get(
-                        kind, "answer on %s") % td_code(ticket_id))
-                self.app.status("Bitpack Mail: %s. The confirmations are in its Inbox." % "; ".join(words))
-                last = done.get("tickets", [])[-1][1] if done.get("tickets") else None
-                if last and self.current is None:                       # nothing open: the ticket that got it
-                    if self.view not in ("open", "all"):
-                        self.view = "open"
-                        self.fill_views()
-                        self.fill_list()
-                    self.table.select(last)
-            elif not quiet:
-                self.app.status("Bitpack Mail checked: nothing new for %s." % self.store.mail_settings()["address"])
-
-        def mail_check(self, quiet=False, mode="cycle", settings=None, done=None):
-            """Starts a pass on the mailbox in its own thread (the window stays free); the result is read by
-            _mail_poll."""
-            if self._mail_thread is not None and self._mail_thread.is_alive():
-                if not quiet:
-                    self.app.status("The e-mail is being checked already.")
-                return False
-            m = self.store.mail_settings()
-            if mode == "cycle":
-                self._mail_next = time.time() + max(1, int(m["interval_minutes"] or 2)) * 60
-            self._mail_done = done
-            self._mail_thread = threading.Thread(target=td_mail_worker, args=(TD_DB_PATH, mode, self._mail_queue,
-                                                                             settings), daemon=True)
-            self._mail_thread.start()
-            if mode == "cycle":
-                self.st_mail.config(text="E-mail: checking...", fg=TD_BLACK)
-            self.root.after(300, self._mail_poll)
-            return True
-
-        def mail_check_now(self):
-            self.check_local_mail(quiet=False)
-            m = self.store.mail_settings()
-            if m["enabled"]:
-                self.mail_check()
-
-        def mail_kick(self):
-            """A reply was written: it is sent at once (and the mailbox is read in the same pass)."""
-            m = self.store.mail_settings()
-            if m and m["enabled"] and not self.mail_check(quiet=True):
-                self._mail_next = 0                                          # (after the pass that is running)
-
-        def _mail_poll(self):
-            try:
-                result = self._mail_queue.get_nowait()
-            except queue.Empty:
-                try:
-                    self.root.after(300, self._mail_poll)
-                except tk.TclError:
-                    pass
-                return
-            done, self._mail_done = self._mail_done, None
-            if done is not None:
-                done(result)
-                return
-            self._mail_result = result
-            if result.get("new") or result.get("replies"):
-                self.reload()
-                self.app.status("E-mail: %d new ticket(s), %d answer(s) from requesters." % (result.get("new", 0),
-                                                                                           result.get("replies", 0)))
-            elif result.get("sent") and self.current:
-                self.draw_stream()
-            self._mail_show()
-
-        def _mail_show(self):
-            try:
-                m = self.store.mail_settings()
-            except sqlite3.Error:
-                return
-            result = self._mail_result or {}
-            if not m or not m["enabled"]:
-                self.st_mail.config(text="E-mail: Bitpack Mail only", fg=TD_BLACK)
-                return
-            if result.get("errors") or (not result and m["last_error"]):
-                self.st_mail.config(text="E-mail: error (Setup > E-mail)", fg="#c00000")
-                return
-            when = (m["last_check"] or "")[11:16]
-            waiting = result.get("waiting") or 0
-            self.st_mail.config(text="E-mail: %s%s" % ("checked " + when if when else "on",
-                                                        ", %d to send" % waiting if waiting else ""), fg=TD_BLACK)
-
-        def help_mail(self):
-            messagebox.showinfo(TD_APP_NAME, "E-mail and attachments\n\n"
-                                "With Setup > E-mail on, the Ticket System reads the support mailbox every few minutes "
-                                "while it is open:\n"
-                                "- a new e-mail becomes a ticket (subject = title, text = description, its files are "
-                                "attached) and the sender gets a confirmation with the ticket number;\n"
-                                "- an e-mail with [T-00012] in its subject is an answer: it goes into that ticket's "
-                                "stream (a closed ticket gets a new, linked ticket);\n"
-                                "- a 'Reply to requester' is sent to the requester by e-mail, with its files, and the "
-                                "requester is told when the ticket is resolved.\n\n"
-                                "Files: Attach... next to Post, or in the New ticket form. Double-click a file in the "
-                                "stream to see it (pictures, PDF, Word, Excel, text); right-click to save it.",
-                                parent=self.root)
-
-        # ----- attachments ------------------------------------------------------------------------------------
-        def read_files(self, paths):
-            files = []
-            for path in paths:
-                size = os.path.getsize(path)
-                if size > TD_MAX_FILE:
-                    raise TDError("%s has %s: files up to %d MB can be attached." % (
-                        os.path.basename(path), td_size(size), TD_MAX_FILE // (1024 * 1024)))
-                with open(path, "rb") as fh:
-                    files.append((os.path.basename(path), fh.read()))
-            return files
-
-        def attach_files(self):
-            paths = filedialog.askopenfilenames(parent=self.root, title="Attach files to the message")
-            for path in paths or ():
-                if path not in self.pending_files:
-                    self.pending_files.append(path)
-            self.show_pending()
-
-        def show_pending(self):
-            if not self.pending_files:
-                self.pending_frame.pack_forget()
-                return
-            names = ", ".join(os.path.basename(p) for p in self.pending_files)
-            self.pending_label.config(text="Attached (%d): %s" % (len(self.pending_files), names[:110]))
-            self.pending_frame.pack(fill="x", padx=4, pady=(0, 2), before=self.compose_row)
-
-        def clear_pending(self):
-            self.pending_files = []
-            self.show_pending()
-
-        def thumbnail(self, a):
-            """A small picture of an image attachment (kept, the stream is drawn often), or None."""
-            if a["id"] in self._thumb_cache:
-                return self._thumb_cache[a["id"]]
-            picture = None
-            if os.path.splitext(a["name"])[1].lower() in TD_IMAGE_TYPES:
-                try:
-                    import io
-                    from PIL import Image, ImageTk
-                    data = self.store.attachment(a["id"])["data"]
-                    image = Image.open(io.BytesIO(bytes(data)))
-                    image.thumbnail((180, 120))
-                    picture = ImageTk.PhotoImage(image.convert("RGBA") if image.mode not in ("RGB", "RGBA")
-                                                 else image, master=self.root)
-                except Exception:
-                    picture = None
-            self._thumb_cache[a["id"]] = picture
-            return picture
-
-        def attachment_layout(self, files, room):
-            """[(attachment, x, y, w, h, picture)] placed in rows inside the room of a bubble; -> (places, height,
-            width used)"""
-            font = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1])
-            places, x, y, row_h, used = [], 0, 0, 0, 0
-            for a in files:
-                picture = self.thumbnail(a)
-                if picture is not None:
-                    w, h = picture.width() + 4, picture.height() + 4
-                else:
-                    w, h = min(room, font.measure("%s  (%s)" % (a["name"], td_size(a["size"]))) + 30), 22
-                if x and x + w > room:
-                    x, y, row_h = 0, y + row_h + 4, 0
-                places.append((a, x, y, w, h, picture))
-                x += w + 6
-                row_h = max(row_h, h)
-                used = max(used, x - 6)
-            return places, (y + row_h if places else 0), used
-
-        def draw_files(self, places, left, top):
-            c = self.stream
-            for a, x, y, w, h, picture in places:
-                tag = "att%d" % a["id"]
-                if picture is not None:
-                    c.create_rectangle(left + x, top + y, left + x + w, top + y + h, fill=TD_WHITE, outline=TD_SHADOW,
-                                       tags=(tag,))
-                    c.create_image(left + x + 2, top + y + 2, image=picture, anchor="nw", tags=(tag,))
-                else:
-                    c.create_rectangle(left + x, top + y, left + x + w, top + y + h, fill=TD_WHITE, outline=TD_SHADOW,
-                                       tags=(tag,))
-                    fx, fy = left + x + 5, top + y + 4                          # a small page with a folded corner
-                    c.create_polygon(fx, fy, fx + 7, fy, fx + 11, fy + 4, fx + 11, fy + 14, fx, fy + 14,
-                                     fill=TD_WHITE, outline=TD_BLACK, tags=(tag,))
-                    c.create_line(fx + 7, fy, fx + 7, fy + 4, fx + 11, fy + 4, fill=TD_BLACK, tags=(tag,))
-                    c.create_text(left + x + 22, top + y + h // 2, anchor="w", font=TD_FONT, fill=TD_NAVY,
-                                  text=self.table.fit("%s  (%s)" % (a["name"], td_size(a["size"])), w - 28), tags=(tag,))
-                for item in c.find_withtag(tag):
-                    self.stream_files[item] = a
-                c.tag_bind(tag, "<Double-Button-1>", lambda e, i=a["id"]: self.open_attachment(i))
-
-        def save_attachment(self, attachment_id, parent=None):
-            a = self.store.attachment(attachment_id)
-            if a is None:
-                return
-            path = filedialog.asksaveasfilename(parent=parent or self.root, title="Save the file",
-                                                initialfile=a["name"])
-            if not path:
-                return
-            try:
-                with open(path, "wb") as fh:
-                    fh.write(bytes(a["data"]))
-            except OSError as exc:
-                messagebox.showerror(TD_APP_NAME, "The file could not be saved:\n%s" % exc, parent=parent or self.root)
-                return
-            self.app.status("Saved: %s" % path)
-
-        def open_attachment(self, attachment_id):
-            """A window of its own that shows the file (pictures, PDF, Word, Excel, text); others can be saved."""
-            import io
-            a = self.store.attachment(attachment_id)
-            if a is None:
-                return
-            data, ext = bytes(a["data"]), os.path.splitext(a["name"])[1].lower()
-            win = W95Toplevel(self.root)
-            win.title("%s - %s" % (a["name"], TD_APP_NAME))
-            win.configure(bg=TD_FACE)
-            win.geometry("%dx%d" % (min(900, self.root.winfo_screenwidth() - 80),
-                                    min(680, self.root.winfo_screenheight() - 120)))
-            bottom = tk.Frame(win, bg=TD_FACE)
-            bottom.pack(side="bottom", fill="x", padx=6, pady=6)
-            td_label(bottom, "%s, %s, added %s by %s" % (a["name"], td_size(a["size"]), a["added"][:16],
-                                                       a["added_by"] or "-"), fg=TD_SHADOW).pack(side="left")
-            td_button(bottom, "Close", win.destroy, width=10).pack(side="right")
-            td_button(bottom, "Save As...", lambda: self.save_attachment(attachment_id, win), width=10).pack(
-                side="right", padx=4)
-            area = tk.Frame(win, bg=TD_FACE, bd=2, relief="sunken")
-            area.pack(fill="both", expand=True, padx=6, pady=(6, 0))
-            win.bind("<Escape>", lambda e: win.destroy())
-
-            def text_view(text, mono=False):
-                bar = td_scrollbar(area, "vertical", None)
-                view = tk.Text(area, font=("Courier New", 9) if mono else TD_FONT, bg=TD_WHITE, relief="flat", bd=0,
-                               wrap="none" if mono else "word", yscrollcommand=bar.set, padx=6, pady=4)
-                bar.config(command=view.yview)
-                bar.pack(side="right", fill="y")
-                view.pack(side="left", fill="both", expand=True)
-                view.insert("1.0", text)
-                view.config(state="disabled")
-
-            def picture_view(pages):
-                """pages: a list of PIL images (a picture: one page)."""
-                from PIL import ImageTk
-                top = tk.Frame(area, bg=TD_FACE)
-                top.pack(side="top", fill="x")
-                canvas = tk.Canvas(area, bg="#808080", highlightthickness=0)
-                canvas.pack(fill="both", expand=True)
-                state = {"page": 0}
-                info = td_label(top, "")
-
-                def show(event=None):
-                    image = pages[state["page"]]
-                    w, h = max(50, canvas.winfo_width() - 10), max(50, canvas.winfo_height() - 10)
-                    scale = min(1.0, w / float(image.width), h / float(image.height))
-                    shown = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
-                    canvas._picture = ImageTk.PhotoImage(shown, master=win)
-                    canvas.delete("all")
-                    canvas.create_image(canvas.winfo_width() // 2, canvas.winfo_height() // 2, image=canvas._picture)
-                    info.config(text="Page %d of %d" % (state["page"] + 1, len(pages)) if len(pages) > 1 else
-                                "%d x %d pixels" % (image.width, image.height))
-
-                def turn(step):
-                    state["page"] = max(0, min(len(pages) - 1, state["page"] + step))
-                    show()
-                if len(pages) > 1:
-                    td_button(top, "< Previous", lambda: turn(-1)).pack(side="left", padx=2, pady=2)
-                    td_button(top, "Next >", lambda: turn(1)).pack(side="left", padx=2, pady=2)
-                    win.bind("<Prior>", lambda e: turn(-1))
-                    win.bind("<Next>", lambda e: turn(1))
-                info.pack(side="left", padx=6)
-                canvas.bind("<Configure>", show)
-            try:
-                if ext in TD_IMAGE_TYPES:
-                    from PIL import Image
-                    picture = Image.open(io.BytesIO(data))
-                    picture.load()
-                    picture_view([picture.convert("RGBA") if picture.mode not in ("RGB", "RGBA") else picture])
-                elif ext == ".pdf":
-                    import fitz
-                    from PIL import Image
-                    document = fitz.open(stream=data, filetype="pdf")
-                    pages = []
-                    for page in document.pages(0, min(document.page_count, 30)):
-                        pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
-                        pages.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
-                    document.close()
-                    if not pages:
-                        raise ValueError("the PDF has no pages")
-                    picture_view(pages)
-                elif ext == ".docx":
-                    import docx
-                    document = docx.Document(io.BytesIO(data))
-                    parts = [p.text for p in document.paragraphs]
-                    for table in document.tables:
-                        for row in table.rows:
-                            parts.append(" | ".join(cell.text for cell in row.cells))
-                    text_view("\n".join(parts))
-                elif ext in (".xlsx", ".xlsm"):
-                    import openpyxl
-                    book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-                    parts = []
-                    for sheet in book.worksheets[:5]:
-                        parts.append("=== %s ===" % sheet.title)
-                        for n, row in enumerate(sheet.iter_rows(values_only=True)):
-                            if n >= 300:
-                                parts.append("...")
-                                break
-                            parts.append("\t".join("" if v is None else str(v) for v in row))
-                        parts.append("")
-                    book.close()
-                    text_view("\n".join(parts), mono=True)
-                elif ext in TD_TEXT_TYPES or a["mime"].startswith("text/"):
-                    for codec in ("utf-8-sig", "cp1250", "latin-1"):
-                        try:
-                            text = data.decode(codec)
-                            break
-                        except UnicodeDecodeError:
-                            continue
-                    text_view(text[:500000], mono=ext not in (".txt", ".md", ".eml"))
-                else:
-                    raise LookupError("no preview")
-            except LookupError:
-                td_label(area, "There is no preview for this kind of file.\nSave it (Save As...) to open it with its "
-                               "program.", justify="center", anchor="center").pack(expand=True)
-            except Exception as exc:
-                for child in area.winfo_children():
-                    child.destroy()
-                td_label(area, "The file could not be shown (%s: %s).\nSave it (Save As...) to open it with its "
-                               "program." % (type(exc).__name__, exc), justify="center", anchor="center",
-                         wraplength=600).pack(expand=True)
-
-        # ----- Setup > E-mail ---------------------------------------------------------------------------------
-        def mail_dialog(self):
-            m = self.store.mail_settings()
-            win, body = td_dialog(self.root, "E-mail of the support")
-            enabled = tk.IntVar(value=m["enabled"])
-            td_checkbox(body, "On: the e-mails of this mailbox become tickets, the requesters get e-mails back",
-                        enabled).grid(row=0, column=0, columnspan=2, sticky="w")
-            fields = {}
-
-            def field(group, row, label, key, width=30, secret=False):
-                td_label(group, label).grid(row=row, column=0, sticky="w", pady=1, padx=(0, 6))
-                entry = td_entry(group, width, str(m[key]))
-                if secret:
-                    entry.config(show="*")
-                entry.grid(row=row, column=1, sticky="w", pady=1)
-                fields[key] = entry
-            box = td_group(body, "The support mailbox")
-            box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-            field(box, 0, "Address:", "address", 34)
-            field(box, 1, "Name in the e-mails:", "display_name", 34)
-            incoming = td_group(body, "Incoming (IMAP)")
-            incoming.grid(row=2, column=0, sticky="nsew", pady=(6, 0), padx=(0, 6))
-            field(incoming, 0, "Server:", "imap_host", 26)
-            field(incoming, 1, "Port:", "imap_port", 6)
-            imap_ssl = tk.IntVar(value=m["imap_ssl"])
-            td_checkbox(incoming, "SSL (port 993)", imap_ssl).grid(row=2, column=1, sticky="w")
-            field(incoming, 3, "User:", "imap_user", 26)
-            field(incoming, 4, "Password:", "imap_password", 26, secret=True)
-            field(incoming, 5, "Folder:", "imap_folder", 16)
-            outgoing = td_group(body, "Outgoing (SMTP)")
-            outgoing.grid(row=2, column=1, sticky="nsew", pady=(6, 0))
-            field(outgoing, 0, "Server:", "smtp_host", 26)
-            field(outgoing, 1, "Port:", "smtp_port", 6)
-            td_label(outgoing, "Security:").grid(row=2, column=0, sticky="w")
-            security = TDCombo(outgoing, [("SSL (port 465)", "ssl"), ("STARTTLS (port 587)", "starttls"),
-                                          ("None (port 25)", "none")], m["smtp_security"], width=20)
-            security.grid(row=2, column=1, sticky="w", pady=1)
-            field(outgoing, 3, "User:", "smtp_user", 26)
-            field(outgoing, 4, "Password:", "smtp_password", 26, secret=True)
-            td_label(outgoing, "Empty user: the one of IMAP.", fg=TD_SHADOW).grid(row=5, column=1, sticky="w")
-            sending = td_group(body, "What is sent and how often")
-            sending.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-            flags = {}
-            for i, (key, text) in enumerate((("send_ack", "A confirmation with the ticket number for every new ticket"),
-                                             ("send_replies", "'Reply to requester' messages, with their files"),
-                                             ("send_resolved", "A message to the requester when the ticket is resolved"))):
-                flags[key] = tk.IntVar(value=m[key])
-                td_checkbox(sending, text, flags[key]).grid(row=i, column=0, columnspan=4, sticky="w")
-            td_label(sending, "New tickets also to (comma between addresses):").grid(row=3, column=0, sticky="w")
-            fields["notify"] = td_entry(sending, 40, m["notify"])
-            fields["notify"].grid(row=3, column=1, sticky="w", pady=1)
-            td_label(sending, "Read the mailbox every").grid(row=4, column=0, sticky="w")
-            interval = td_spin(sending, 1, 120, m["interval_minutes"] or 2, width=5)
-            interval.grid(row=4, column=1, sticky="w")
-            ack = td_group(body, "The confirmation ({name}, {code}, {title}, {signature} are filled in)")
-            ack.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-            frame, ack_text = td_text(ack, 70, 6, m["ack_text"] or TD_MAIL_ACK)
-            frame.pack(fill="x")
-            status = td_label(body, "Last check: %s%s" % (m["last_check"] or "never", ("\nLast error: " + m["last_error"])
-                                                          if m["last_error"] else ""), fg=TD_SHADOW, justify="left",
-                              wraplength=620)
-            status.grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
-
-            def values():
-                v = {key: entry.get().strip() for key, entry in fields.items()}
-                try:
-                    v["imap_port"] = int(v["imap_port"] or 993)
-                    v["smtp_port"] = int(v["smtp_port"] or 465)
-                    v["interval_minutes"] = max(1, int(float(interval.get())))
-                except ValueError:
-                    raise TDError("The ports and the minutes must be numbers.")
-                if "@" not in v["address"]:
-                    raise TDError("Write the address of the support mailbox (for example suport@muap.ro).")
-                v.update(enabled=enabled.get(), imap_ssl=imap_ssl.get(), smtp_security=security.get(),
-                         ack_text="" if ack_text.get("1.0", "end-1c").strip() == TD_MAIL_ACK.strip()
-                         else ack_text.get("1.0", "end-1c").strip())
-                v.update({key: var.get() for key, var in flags.items()})
-                v["imap_password"] = fields["imap_password"].get()
-                v["smtp_password"] = fields["smtp_password"].get()
-                return v
-
-            def test():
-                try:
-                    v = values()
-                except TDError as exc:
-                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
-                    return
-                if not v["imap_host"] and not v["smtp_host"]:
-                    messagebox.showwarning(TD_APP_NAME, "Write the IMAP and SMTP servers first.", parent=win)
-                    return
-                status.config(text="Testing the connection...", fg=TD_BLACK)
-
-                def answer(result):
-                    try:
-                        if win.winfo_exists():
-                            status.config(text=result.get("test") or "; ".join(result.get("errors", [])), fg=TD_BLACK)
-                    except tk.TclError:
-                        pass
-                if not self.mail_check(quiet=True, mode="test", settings=v, done=answer):
-                    status.config(text="The e-mail is being checked now: test again in a moment.")
-
-            def save():
-                try:
-                    v = values()
-                except TDError as exc:
-                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
-                    return
-                if v["enabled"] and not (v["imap_host"] and v["smtp_host"]):
-                    messagebox.showwarning(TD_APP_NAME, "To turn the e-mail on, write the IMAP and the SMTP server.",
-                                           parent=win)
-                    return
-                self.store.save_mail_settings(**v)
-                win.destroy()
-                self._mail_next = 0
-                self._mail_show()
-                self.app.status("E-mail settings saved." + (" The mailbox is read now." if v["enabled"] else ""))
-                if v["enabled"]:
-                    self.mail_check(quiet=True)
-            bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-            td_button(bar, "Test connection", test, width=14).pack(side="left", padx=2)
-            td_button(bar, "Save", save, width=10, bold=True).pack(side="right", padx=2)
-            td_button(bar, "Cancel", win.destroy, width=10).pack(side="right", padx=2)
-            win.bind("<Escape>", lambda e: win.destroy())
-            td_modal(win)
-            self.root.wait_window(win)
-
-    def ticket_desk_95_main():
-        root = tk.Tk()
-        TDApp(root)
-        root.mainloop()
-
-
-    if __name__ == "__main__":
-        ticket_desk_95_main()
 if tichetvar == 8796:
     bitpack_tool_tichetvar()
 
