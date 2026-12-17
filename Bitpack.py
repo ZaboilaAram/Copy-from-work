@@ -7263,6 +7263,34 @@ def setup_database_ALL():
         )
     ''')
     
+    # ----- Ticket System: attachments and the e-mail of the support (suport@muap.ro) ------------------------------
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, event_id INTEGER, name TEXT NOT NULL,
+        mime TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, added TEXT NOT NULL,
+        added_by TEXT NOT NULL DEFAULT '')''')
+    cursor.execute('''CREATE INDEX IF NOT EXISTS ticket_desk_attachments_ticket
+        ON ticket_desk_attachments (ticket_id, event_id)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_mail (
+        id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0,
+        address TEXT NOT NULL DEFAULT 'suport@muap.ro', display_name TEXT NOT NULL DEFAULT 'Bitpack Support',
+        imap_host TEXT NOT NULL DEFAULT '', imap_port INTEGER NOT NULL DEFAULT 993, imap_ssl INTEGER NOT NULL DEFAULT 1,
+        imap_user TEXT NOT NULL DEFAULT '', imap_password TEXT NOT NULL DEFAULT '',
+        imap_folder TEXT NOT NULL DEFAULT 'INBOX', smtp_host TEXT NOT NULL DEFAULT '',
+        smtp_port INTEGER NOT NULL DEFAULT 465, smtp_security TEXT NOT NULL DEFAULT 'ssl',
+        smtp_user TEXT NOT NULL DEFAULT '', smtp_password TEXT NOT NULL DEFAULT '',
+        interval_minutes INTEGER NOT NULL DEFAULT 2, send_ack INTEGER NOT NULL DEFAULT 1,
+        send_replies INTEGER NOT NULL DEFAULT 1, send_resolved INTEGER NOT NULL DEFAULT 1,
+        notify TEXT NOT NULL DEFAULT '', ack_text TEXT NOT NULL DEFAULT '', last_check TEXT NOT NULL DEFAULT '',
+        last_error TEXT NOT NULL DEFAULT '')''')
+    cursor.execute('''INSERT OR IGNORE INTO ticket_desk_mail (id) VALUES (1)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_mail_seen (
+        message_id TEXT PRIMARY KEY, ticket_id INTEGER, at TEXT NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_mail_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, event_id INTEGER, to_addr TEXT NOT NULL,
+        subject TEXT NOT NULL, body TEXT NOT NULL, attachment_ids TEXT NOT NULL DEFAULT '',
+        auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0,
+        error TEXT NOT NULL DEFAULT '')''')
+    
     # Tabel pentru Personal Storage - files
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_storage_files'")
     if cursor.fetchone() is None:
@@ -8716,6 +8744,34 @@ def setup_database_INSTANCE():
             last_view TEXT NOT NULL DEFAULT 'open'
         )
     ''')
+    
+    # ----- Ticket System: attachments and the e-mail of the support (suport@muap.ro) ------------------------------
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL, event_id INTEGER, name TEXT NOT NULL,
+        mime TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, added TEXT NOT NULL,
+        added_by TEXT NOT NULL DEFAULT '')''')
+    cursor.execute('''CREATE INDEX IF NOT EXISTS ticket_desk_attachments_ticket
+        ON ticket_desk_attachments (ticket_id, event_id)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_mail (
+        id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL DEFAULT 0,
+        address TEXT NOT NULL DEFAULT 'suport@muap.ro', display_name TEXT NOT NULL DEFAULT 'Bitpack Support',
+        imap_host TEXT NOT NULL DEFAULT '', imap_port INTEGER NOT NULL DEFAULT 993, imap_ssl INTEGER NOT NULL DEFAULT 1,
+        imap_user TEXT NOT NULL DEFAULT '', imap_password TEXT NOT NULL DEFAULT '',
+        imap_folder TEXT NOT NULL DEFAULT 'INBOX', smtp_host TEXT NOT NULL DEFAULT '',
+        smtp_port INTEGER NOT NULL DEFAULT 465, smtp_security TEXT NOT NULL DEFAULT 'ssl',
+        smtp_user TEXT NOT NULL DEFAULT '', smtp_password TEXT NOT NULL DEFAULT '',
+        interval_minutes INTEGER NOT NULL DEFAULT 2, send_ack INTEGER NOT NULL DEFAULT 1,
+        send_replies INTEGER NOT NULL DEFAULT 1, send_resolved INTEGER NOT NULL DEFAULT 1,
+        notify TEXT NOT NULL DEFAULT '', ack_text TEXT NOT NULL DEFAULT '', last_check TEXT NOT NULL DEFAULT '',
+        last_error TEXT NOT NULL DEFAULT '')''')
+    cursor.execute('''INSERT OR IGNORE INTO ticket_desk_mail (id) VALUES (1)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_mail_seen (
+        message_id TEXT PRIMARY KEY, ticket_id INTEGER, at TEXT NOT NULL)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_mail_outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, event_id INTEGER, to_addr TEXT NOT NULL,
+        subject TEXT NOT NULL, body TEXT NOT NULL, attachment_ids TEXT NOT NULL DEFAULT '',
+        auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0,
+        error TEXT NOT NULL DEFAULT '')''')
     
     # Tabel pentru Personal Storage - files
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_storage_files'")
@@ -138177,7 +138233,7 @@ def bitpack_tool_emailvariable():
     colorchooser = _W95_COLORCHOOSER
 
 
-    if emailvariable == 11002200:
+    if True:   # (was: if emailvariable == 11002200 - also when opened from Bitpack Desktop)
         import sqlite3
         import base64
         import io
@@ -139488,7 +139544,185 @@ def bitpack_tool_emailvariable():
                         msg = "Email marked as favorite!" if new_fav_status else "Email unmarked as favorite!"
                         messagebox.showinfo("Favorite", msg)
 
+            # ----- the messages of the Ticket System: a Windows 95 ticket card -----------------------------------
+            def _w95_ticket_card(self, email):
+                """Draws the card in the message pane when the message comes from the Ticket System. -> True if drawn"""
+                import re
+                found = re.search(r"\[T-(\d{1,7})\]", email.get("subject") or "")
+                if not found:
+                    return False
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    conn.row_factory = sqlite3.Row
+                    try:
+                        mail = conn.execute("SELECT address, display_name FROM ticket_desk_mail WHERE id = 1").fetchone()
+                        if mail is None or (email.get("from") or "").strip().lower() != mail["address"].lower():
+                            return False
+                        ticket = conn.execute(
+                            "SELECT t.*, ar.name AS area_name, ag.name AS agent_name, ct.name AS close_name FROM "
+                            "ticket_desk_tickets t LEFT JOIN ticket_desk_areas ar ON ar.id = t.area_id LEFT JOIN "
+                            "ticket_desk_agents ag ON ag.id = t.assignee_id LEFT JOIN ticket_desk_tags ct ON "
+                            "ct.id = t.close_tag_id WHERE t.id = ?", (int(found.group(1)),)).fetchone()
+                        files = conn.execute("SELECT COUNT(*) FROM ticket_desk_attachments WHERE ticket_id = ?",
+                                             (int(found.group(1)),)).fetchone()[0]
+                    finally:
+                        conn.close()
+                except sqlite3.Error:
+                    return False
+                if ticket is None:
+                    return False
+                width = max(420, min(640, self.email_body.winfo_width() - 40))
+                card = self._w95_ticket_card_widget(email, dict(ticket), dict(mail), files, width)
+                self._w95_card = card
+                self.email_body.window_create("1.0", window=card, padx=12, pady=12)
+                return True
+
+            def _w95_ticket_card_widget(self, email, t, mail, files, width):
+                FACE, SHADOW, LIGHT, NAVY, BLACK = "#c0c0c0", "#808080", "#ffffff", "#000080", "#000000"
+                FONT, FONT_B = ("MS Sans Serif", 8), ("MS Sans Serif", 8, "bold")
+                code = "T-%05d" % t["id"]
+                subject = email.get("subject") or ""
+                status = t["status"]
+                if "Received:" in subject:
+                    kind, headline = "received", "Your request was received"
+                elif "Resolved:" in subject:
+                    kind, headline = "resolved", "Your ticket was resolved"
+                elif "Reopened:" in subject:
+                    kind, headline = "reopened", "Your ticket is open again"
+                elif "New ticket:" in subject:
+                    kind, headline = "team", "A new ticket for the support"
+                else:
+                    kind, headline = "message", "A message about your ticket"
+                colours = {"New": "#808000", "Open": NAVY, "In progress": NAVY, "On hold": "#800080",
+                           "Resolved": "#008000", "Closed": SHADOW}
+                card = tk.Frame(self.email_body, bg=FACE, bd=2, relief="raised", width=width)
+                # the title bar
+                bar = tk.Frame(card, bg=NAVY)
+                bar.pack(fill="x", padx=1, pady=(1, 0))
+                icon = tk.Canvas(bar, width=16, height=16, bg=NAVY, highlightthickness=0)
+                icon.create_polygon(1, 4, 15, 4, 15, 7, 13, 8, 15, 9, 15, 12, 1, 12, 1, 9, 3, 8, 1, 7,
+                                    fill="#ffd000", outline=BLACK)
+                icon.create_line(7, 6, 13, 6, fill="#800000")
+                icon.create_line(6, 10, 12, 10, fill="#800000")
+                icon.pack(side="left", padx=(3, 4), pady=2)
+                tk.Label(bar, text="Bitpack Ticket System - %s" % code, font=FONT_B, bg=NAVY, fg=LIGHT).pack(
+                    side="left")
+                tk.Label(bar, text=mail["display_name"] or "Support", font=FONT, bg=NAVY, fg="#c0c0ff").pack(
+                    side="right", padx=6)
+                # what happened
+                head = tk.Frame(card, bg=FACE)
+                head.pack(fill="x", padx=10, pady=(10, 6))
+                big = tk.Canvas(head, width=34, height=34, bg=FACE, highlightthickness=0)
+                if kind == "resolved":
+                    big.create_oval(2, 2, 32, 32, fill="#00a000", outline="#004000", width=2)
+                    big.create_line(9, 17, 15, 24, 25, 10, fill=LIGHT, width=4)
+                elif kind == "received":
+                    big.create_rectangle(2, 8, 32, 28, fill=LIGHT, outline=BLACK)
+                    big.create_line(2, 8, 17, 19, 32, 8, fill=BLACK)
+                    big.create_oval(20, 1, 33, 14, fill="#00a000", outline="#004000")
+                    big.create_line(23, 8, 26, 11, 31, 4, fill=LIGHT, width=2)
+                else:
+                    big.create_oval(2, 2, 32, 32, fill=LIGHT, outline=BLACK)
+                    big.create_text(17, 17, text="i", fill="#0000ff", font=("Times New Roman", 17, "bold"))
+                big.pack(side="left", anchor="n", padx=(0, 10))
+                words = tk.Frame(head, bg=FACE)
+                words.pack(side="left", fill="x", expand=True)
+                tk.Label(words, text=headline, font=("MS Sans Serif", 10, "bold"), bg=FACE, fg=BLACK,
+                         anchor="w").pack(fill="x")
+                tk.Label(words, text="Ticket %s  -  %s" % (code, email.get("date") or ""), font=FONT, bg=FACE,
+                         fg=SHADOW, anchor="w").pack(fill="x")
+                # the path of the ticket
+                steps = ["Received", "In work", "Resolved", "Closed"]
+                reached = {"New": 0, "Open": 1, "In progress": 1, "On hold": 1, "Resolved": 2, "Closed": 3}.get(status, 0)
+                path = tk.Canvas(card, width=width - 24, height=44, bg=FACE, highlightthickness=0)
+                path.pack(padx=10, pady=(0, 6))
+                room = (width - 24) // len(steps)
+                for i, step in enumerate(steps):
+                    x0, x1 = i * room + 6, (i + 1) * room - 18
+                    done = i <= reached
+                    path.create_rectangle(x0 + 2, 6, x1 + 2, 30, fill=SHADOW, outline="")
+                    path.create_rectangle(x0, 4, x1, 28, fill=NAVY if done else LIGHT, outline=BLACK)
+                    text = step if not (i == 1 and status == "On hold") else "On hold"
+                    path.create_text((x0 + x1) // 2, 16, text=text, font=FONT_B if done else FONT,
+                                     fill=LIGHT if done else SHADOW)
+                    if i < len(steps) - 1:
+                        path.create_line(x1 + 2, 16, x1 + 16, 16, arrow="last", fill=NAVY if i < reached else SHADOW,
+                                         width=2)
+                path.create_text(6, 38, anchor="w", font=FONT, fill=SHADOW, text="Where the ticket is now")
+                # the details, as they are now
+                box = tk.Frame(card, bg=LIGHT, bd=2, relief="sunken")
+                box.pack(fill="x", padx=10, pady=(0, 6))
+                rows = [("Ticket", code), ("Title", t["title"]),
+                        ("Status", status + (" (%s)" % t["close_name"] if t.get("close_name") else "")),
+                        ("Priority", {1: "Critical", 2: "High", 3: "Normal", 4: "Low"}.get(t["priority"], "")),
+                        ("Area", t.get("area_name") or "decided by the support"),
+                        ("Assigned to", t.get("agent_name") or "the support queue"),
+                        ("Opened", (t["created"] or "")[:16]),
+                        ("Files", "%d with the ticket" % files if files else "none")]
+                for r, (name, value) in enumerate(rows):
+                    tk.Label(box, text=name + ":", font=FONT_B, bg=LIGHT, fg=BLACK, anchor="w").grid(
+                        row=r, column=0, sticky="w", padx=(8, 10), pady=1)
+                    label = tk.Label(box, text=value, font=FONT, bg=LIGHT, fg=BLACK, anchor="w", justify="left",
+                                     wraplength=width - 160)
+                    label.grid(row=r, column=1, sticky="w", pady=1)
+                    if name == "Status":
+                        label.config(bg=colours.get(status, NAVY), fg=LIGHT, font=FONT_B, padx=6)
+                # the text of the message
+                group = tk.LabelFrame(card, text=" Message ", font=FONT, bg=FACE, fg=BLACK, bd=2, relief="groove")
+                group.pack(fill="x", padx=10, pady=(0, 6))
+                body = (email.get("body") or "").strip()
+                tk.Label(group, text=body, font=("MS Sans Serif", 9), bg=FACE, fg=BLACK, justify="left", anchor="w",
+                         wraplength=width - 50).pack(fill="x", padx=8, pady=6)
+                # what next
+                hint = {"resolved": "Not solved? Reply to this message and keep %s in the subject: the ticket opens "
+                                    "again for the support." % code,
+                        "team": "Open the Ticket System to triage %s." % code}.get(
+                    kind, "To add details or files, use Reply and keep %s in the subject." % code)
+                foot = tk.Frame(card, bg=FACE)
+                foot.pack(fill="x", padx=10, pady=(0, 10))
+                tk.Label(foot, text=hint, font=FONT, bg="#ffffe0", fg=BLACK, bd=1, relief="solid", justify="left",
+                         anchor="w", wraplength=width - 40, padx=6, pady=3).pack(fill="x")
+                return card
+
+            def _w95_watch_mail(self):
+                """The open folder is read again when a message arrives (the Ticket System writes in the Inbox)."""
+                try:
+                    if not self.rootmailoutlook.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    try:
+                        now = conn.execute("SELECT COUNT(*), MAX(id) FROM emails").fetchone()
+                    finally:
+                        conn.close()
+                    if getattr(self, "_w95_seen", None) is not None and now != self._w95_seen:
+                        self._w95_reload()
+                    self._w95_seen = now
+                except sqlite3.Error:
+                    pass
+                try:
+                    self.rootmailoutlook.after(4000, self._w95_watch_mail)
+                except tk.TclError:
+                    pass
+
+            def _w95_reload(self):
+                """The folder read again; the message that was open stays open."""
+                shown = (self.current_email or {}).get("id") if getattr(self, "current_email", None) else None
+                self.load_emails_from_db(self.current_folder)
+                ids = [e.get("id") for e in self.emails]
+                if shown in ids:
+                    index = ids.index(shown)
+                    self.email_listbox.selection_clear(0, tk.END)
+                    self.email_listbox.selection_set(index)
+                    self.email_listbox.see(index)
+                    self.show_email_preview(index)
+
             def refresh_emails(self):
+                if not getattr(self, "_w95_watching", False):           # (the Inbox refreshes by itself)
+                    self._w95_watching = True
+                    self.rootmailoutlook.after(4000, self._w95_watch_mail)
                 self.email_listbox.delete(0, tk.END)
                 for i, email in enumerate(self.emails):
                     from_part = email["from"][:16].ljust(16)
@@ -139576,7 +139810,14 @@ def bitpack_tool_emailvariable():
 
                     self.email_body.config(state="normal")
                     self.email_body.delete(1.0, tk.END)
-                    self.email_body.insert(1.0, email['body'])
+                    if getattr(self, "_w95_card", None) is not None:       # (the card of the message before)
+                        try:
+                            self._w95_card.destroy()
+                        except tk.TclError:
+                            pass
+                        self._w95_card = None
+                    if not self._w95_ticket_card(email):
+                        self.email_body.insert(1.0, email['body'])
                     self.email_body.config(state="disabled")
 
             def view_attachment_by_index(self, index):
@@ -140468,7 +140709,8 @@ def bitpack_tool_emailvariable():
                     messagebox.showwarning("No Selection", "Please select an email to delete.")
 
             def send_receive(self):
-                messagebox.showinfo("Send/Receive", "Checking for new messages...")
+                """Send/Recv: the folder is read again (the Ticket System puts its messages in the Inbox)."""
+                self._w95_reload()
 
             def show_about(self):
                 about_text = """Bitpack Mail Express
@@ -247932,6 +248174,10 @@ def bitpack_tool_tichetvar():
     import traceback
     import tkinter as tk
     from tkinter import filedialog
+    import re
+    import time
+    import queue
+    import threading
 
     TD_APP_NAME = "Ticket System"
     TD_VERSION = "1.0"
@@ -247999,8 +248245,39 @@ def bitpack_tool_tichetvar():
         "sla_critical REAL NOT NULL DEFAULT 4, sla_high REAL NOT NULL DEFAULT 8, sla_normal REAL NOT NULL DEFAULT 24, "
         "sla_low REAL NOT NULL DEFAULT 72, hold_reasons TEXT NOT NULL DEFAULT '" + TD_DEFAULT_HOLD_REASONS + "', "
         "acting_as TEXT NOT NULL DEFAULT '', last_view TEXT NOT NULL DEFAULT 'open')",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_attachments (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "ticket_id INTEGER NOT NULL, event_id INTEGER, name TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '', "
+        "size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, added TEXT NOT NULL, added_by TEXT NOT NULL DEFAULT '')",
+        "CREATE INDEX IF NOT EXISTS ticket_desk_attachments_ticket ON ticket_desk_attachments (ticket_id, event_id)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_mail (id INTEGER PRIMARY KEY CHECK (id = 1), "
+        "enabled INTEGER NOT NULL DEFAULT 0, address TEXT NOT NULL DEFAULT 'suport@muap.ro', "
+        "display_name TEXT NOT NULL DEFAULT 'Bitpack Support', imap_host TEXT NOT NULL DEFAULT '', "
+        "imap_port INTEGER NOT NULL DEFAULT 993, imap_ssl INTEGER NOT NULL DEFAULT 1, imap_user TEXT NOT NULL DEFAULT '', "
+        "imap_password TEXT NOT NULL DEFAULT '', imap_folder TEXT NOT NULL DEFAULT 'INBOX', "
+        "smtp_host TEXT NOT NULL DEFAULT '', smtp_port INTEGER NOT NULL DEFAULT 465, "
+        "smtp_security TEXT NOT NULL DEFAULT 'ssl', smtp_user TEXT NOT NULL DEFAULT '', "
+        "smtp_password TEXT NOT NULL DEFAULT '', interval_minutes INTEGER NOT NULL DEFAULT 2, "
+        "send_ack INTEGER NOT NULL DEFAULT 1, send_replies INTEGER NOT NULL DEFAULT 1, "
+        "send_resolved INTEGER NOT NULL DEFAULT 1, notify TEXT NOT NULL DEFAULT '', ack_text TEXT NOT NULL DEFAULT '', "
+        "last_check TEXT NOT NULL DEFAULT '', last_error TEXT NOT NULL DEFAULT '')",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_mail_seen (message_id TEXT PRIMARY KEY, ticket_id INTEGER, "
+        "at TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_mail_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, "
+        "event_id INTEGER, to_addr TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, "
+        "attachment_ids TEXT NOT NULL DEFAULT '', auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, "
+        "sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')",
     ]
 
+    TD_MAX_FILE = 25 * 1024 * 1024                                       # the largest attachment (bytes)
+    TD_MAIL_ACK = ("Hello {name},\n\nWe received your request and registered it as ticket {code}:\n\"{title}\"\n\n"
+                   "We will answer you by e-mail. To add details or files, reply to this e-mail and keep {code} in "
+                   "the subject.\n\n{signature}")
+    TD_IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico")
+    TD_TEXT_TYPES = (".txt", ".log", ".csv", ".json", ".xml", ".md", ".ini", ".cfg", ".py", ".sql", ".bat", ".html",
+                     ".htm", ".eml")
+    TD_LOCAL_MAIL = "Bitpack Mail: "                                     # contact of a ticket from Bitpack Mail
+    TD_LOCAL_TEXT = (".txt", ".csv", ".log", ".json", ".xml", ".md", ".ini", ".cfg", ".py", ".sql", ".bat", ".html",
+                     ".htm", ".bo95", ".js", ".java", ".php", ".sh")
 
     class TDError(Exception):
         """An action that the rules do not allow; the message says why (shown to the user as it is)."""
@@ -248059,6 +248336,7 @@ def bitpack_tool_tichetvar():
                         self.conn.execute("INSERT INTO ticket_desk_tags (name, kind, color, sort_order) VALUES (?,?,?,?)",
                                           (name, kind, color, i))
                 self.conn.execute("INSERT OR IGNORE INTO ticket_desk_settings (id) VALUES (1)")
+                self.conn.execute("INSERT OR IGNORE INTO ticket_desk_mail (id) VALUES (1)")
 
         def now(self):
             return self.clock().replace(microsecond=0)
@@ -248271,6 +248549,114 @@ def bitpack_tool_tichetvar():
             return self.q("SELECT * FROM ticket_desk_events ORDER BY id")
 
 
+        # ----- attachments ------------------------------------------------------------------------------------
+        def add_attachment(self, ticket_id, event_id, name, data, added_by=""):
+            import mimetypes
+            name = os.path.basename(str(name or "file")) or "file"
+            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            return self.conn.execute("INSERT INTO ticket_desk_attachments (ticket_id, event_id, name, mime, size, data, "
+                                     "added, added_by) VALUES (?,?,?,?,?,?,?,?)",
+                                     (ticket_id, event_id, name, mime, len(data), sqlite3.Binary(data),
+                                      td_stamp(self.now()), added_by)).lastrowid
+
+        def attachments_by_event(self, ticket_id):
+            """{event_id: [attachment without its data]} of a ticket."""
+            result = {}
+            for r in self.q("SELECT id, event_id, name, mime, size, added, added_by FROM ticket_desk_attachments "
+                            "WHERE ticket_id = ? ORDER BY id", (ticket_id,)):
+                result.setdefault(r["event_id"], []).append(r)
+            return result
+
+        def attachment(self, attachment_id):
+            return self.one("SELECT * FROM ticket_desk_attachments WHERE id = ?", (attachment_id,))
+
+        # ----- e-mail -----------------------------------------------------------------------------------------
+        def mail_settings(self):
+            return self.one("SELECT * FROM ticket_desk_mail WHERE id = 1")
+
+        def save_mail_settings(self, **values):
+            cols = [k for k in values if k != "id"]
+            if cols:
+                with self.conn:
+                    self.conn.execute("UPDATE ticket_desk_mail SET %s WHERE id = 1" %
+                                      ", ".join("%s = ?" % c for c in cols), [values[c] for c in cols])
+
+        def outbox_add(self, ticket_id, event_id, to_addr, subject, body, attachment_ids=(), auto=False):
+            """An e-mail to send. To "bitpack:<name>" it is put at once in the Inbox of Bitpack Mail (no server)."""
+            with self.conn:
+                outbox_id = self.conn.execute(
+                    "INSERT INTO ticket_desk_mail_outbox (ticket_id, event_id, to_addr, subject, body, attachment_ids, "
+                    "auto, created) VALUES (?,?,?,?,?,?,?,?)",
+                    (ticket_id, event_id, to_addr, subject, body, ",".join(str(i) for i in attachment_ids), int(auto),
+                     td_stamp(self.now()))).lastrowid
+                if to_addr.startswith("bitpack:"):
+                    error = self.deliver_local(to_addr[8:], subject, body, attachment_ids)
+                    if error:
+                        self.conn.execute("UPDATE ticket_desk_mail_outbox SET tries = 10, error = ? WHERE id = ?",
+                                          (error, outbox_id))
+                    else:
+                        self.conn.execute("UPDATE ticket_desk_mail_outbox SET sent_at = ? WHERE id = ?",
+                                          (td_stamp(self.now()), outbox_id))
+
+        def deliver_local(self, to_name, subject, body, attachment_ids=()):
+            """Into the Inbox of Bitpack Mail (the tables emails / email_attachments of Mail Express). -> error or ''"""
+            import base64
+            tables = {r["name"] for r in self.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "emails" not in tables:
+                return "Bitpack Mail has no mailbox yet (open Mail Express once)"
+            m = self.mail_settings()
+            email_id = self.conn.execute(
+                "INSERT INTO emails (from_addr, to_addr, subject, date, body, folder) VALUES (?, ?, ?, ?, ?, 'Inbox')",
+                (m["address"], to_name or "Me", subject, dt.datetime.now().strftime("%a %m/%d/%Y %I:%M %p"),
+                 body)).lastrowid
+            if attachment_ids and "email_attachments" in tables:
+                for attachment_id in attachment_ids:
+                    a = self.attachment(attachment_id)
+                    if a is None:
+                        continue
+                    data = bytes(a["data"])
+                    content, binary = None, 1
+                    if os.path.splitext(a["name"])[1].lower() in TD_LOCAL_TEXT:
+                        try:
+                            content, binary = data.decode("utf-8"), 0
+                        except UnicodeDecodeError:
+                            content = None
+                    if content is None:
+                        content, binary = base64.b64encode(data).decode("ascii"), 1
+                    self.conn.execute("INSERT INTO email_attachments (email_id, file_name, file_content, is_binary) "
+                                      "VALUES (?, ?, ?, ?)", (email_id, a["name"], content, binary))
+            return ""
+
+        def outbox_pending(self):
+            return self.q("SELECT * FROM ticket_desk_mail_outbox WHERE sent_at IS NULL AND tries < 10 AND "
+                          "to_addr NOT LIKE 'bitpack:%' ORDER BY id")
+
+        def outbox_result(self, outbox_id, error=""):
+            with self.conn:
+                if error:
+                    self.conn.execute("UPDATE ticket_desk_mail_outbox SET tries = tries + 1, error = ? WHERE id = ?",
+                                      (error[:500], outbox_id))
+                else:
+                    self.conn.execute("UPDATE ticket_desk_mail_outbox SET sent_at = ?, error = '' WHERE id = ?",
+                                      (td_stamp(self.now()), outbox_id))
+
+        def outbox_by_event(self, ticket_id):
+            """{event_id: "sent" / "waiting" / "failed: ..."} for the messages that went by e-mail."""
+            result = {}
+            for r in self.q("SELECT event_id, sent_at, tries, error FROM ticket_desk_mail_outbox WHERE ticket_id = ? "
+                            "AND event_id IS NOT NULL", (ticket_id,)):
+                result[r["event_id"]] = ("sent" if r["sent_at"] else ("failed: " + r["error"]) if r["tries"] >= 10
+                                         else "waiting")
+            return result
+
+        def mail_seen(self, message_id):
+            return self.one("SELECT * FROM ticket_desk_mail_seen WHERE message_id = ?", (message_id,)) is not None
+
+        def mail_seen_add(self, message_id, ticket_id):
+            with self.conn:
+                self.conn.execute("INSERT OR REPLACE INTO ticket_desk_mail_seen (message_id, ticket_id, at) VALUES "
+                                  "(?,?,?)", (message_id, ticket_id, td_stamp(self.now())))
+
     # ───────────────────────────────────────── the workflow (one class: every rule in one place) ────────
     class TDDesk(object):
         """Every change to a ticket goes through here: the rules are checked, the ticket is updated and one event is
@@ -248293,11 +248679,11 @@ def bitpack_tool_tichetvar():
             area_a, agent_a = self._names(after)
             stage_b = td_stage(before["status"], before["level"]) if before else "logged"
             stage_a = td_stage(after["status"], after["level"])
-            self.store.conn.execute(
+            self.last_event = self.store.conn.execute(
                 "INSERT INTO ticket_desk_events (ticket_id, at, actor, kind, from_stage, to_stage, from_status, to_status, "
                 "from_agent, to_agent, from_area, to_area, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (ticket_id, td_stamp(when or self.store.now()), actor or self.actor(), kind, stage_b, stage_a,
-                 before["status"] if before else "", after["status"], agent_b, agent_a, area_b, area_a, note.strip()))
+                 before["status"] if before else "", after["status"], agent_b, agent_a, area_b, area_a, note.strip())).lastrowid
 
         def _update(self, ticket_id, kind, note="", actor=None, **changes):
             """Writes the changes and the event in one transaction (actor: who wrote it, if not the person acting)."""
@@ -248349,12 +248735,14 @@ def bitpack_tool_tichetvar():
             return int((self.store.now() - since).total_seconds()) if since else 0
 
         # ----- the actions -------------------------------------------------------------------------------
-        def create(self, title, requester, description="", contact="", priority=3, area_id=None, tag_ids=()):
+        def create(self, title, requester, description="", contact="", priority=3, area_id=None, tag_ids=(), files=(),
+                   actor=None):
             title, requester = (title or "").strip(), (requester or "").strip()
             if not title:
                 raise TDError("The ticket needs a title (what is the problem or the request?).")
             if not requester:
                 raise TDError("Write who asked for it (the requester).")
+            self.check_files(files)
             store = self.store
             now = td_stamp(store.now())
             with store.conn:
@@ -248364,8 +248752,10 @@ def bitpack_tool_tichetvar():
                     (title, description.strip(), requester, contact.strip(), area_id, int(priority), now, now)).lastrowid
                 for tag_id in tag_ids:
                     store.conn.execute("INSERT OR IGNORE INTO ticket_desk_ticket_tags VALUES (?,?)", (ticket_id, tag_id))
-                self._log(ticket_id, "logged", None, store.ticket(ticket_id), "Logged by %s for %s" % (self.actor(),
-                                                                                                       requester))
+                self._log(ticket_id, "logged", None, store.ticket(ticket_id), "Logged by %s for %s" % (
+                    actor or self.actor(), requester), actor=actor)
+                event_id = self.last_event
+            self.attach(ticket_id, event_id, files, actor or self.actor())
             return store.ticket(ticket_id)
 
         def triage(self, ticket_id, area_id, priority, tag_ids, level=None, assignee="auto", note=""):
@@ -248487,7 +248877,9 @@ def bitpack_tool_tichetvar():
                            resolved_at=td_stamp(self.store.now()))
             if t["status"] == "On hold":
                 changes.update(hold_reason="", hold_since=None, hold_seconds=t["hold_seconds"] + self._hold_end(t))
-            return self._update(ticket_id, "resolved", "%s: %s" % (tag["name"], resolution.strip()), **changes)
+            done = self._update(ticket_id, "resolved", "%s: %s" % (tag["name"], resolution.strip()), **changes)
+            self.mail_resolved(done, tag["name"], resolution.strip())
+            return done
 
         def close(self, ticket_id, note=""):
             t = self.store.ticket(ticket_id)
@@ -248509,18 +248901,124 @@ def bitpack_tool_tichetvar():
                                 close_tag_id=None, resolution="", resolved_at=None, closed_at=None,
                                 reopens=t["reopens"] + 1)
 
-        def add_message(self, ticket_id, kind, text):
-            """A message in the ticket's stream: an internal note, a reply to the requester, or what the requester
-            answered (written in the requester's name). The ticket does not move."""
+        # ----- files and e-mail ---------------------------------------------------------------------------
+        def check_files(self, files):
+            for name, data in files or ():
+                if len(data) > TD_MAX_FILE:
+                    raise TDError("%s has %s: files up to %d MB can be attached." % (
+                        os.path.basename(name), td_size(len(data)), TD_MAX_FILE // (1024 * 1024)))
+
+        def attach(self, ticket_id, event_id, files, who=""):
+            """Keeps the files with the ticket (in the database), with the event they came with. -> their ids"""
+            ids = []
+            if files:
+                with self.store.conn:
+                    for name, data in files:
+                        ids.append(self.store.add_attachment(ticket_id, event_id, name, data, who))
+            return ids
+
+        def mail_on(self, flag=None, local=False):
+            """The e-mail settings when this kind of e-mail is to be sent, else None. Bitpack Mail needs no server:
+            it works also with the e-mail of the server off."""
+            m = self.store.mail_settings()
+            if not m or (not local and not m["enabled"]):
+                return None
+            if flag and not m[flag]:
+                return None
+            return m
+
+        def target_of(self, t):
+            """Where the e-mails of a ticket go: "bitpack:<name>" (Bitpack Mail) or the requester's address."""
+            contact = t["contact"] or ""
+            if contact.startswith(TD_LOCAL_MAIL):
+                return "bitpack:" + (contact[len(TD_LOCAL_MAIL):].strip() or "Me")
+            return self.address_of(t)
+
+        @staticmethod
+        def address_of(t):
+            """The e-mail address of the requester (from the contact, else the requester field)."""
+            for text in (t["contact"], t["requester"]):
+                found = re.search(r"[\w.+'-]+@[\w-]+(\.[\w-]+)+", text or "")
+                if found:
+                    return found.group(0)
+            return ""
+
+        def mail_ack(self, t):
+            to = self.target_of(t)
+            m = self.mail_on("send_ack", local=to.startswith("bitpack:"))
+            if m is None or not to or to.lower() == m["address"].lower():
+                return
+            text = (m["ack_text"] or TD_MAIL_ACK)
+            values = {"name": t["requester"], "requester": t["requester"], "code": td_code(t["id"]),
+                      "title": t["title"], "signature": m["display_name"]}
+            for key, value in values.items():
+                text = text.replace("{%s}" % key, value)
+            self.store.outbox_add(t["id"], None, to, "[%s] Received: %s" % (td_code(t["id"]), t["title"]), text,
+                                  auto=True)
+
+        def mail_team(self, t):
+            m = self.mail_on()
+            if m is None or not m["notify"].strip():
+                return
+            text = ("New ticket %s from %s:\n\n%s\n\n%s\n\n- Bitpack Ticket System" % (
+                td_code(t["id"]), t["requester"], t["title"], t["description"][:4000]))
+            self.store.outbox_add(t["id"], None, m["notify"], "[%s] New ticket: %s" % (td_code(t["id"]), t["title"]),
+                                  text, auto=True)
+
+        def mail_reply(self, t, event_id, text, attachment_ids):
+            to = self.target_of(t)
+            m = self.mail_on("send_replies", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return False
+            body = "%s\n\n--\n%s\nTicket %s: reply to this e-mail to answer (keep %s in the subject)." % (
+                text, m["display_name"], td_code(t["id"]), td_code(t["id"]))
+            self.store.outbox_add(t["id"], event_id, to, "[%s] %s" % (td_code(t["id"]), t["title"]), body,
+                                  attachment_ids)
+            return True
+
+        def mail_reopened(self, t):
+            to = self.target_of(t)
+            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return
+            body = ("Hello %s,\n\nYour answer was added to ticket %s \"%s\" and the ticket is open again: the support "
+                    "will look at it.\n\n%s" % (t["requester"], td_code(t["id"]), t["title"], m["display_name"]))
+            self.store.outbox_add(t["id"], None, to, "[%s] Reopened: %s" % (td_code(t["id"]), t["title"]), body,
+                                  auto=True)
+
+        def mail_resolved(self, t, tag_name, resolution):
+            to = self.target_of(t)
+            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return
+            body = ("Hello %s,\n\nYour ticket %s \"%s\" was resolved (%s).\n\nWhat was done:\n%s\n\nIf the problem is "
+                    "still there, reply to this e-mail and keep %s in the subject.\n\n%s" % (
+                        t["requester"], td_code(t["id"]), t["title"], tag_name, resolution, td_code(t["id"]),
+                        m["display_name"]))
+            self.store.outbox_add(t["id"], self.last_event, to, "[%s] Resolved: %s" % (td_code(t["id"]), t["title"]),
+                                  body, auto=True)
+
+        def add_message(self, ticket_id, kind, text, files=(), mail=True):
+            """A message in the ticket's stream: an internal note, a reply to the requester (also sent by e-mail when
+            the e-mail is on), or what the requester answered (written in the requester's name), with its files.
+            The ticket does not move."""
             if kind not in TD_MESSAGE_KINDS:
                 raise TDError("Unknown kind of message.")
-            if not (text or "").strip():
-                raise TDError("Write the message first.")
+            if not (text or "").strip() and not files:
+                raise TDError("Write the message first (or attach a file).")
             t = self.store.ticket(ticket_id)
             if t["status"] == "Closed":
                 raise TDError("The ticket is closed: reopen it to write in it.")
-            changes = {}
-            return self._update(ticket_id, kind, text, actor=t["requester"] if kind == "from requester" else None, **changes)
+            self.check_files(files)
+            if not (text or "").strip():
+                text = "(%d file(s) attached)" % len(files)
+            who = t["requester"] if kind == "from requester" else None
+            done = self._update(ticket_id, kind, text, actor=who)
+            event_id = self.last_event
+            ids = self.attach(ticket_id, event_id, files, who or self.actor())
+            if kind == "to requester" and mail:
+                self.mail_reply(done, event_id, text.strip(), ids)
+            return done
 
         def add_note(self, ticket_id, note):
             return self.add_message(ticket_id, "note", note)
@@ -248721,6 +249219,354 @@ def bitpack_tool_tichetvar():
                 "sent_back": sum(1 for t in open_t if t["returns"]), "reassigned": sum(1 for t in open_t if t["reassignments"]),
                 "reopened": sum(1 for t in open_t if t["reopens"]), "days": days}
 
+
+    # ───────────────────────────────────────── e-mail: the support mailbox ──────────────────────────────
+    def td_size(n):
+        return "%d B" % n if n < 1024 else ("%.0f KB" % (n / 1024.0) if n < 1024 * 1024 else "%.1f MB" % (n / 1048576.0))
+
+
+    def td_html_text(html):
+        """The text of an HTML e-mail (paragraphs and line breaks kept, scripts and styles left out)."""
+        from html.parser import HTMLParser
+
+        class Reader(HTMLParser):
+            def __init__(self):
+                HTMLParser.__init__(self)
+                self.parts, self.skip = [], 0
+
+            def handle_starttag(self, tag, attrs):
+                if tag in ("script", "style", "head"):
+                    self.skip += 1
+                elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "table"):
+                    self.parts.append("\n")
+
+            def handle_endtag(self, tag):
+                if tag in ("script", "style", "head") and self.skip:
+                    self.skip -= 1
+                elif tag in ("p", "div", "tr", "table"):
+                    self.parts.append("\n")
+
+            def handle_data(self, data):
+                if not self.skip:
+                    self.parts.append(data)
+        reader = Reader()
+        try:
+            reader.feed(html)
+        except Exception:
+            return re.sub(r"<[^>]+>", " ", html)
+        text = "".join(reader.parts).replace("\xa0", " ")
+        return re.sub(r"\n\s*\n\s*\n+", "\n\n", text).strip()
+
+
+    def td_mail_text(msg):
+        body = msg.get_body(preferencelist=("plain", "html"))
+        if body is None:
+            return body, ""
+        try:
+            content = body.get_content()
+        except (LookupError, ValueError):
+            content = (body.get_payload(decode=True) or b"").decode("utf-8", "replace")
+        if body.get_content_type() == "text/html":
+            content = td_html_text(content)
+        return body, content.replace("\r\n", "\n").strip()[:20000]
+
+
+    def td_mail_files(msg, body):
+        """[(name, bytes)] of the e-mail's attachments and pictures; [names] of the ones too large."""
+        files, too_large, number = [], [], 0
+        for part in msg.walk():
+            if part.is_multipart() or part is body:
+                continue
+            name = part.get_filename()
+            if not name and part.get_content_disposition() != "attachment" and part.get_content_maintype() != "image":
+                continue
+            number += 1
+            data = part.get_payload(decode=True) or b""
+            name = os.path.basename(name or "picture%d.%s" % (number, part.get_content_subtype() or "bin"))
+            if len(data) > TD_MAX_FILE:
+                too_large.append("%s (%s)" % (name, td_size(len(data))))
+                continue
+            if data:
+                files.append((name, data))
+        return files, too_large
+
+
+    def td_strip_quote(text):
+        """A reply without the quoted e-mail under it."""
+        lines = text.split("\n")
+        for i, line in enumerate(lines):
+            s = line.strip()
+            if re.match(r"^(On .+wrote:|Pe .+a scris:|În .+a scris:|-+ ?Original Message ?-+|-+ ?Mesaj original ?-+|"
+                        r"From: .+|De la: .+|_{10,})$", s, re.I) and i > 0:
+                return "\n".join(lines[:i]).strip()
+        kept = [line for line in lines if not line.startswith(">")]
+        return "\n".join(kept).strip()
+
+
+    def td_is_automatic(msg, sender):
+        """An automatic e-mail (out of office, delivery failure, a list): it gets no confirmation back."""
+        if str(msg.get("Auto-Submitted", "no")).lower() not in ("", "no"):
+            return True
+        if str(msg.get("Precedence", "")).lower() in ("bulk", "junk", "list") or msg.get("List-Id"):
+            return True
+        if msg.get("X-Autoreply") or msg.get("X-Autorespond"):
+            return True
+        return bool(re.match(r"^(mailer-daemon|postmaster|no-?reply|do-?not-?reply)@", sender or "", re.I))
+
+
+    def td_mail_import(store, desk, m, raw):
+        """One e-mail of the mailbox: a reply to a ticket ([T-00012] in its subject) or a new ticket.
+        -> "new" / "reply" / "skipped" / "seen" """
+        import email
+        import email.policy
+        import hashlib
+        from email.utils import parseaddr, formataddr
+        msg = email.message_from_bytes(raw, policy=email.policy.default)
+        message_id = str(msg.get("Message-ID", "")).strip() or "sha1:" + hashlib.sha1(raw).hexdigest()
+        if store.mail_seen(message_id):
+            return "seen"
+        name, sender = parseaddr(str(msg.get("From", "")))
+        if not sender or sender.lower() == m["address"].lower() or td_is_automatic(msg, sender):
+            store.mail_seen_add(message_id, None)                     # (out of office, delivery failure, a list)
+            return "skipped"
+        subject = " ".join(str(msg.get("Subject", "")).split()) or "(no subject)"
+        body, text = td_mail_text(msg)
+        files, too_large = td_mail_files(msg, body)
+        if too_large:
+            text += "\n\n[Not kept, too large: %s]" % ", ".join(too_large)
+        name = name or sender
+        contact = formataddr((name, sender)) if name != sender else sender
+        return td_ticket_from_mail(store, desk, m, message_id, name, contact, subject, text, files)
+
+
+    def td_ticket_from_mail(store, desk, m, message_id, name, contact, subject, text, files):
+        """A message to the support: an answer to a ticket ([T-00012] in its subject) or a new ticket. -> "new" /
+        "reply" """
+        found = re.search(r"\bT-(\d{1,7})\b", subject)
+        ticket = store.ticket(int(found.group(1))) if found else None
+        if ticket is not None and ticket["status"] != "Closed":
+            answer = td_strip_quote(text) or text
+            desk.add_message(ticket["id"], "from requester", answer or "(no text)", files, mail=False)
+            if ticket["status"] == "On hold":
+                desk.resume(ticket["id"], "The requester answered by e-mail")
+            elif ticket["status"] == "Resolved":                    # not solved after all: back to the support
+                desk.reopen(ticket["id"], "The requester answered after the resolution: %s" % (
+                    answer[:300] or "(no text)"))
+                desk.mail_reopened(store.ticket(ticket["id"]))
+            store.mail_seen_add(message_id, ticket["id"])
+            return "reopened" if ticket["status"] == "Resolved" else "reply"
+        title = re.sub(r"^\s*((re|fw|fwd|tr|aw)\s*:\s*)+", "", subject, flags=re.I).strip() or subject
+        if ticket is not None:                                          # a closed ticket: a new one, linked to it
+            text = "Follow-up of %s (closed).\n\n%s" % (td_code(ticket["id"]), text)
+        desk.check_files(files)
+        t = desk.create(title[:200], name, text, contact, files=files, actor="E-mail")
+        desk.mail_ack(t)
+        desk.mail_team(t)
+        store.mail_seen_add(message_id, t["id"])
+        return "new"
+
+
+    def td_local_mail(store, desk):
+        """The messages written in Bitpack Mail (Mail Express) to the support address, not taken yet: tickets or
+        answers. Only the database: no server, quick (it runs in the window's loop). -> {"new": n, "replies": n}"""
+        import base64
+        import getpass
+        result = {"new": 0, "replies": 0}
+        m = store.mail_settings()
+        if not m or "@" not in (m["address"] or ""):
+            return result
+        tables = {r["name"] for r in store.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "emails" not in tables:
+            return result
+        rows = store.q("SELECT id, from_addr, to_addr, subject, body FROM emails WHERE folder = 'Sent Items' AND "
+                       "lower(to_addr) LIKE ? ORDER BY id", ("%" + m["address"].lower() + "%",))
+        for row in rows:
+            message_id = "bitpack-mail:%d" % row["id"]
+            if store.mail_seen(message_id):
+                continue
+            files = []
+            if "email_attachments" in tables:
+                for a in store.q("SELECT file_name, file_content, is_binary FROM email_attachments WHERE email_id = ? "
+                                 "ORDER BY id", (row["id"],)):
+                    content = a["file_content"] or ""
+                    try:
+                        data = base64.b64decode(content) if a["is_binary"] else content.encode("utf-8")
+                    except (ValueError, TypeError):
+                        data = content.encode("utf-8")
+                    if len(data) <= TD_MAX_FILE:
+                        files.append((a["file_name"] or "file", data))
+            sender = (row["from_addr"] or "Me").strip()
+            try:
+                name = getpass.getuser() if sender.lower() == "me" else sender
+            except Exception:
+                name = sender
+            subject = " ".join((row["subject"] or "").split()) or "(no subject)"
+            try:
+                done = td_ticket_from_mail(store, desk, m, message_id, name, TD_LOCAL_MAIL + sender, subject,
+                                           (row["body"] or "").strip(), files)
+            except TDError:
+                store.mail_seen_add(message_id, None)
+                continue
+            result["new" if done == "new" else "replies"] += 1
+            seen = store.one("SELECT ticket_id FROM ticket_desk_mail_seen WHERE message_id = ?", (message_id,))
+            if seen and seen["ticket_id"]:
+                result.setdefault("tickets", []).append((done, seen["ticket_id"]))
+        return result
+
+
+    def td_imap_open(m):
+        import imaplib
+        if m["imap_ssl"]:
+            box = imaplib.IMAP4_SSL(m["imap_host"], int(m["imap_port"] or 993), timeout=30)
+        else:
+            box = imaplib.IMAP4(m["imap_host"], int(m["imap_port"] or 143), timeout=30)
+            try:
+                box.starttls()
+            except Exception:
+                pass
+        box.login(m["imap_user"] or m["address"], m["imap_password"])
+        typ, _data = box.select(m["imap_folder"] or "INBOX")
+        if typ != "OK":
+            box.logout()
+            raise RuntimeError("the folder %s was not found in the mailbox" % (m["imap_folder"] or "INBOX"))
+        return box
+
+
+    def td_smtp_open(m):
+        import smtplib
+        import ssl
+        port = int(m["smtp_port"] or 465)
+        if m["smtp_security"] == "ssl":
+            server = smtplib.SMTP_SSL(m["smtp_host"], port, timeout=30, context=ssl.create_default_context())
+        else:
+            server = smtplib.SMTP(m["smtp_host"], port, timeout=30)
+            if m["smtp_security"] == "starttls":
+                server.ehlo()
+                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+        if m["smtp_user"] or m["smtp_password"]:
+            server.login(m["smtp_user"] or m["imap_user"] or m["address"], m["smtp_password"])
+        return server
+
+
+    def td_mail_build(store, m, row):
+        import mimetypes
+        from email.message import EmailMessage
+        from email.utils import formataddr, formatdate, make_msgid
+        msg = EmailMessage()
+        msg["From"] = formataddr((m["display_name"], m["address"]))
+        msg["To"] = row["to_addr"]
+        msg["Subject"] = row["subject"]
+        msg["Date"] = formatdate(localtime=True)
+        msg["Message-ID"] = make_msgid(domain=m["address"].split("@")[-1] or None)
+        if row["auto"]:
+            msg["Auto-Submitted"] = "auto-replied"
+        if row["ticket_id"]:
+            msg["X-Bitpack-Ticket"] = td_code(row["ticket_id"])
+        msg.set_content(row["body"])
+        for attachment_id in [int(i) for i in row["attachment_ids"].split(",") if i.strip()]:
+            a = store.attachment(attachment_id)
+            if a is None:
+                continue
+            kind = (mimetypes.guess_type(a["name"])[0] or "application/octet-stream").split("/", 1)
+            msg.add_attachment(bytes(a["data"]), maintype=kind[0], subtype=kind[1], filename=a["name"])
+        return msg
+
+
+    def td_mail_cycle(db_path, mode="cycle", settings=None):
+        """One pass on the support mailbox: the new e-mails become tickets or messages, then the e-mails waiting
+        in the outbox are sent. Runs in its own thread with its own connection; it never touches a window."""
+        if mode == "test":
+            m = settings
+            lines = []
+            try:
+                box = td_imap_open(m)
+                typ, data = box.search(None, "UNSEEN")
+                box.logout()
+                lines.append("Incoming (IMAP): connected, %d unread e-mail(s) in %s." % (
+                    len(data[0].split()) if typ == "OK" and data and data[0] else 0, m["imap_folder"] or "INBOX"))
+            except Exception as exc:
+                lines.append("Incoming (IMAP): %s" % (exc or type(exc).__name__))
+            try:
+                server = td_smtp_open(m)
+                server.quit()
+                lines.append("Outgoing (SMTP): connected and logged in.")
+            except Exception as exc:
+                lines.append("Outgoing (SMTP): %s" % (exc or type(exc).__name__))
+            return {"test": "\n".join(lines)}
+        store = TDStore(db_path)
+        result = {"new": 0, "replies": 0, "sent": 0, "failed": 0, "errors": []}
+        try:
+            m = store.mail_settings()
+            if not m or not m["enabled"]:
+                result["off"] = True
+                return result
+            desk = TDDesk(store)
+            if m["imap_host"] and mode == "cycle":
+                try:
+                    box = td_imap_open(m)
+                    try:
+                        typ, data = box.search(None, "UNSEEN")
+                        for number in (data[0].split() if typ == "OK" and data and data[0] else [])[:50]:
+                            typ, parts = box.fetch(number, "(BODY.PEEK[])")
+                            raw = next((p[1] for p in parts or () if isinstance(p, tuple)), None)
+                            if raw is None:
+                                continue
+                            try:
+                                done = td_mail_import(store, desk, m, raw)
+                            except TDError as exc:
+                                result["errors"].append("an e-mail was not imported: %s" % exc)
+                                continue
+                            box.store(number, "+FLAGS", "\\Seen")
+                            if done == "skipped":
+                                result["skipped"] = result.get("skipped", 0) + 1
+                            elif done == "new":
+                                result["new"] += 1
+                            elif done in ("reply", "reopened"):
+                                result["replies"] += 1
+                    finally:
+                        try:
+                            box.logout()
+                        except Exception:
+                            pass
+                except Exception as exc:
+                    result["errors"].append("IMAP: %s" % (exc or type(exc).__name__))
+            pending = store.outbox_pending()
+            if pending and m["smtp_host"]:
+                try:
+                    server = td_smtp_open(m)
+                except Exception as exc:
+                    server = None
+                    result["errors"].append("SMTP: %s" % (exc or type(exc).__name__))
+                if server is not None:
+                    for row in pending:
+                        try:
+                            server.send_message(td_mail_build(store, m, row))
+                            store.outbox_result(row["id"])
+                            result["sent"] += 1
+                        except Exception as exc:
+                            store.outbox_result(row["id"], str(exc) or type(exc).__name__)
+                            result["failed"] += 1
+                    try:
+                        server.quit()
+                    except Exception:
+                        pass
+            elif pending:
+                result["errors"].append("SMTP: no server set, %d e-mail(s) wait" % len(pending))
+            result["waiting"] = len(store.outbox_pending())
+            store.save_mail_settings(last_check=td_stamp(store.now()), last_error="; ".join(result["errors"])[:500])
+            return result
+        finally:
+            store.close()
+
+
+    def td_mail_worker(db_path, mode, out_queue, settings=None):
+        """The thread of the e-mail: its result goes into the queue, the window reads it (no widget here)."""
+        try:
+            result = td_mail_cycle(db_path, mode, settings)
+        except Exception as exc:
+            result = {"errors": ["%s: %s" % (type(exc).__name__, exc)]}
+        out_queue.put(result)
 
     # ───────────────────────────────────────── export ───────────────────────────────────────────────────
     def td_export_xlsx(store, path, tickets):
@@ -249125,17 +249971,21 @@ def bitpack_tool_tichetvar():
             self.build_body()
             self.st_count = self.app.status_field("", 18)
             self.st_levels = self.app.status_field("", 24)
+            self.st_mail = self.app.status_field("", 30)
+            self.st_mail.bind("<Double-Button-1>", lambda e: self.mail_check_now())
             root.bind("<Control-n>", lambda e: self.new_ticket())
             root.bind("<Control-N>", lambda e: self.new_ticket())
             root.bind("<F5>", lambda e: self.reload())
             root.bind("<Control-f>", lambda e: (self.search.focus_set(), "break")[1])
             self.reload()
             self._tick()
+            self._mail_start()
 
         # ═════════════════════════════════════ building ══════════════════════════════════════════════════
         def build_menus(self):
             a = self.app
             a.add_menu("File", [("New ticket...", "Ctrl+N", self.new_ticket), None,
+                                ("Check e-mail now", "", self.mail_check_now), None,
                                 ("Export list to Excel...", "", self.export), None, ("Exit", "", self.on_close)])
             self.ticket_menu = a.add_menu("Ticket", [(label, "", lambda k=key: self.do(k)) for key, label in self.ACTIONS])
             a.add_menu("View", [("Flow of the ticket", "", lambda: self.set_tab("flow")),
@@ -249145,8 +249995,10 @@ def bitpack_tool_tichetvar():
                                 ("Refresh", "F5", self.reload)])
             a.add_menu("Setup", [("Areas and responsible people...", "", self.areas_dialog),
                                  ("People...", "", self.people_dialog), ("Tags...", "", self.tags_dialog), None,
-                                 ("Support levels and rules...", "", self.rules_dialog)])
-            a.add_menu("Help", [("How a ticket moves", "", self.help_flow), ("About", "", self.about)])
+                                 ("Support levels and rules...", "", self.rules_dialog), None,
+                                 ("E-mail...", "", self.mail_dialog)])
+            a.add_menu("Help", [("How a ticket moves", "", self.help_flow),
+                                ("E-mail and attachments", "", self.help_mail), ("About", "", self.about)])
 
         def build_toolbar(self):
             bar = tk.Frame(self.app.body, bg=TD_FACE, bd=1, relief="raised")
@@ -249272,7 +250124,13 @@ def bitpack_tool_tichetvar():
             self.then_suspend = tk.IntVar(value=0)
             self.suspend_check = td_checkbox(kinds, "then suspend it: waiting for the requester", self.then_suspend)
             self.suspend_check.pack(side="left", padx=(8, 0))
-            row = tk.Frame(compose, bg=TD_FACE)
+            self.pending_files = []
+            self._thumb_cache = {}
+            self.pending_frame = tk.Frame(compose, bg=TD_FACE)
+            self.pending_label = td_label(self.pending_frame, "", fg=TD_NAVY)
+            self.pending_label.pack(side="left", fill="x", expand=True)
+            td_button(self.pending_frame, "Remove the files", self.clear_pending).pack(side="right")
+            row = self.compose_row = tk.Frame(compose, bg=TD_FACE)
             row.pack(fill="x", padx=4, pady=(2, 4))
             box, self.compose = td_text(row, 60, 3)
             box.pack(side="left", fill="x", expand=True)
@@ -249280,6 +250138,8 @@ def bitpack_tool_tichetvar():
             side.pack(side="left", fill="y", padx=(6, 0))
             self.post_button = td_button(side, "Post", self.post_message, width=10, bold=True)
             self.post_button.pack(anchor="n")
+            self.attach_button = td_button(side, "Attach...", self.attach_files, width=10)
+            self.attach_button.pack(anchor="n", pady=(3, 0))
             self.compose_hint = td_label(side, "Ctrl+Enter", fg=TD_SHADOW)
             self.compose_hint.pack(anchor="n", pady=(4, 0))
             self.compose.bind("<Control-Return>", lambda e: (self.post_message(), "break")[1])
@@ -249883,25 +250743,35 @@ def bitpack_tool_tichetvar():
                            "closed")
 
         def stream_entries(self, t):
-            """[(kind, side, who, at, label, text, colours)] - 'msg' entries are boxes, 'move' entries are lines."""
+            """[(kind, side, who, at, label, text, colours, event id)] - 'msg' entries are boxes, 'move' entries are
+            lines."""
+            events = self.store.events(t["id"])
+            logged = next((e["id"] for e in events if e["kind"] == "logged"), None)
+            mailed = self.store.outbox_by_event(t["id"])
             entries = [("msg", "left", "%s (requester)" % t["requester"], td_parse(t["created"]), "the request",
-                        t["title"] + (("\n\n" + t["description"]) if t["description"] else ""), ("#ffffff", TD_SHADOW))]
-            for e in self.store.events(t["id"]):
+                        t["title"] + (("\n\n" + t["description"]) if t["description"] else ""), ("#ffffff", TD_SHADOW),
+                        logged)]
+            for e in events:
                 k = e["kind"]
                 at = td_parse(e["at"])
                 if k in TD_MESSAGE_KINDS:
                     side = {"from requester": "left", "to requester": "right", "note": "middle"}[k]
                     who = e["actor"] + (" (requester)" if k == "from requester" else "")
-                    entries.append(("msg", side, who, at, TD_MESSAGE_KINDS[k].lower(), e["note"], self.STREAM_COLOURS[k]))
+                    label = TD_MESSAGE_KINDS[k].lower()
+                    if e["id"] in mailed:
+                        label += {"sent": " - e-mailed", "waiting": " - e-mail waiting"}.get(
+                            mailed[e["id"]], " - e-mail failed")
+                    entries.append(("msg", side, who, at, label, e["note"], self.STREAM_COLOURS[k], e["id"]))
                 elif k == "logged":
                     continue
                 elif k in self.MOVES_WITH_TEXT and e["note"]:
                     kind = self.edge_kind(e["from_stage"], e["to_stage"]) if e["from_stage"] != e["to_stage"] else "loop"
                     colour = TD_EDGE_COLOURS.get(kind, "#008080")
-                    entries.append(("reason", "right", e["actor"], at, self.step_text(e), e["note"], ("#f0f0f0", colour)))
+                    entries.append(("reason", "right", e["actor"], at, self.step_text(e), e["note"], ("#f0f0f0", colour),
+                                    e["id"]))
                 else:
                     entries.append(("move", "", e["actor"], at, self.step_text(e),
-                                    e["note"] if k in ("triaged", "suspended", "resumed") else "", None))
+                                    e["note"] if k in ("triaged", "suspended", "resumed") else "", None, e["id"]))
             return entries
 
         def draw_stream(self):
@@ -249911,20 +250781,24 @@ def bitpack_tool_tichetvar():
             state = c.yview()
             c.delete("all")
             self.stream_items = {}
+            self.stream_files = {}
             t = self.store.ticket(self.current) if self.current else None
             if t is None:
                 self.stream_info.config(text="")
                 return
             width = max(480, c.winfo_width())
             entries = self.stream_entries(t)
+            files = self.store.attachments_by_event(t["id"])
             messages = sum(1 for e in entries if e[0] == "msg") - 1
             reasons = sum(1 for e in entries if e[0] == "reason")
-            self.stream_info.config(text="%d message(s)%s" % (messages, (", %d written with the moves" % reasons)
-                                                              if reasons else ""))
+            count = sum(len(v) for v in files.values())
+            self.stream_info.config(text="%d message(s)%s%s" % (messages, (", %d written with the moves" % reasons)
+                                                                if reasons else "", (", %d file(s)" % count) if count
+                                                                else ""))
             bubble_max = int(min(600, width * 0.68))
             font_b = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1], weight="bold")
             y, day = 10, None
-            for kind, side, who, at, label, text, colours in entries:
+            for kind, side, who, at, label, text, colours, event_id in entries:
                 if kind in ("move", "reason") and not self.show_moves.get():
                     continue                                             # only the conversation
                 if at.date() != day:                                     # a line for each new day
@@ -249947,11 +250821,13 @@ def bitpack_tool_tichetvar():
                     continue
                 fill, edge = colours
                 pad = 8
+                attached = files.get(event_id, []) if kind == "msg" else []
+                places, files_h, files_w = self.attachment_layout(attached, bubble_max - 2 * pad - 4)
                 body = c.create_text(0, 0, text=text, font=TD_FONT, width=bubble_max - 2 * pad, anchor="nw")
                 head_who = c.create_text(0, 0, text=who, font=TD_FONT_B, anchor="nw", fill=TD_BLACK)
                 head_rest = c.create_text(0, 0, text="   %s   %s" % (at.strftime("%H:%M"), label), font=TD_FONT,
                                           anchor="nw", fill=edge if edge != TD_SHADOW else TD_SHADOW)
-                bw = max(c.bbox(body)[2] - c.bbox(body)[0], 0) + 2 * pad
+                bw = max(c.bbox(body)[2] - c.bbox(body)[0], files_w + 4, 0) + 2 * pad
                 hw = font_b.measure(who) + tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(
                     "   %s   %s" % (at.strftime("%H:%M"), label))
                 bw = min(bubble_max, max(bw, 120))
@@ -249965,7 +250841,8 @@ def bitpack_tool_tichetvar():
                 c.move(head_who, hx, y)
                 c.move(head_rest, hx + font_b.measure(who), y)
                 y += 16
-                bh = c.bbox(body)[3] - c.bbox(body)[1] + 2 * pad
+                text_h = c.bbox(body)[3] - c.bbox(body)[1]
+                bh = text_h + 2 * pad + (files_h + 8 if places else 0)
                 c.create_rectangle(x0 + 3, y + 3, x0 + bw + 3, y + bh + 3, fill="#d4d4d4", outline="")
                 rect = c.create_rectangle(x0, y, x0 + bw, y + bh, fill=fill, outline=edge)
                 c.create_rectangle(x0, y, x0 + 4, y + bh, fill=edge, outline=edge)       # the colour of the kind
@@ -249973,9 +250850,11 @@ def bitpack_tool_tichetvar():
                 c.tag_raise(body)
                 for item in (rect, body):
                     self.stream_items[item] = (text, "%s  -  %s  %s" % (who, at.strftime("%d.%m.%Y %H:%M"), label))
+                if places:
+                    self.draw_files(places, x0 + pad + 2, y + pad + text_h + 8)
                 y += bh + 14
             c.config(scrollregion=(0, 0, width, max(y + 10, c.winfo_height())))
-            key = (t["id"], len(entries), self.show_moves.get())
+            key = (t["id"], len(entries), self.show_moves.get(), count)
             if key != self._stream_state:                                # a new ticket or a new message: the end
                 c.yview_moveto(1.0)
                 self._stream_state = key
@@ -249984,19 +250863,33 @@ def bitpack_tool_tichetvar():
 
         def stream_motion(self, event):
             x, y = self.stream.canvasx(event.x), self.stream.canvasy(event.y)
-            for item in reversed(self.stream.find_overlapping(x, y, x + 1, y + 1)):
+            items = reversed(self.stream.find_overlapping(x, y, x + 1, y + 1))
+            for item in items:
+                if item in getattr(self, "stream_files", {}):
+                    a = self.stream_files[item]
+                    self.app.status("%s, %s   (double-click: open, right-click: save)" % (a["name"], td_size(a["size"])))
+                    self.stream.config(cursor="hand2")
+                    return
                 if item in self.stream_items:
                     self.app.status(self.stream_items[item][1] + "   (right-click: copy the text)")
+                    self.stream.config(cursor="")
                     return
+            self.stream.config(cursor="")
 
         def stream_menu(self, event):
             x, y = self.stream.canvasx(event.x), self.stream.canvasy(event.y)
-            found = next((self.stream_items[i] for i in reversed(self.stream.find_overlapping(x, y, x + 1, y + 1))
-                          if i in self.stream_items), None)
-            if not found:
-                return
+            under = list(reversed(self.stream.find_overlapping(x, y, x + 1, y + 1)))
             menu = tk.Menu(self.stream, tearoff=0, font=TD_FONT, bg=TD_FACE, fg=TD_BLACK, activebackground=TD_NAVY,
                            activeforeground=TD_WHITE)
+            a = next((self.stream_files[i] for i in under if i in getattr(self, "stream_files", {})), None)
+            if a is not None:
+                menu.add_command(label="Open", command=lambda: self.open_attachment(a["id"]))
+                menu.add_command(label="Save As...", command=lambda: self.save_attachment(a["id"]))
+                menu.tk_popup(event.x_root, event.y_root)
+                return
+            found = next((self.stream_items[i] for i in under if i in self.stream_items), None)
+            if not found:
+                return
 
             def copy():
                 self.root.clipboard_clear()
@@ -250023,6 +250916,12 @@ def bitpack_tool_tichetvar():
             self.suspend_check.config(state="normal" if suspend_ok else "disabled")
             if not suspend_ok:
                 self.then_suspend.set(0)
+            self.attach_button.config(state="normal" if can_write else "disabled")
+            target = self.desk.target_of(t) if can_write else ""
+            if can_write and self.msg_kind.get() == "to requester" and target and \
+                    self.desk.mail_on("send_replies", local=target.startswith("bitpack:")):
+                self.compose_hint.config(text="Ctrl+Enter\n%s" % ("to Bitpack Mail" if target.startswith(
+                    "bitpack:") else "e-mailed to\n" + target[:24]))
 
         def focus_composer(self, t=None):
             self.set_tab("stream")
@@ -250034,9 +250933,15 @@ def bitpack_tool_tichetvar():
                 return
             kind, text = self.msg_kind.get(), self.compose.get("1.0", "end-1c")
             suspend_after = self.then_suspend.get()
-            if self.run(self.desk.add_message, t["id"], kind, text) is None:
+            try:
+                files = self.read_files(self.pending_files)
+            except (OSError, TDError) as exc:
+                messagebox.showwarning(TD_APP_NAME, "The files could not be attached:\n%s" % exc, parent=self.root)
+                return
+            if self.run(self.desk.add_message, t["id"], kind, text, files) is None:
                 return
             self.compose.delete("1.0", "end")
+            self.clear_pending()
             self.then_suspend.set(0)
             if kind == "to requester" and suspend_after:
                 reason = next((r for r in self.settings["hold_reason_list"] if "requester" in r.lower()),
@@ -250046,7 +250951,10 @@ def bitpack_tool_tichetvar():
                 if messagebox.askyesno(TD_APP_NAME, "The requester answered while the ticket waits (%s).\nResume the "
                                        "ticket now?" % t["hold_reason"], parent=self.root):
                     self.run(self.desk.resume, t["id"], "The requester answered")
-            self.app.status("%s posted on %s." % (TD_MESSAGE_KINDS[kind], td_code(t["id"])))
+            if kind == "to requester":
+                self.mail_kick()
+            self.app.status("%s posted on %s%s." % (TD_MESSAGE_KINDS[kind], td_code(t["id"]),
+                                                    (" with %d file(s)" % len(files)) if files else ""))
             self.compose.focus_set()
 
         # ----- the history (text) ---------------------------------------------------------------------------
@@ -250058,6 +250966,7 @@ def bitpack_tool_tichetvar():
                 h.config(state="disabled")
                 return
             t = self.store.ticket(self.current)
+            files = self.store.attachments_by_event(self.current)
             h.insert("end", "%s  %s\n" % (td_code(t["id"]), t["title"]), "bold")
             h.insert("end", "Requester: %s   Contact: %s\n" % (t["requester"], t["contact"] or "-"))
             if t["description"]:
@@ -250079,6 +250988,9 @@ def bitpack_tool_tichetvar():
                 h.insert("end", "\n")
                 if e["note"] and e["kind"] != "logged":
                     h.insert("end", e["note"] + "\n", "note")
+                if files.get(e["id"]):
+                    h.insert("end", "Files: %s\n" % ", ".join("%s (%s)" % (a["name"], td_size(a["size"]))
+                                                            for a in files[e["id"]]), "note")
             h.config(state="disabled")
 
         # ----- hover / click on the graph -------------------------------------------------------------------
@@ -250176,13 +251088,39 @@ def bitpack_tool_tichetvar():
                 if t:
                     done = self.run(self.desk.edit_details, t["id"], **values)
                 else:
-                    done = self.run(self.desk.create, **values)
+                    try:
+                        files = self.read_files(new_files)
+                    except (OSError, TDError) as exc:
+                        messagebox.showwarning(TD_APP_NAME, "The files could not be attached:\n%s" % exc,
+                                               parent=win)
+                        return
+                    done = self.run(self.desk.create, files=files, **values)
                 if done:
                     result["ticket"] = done
                     result["triage"] = triage_after
                     win.destroy()
+            new_files = []
+            if not t:                                                  # files with a new ticket
+                td_label(body, "Files:").grid(row=6, column=0, sticky="nw", pady=2)
+                files_row = tk.Frame(body, bg=TD_FACE)
+                files_row.grid(row=6, column=1, sticky="w", pady=2)
+                files_label = td_label(files_row, "none", fg=TD_SHADOW, wraplength=330, justify="left")
+
+                def add_files():
+                    for path in filedialog.askopenfilenames(parent=win, title="Attach files") or ():
+                        if path not in new_files:
+                            new_files.append(path)
+                    files_label.config(text=", ".join(os.path.basename(p) for p in new_files) or "none",
+                                       fg=TD_BLACK if new_files else TD_SHADOW)
+
+                def clear_files():
+                    del new_files[:]
+                    files_label.config(text="none", fg=TD_SHADOW)
+                td_button(files_row, "Attach...", add_files).pack(side="left")
+                td_button(files_row, "Remove", clear_files).pack(side="left", padx=4)
+                files_label.pack(side="left", padx=6)
             bar = tk.Frame(body, bg=TD_FACE)
-            bar.grid(row=6, column=0, columnspan=2, sticky="e", pady=(10, 0))
+            bar.grid(row=7, column=0, columnspan=2, sticky="e", pady=(10, 0))
             if t:
                 td_button(bar, "Save", save, width=12, bold=True).pack(side="left", padx=3)
             else:
@@ -250854,6 +251792,491 @@ def bitpack_tool_tichetvar():
             self.store.close()
             self.root.destroy()
 
+        # ═════════════════════════════════════ e-mail and attachments ══════════════════════════════════════
+        def _mail_start(self):
+            self._mail_queue = queue.Queue()
+            self._mail_thread = None
+            self._mail_done = None
+            self._mail_next = 0
+            self._mail_result = None
+            self._mail_show()
+            self.root.after(3000, self._mail_timer)
+
+        def _mail_timer(self):
+            try:
+                self.check_local_mail()
+                m = self.store.mail_settings()
+                if m and m["enabled"] and time.time() >= self._mail_next:
+                    self.mail_check(quiet=True)
+                self.root.after(5000, self._mail_timer)
+            except (tk.TclError, sqlite3.Error):
+                pass
+
+        def check_local_mail(self, quiet=True):
+            """Bitpack Mail: the messages to the support become tickets (quick, no thread)."""
+            try:
+                done = td_local_mail(self.store, self.desk)
+            except (sqlite3.Error, TDError) as exc:
+                if not quiet:
+                    self.app.status("Bitpack Mail: %s" % exc)
+                return
+            if done.get("new") or done.get("replies"):
+                self.reload()
+                words = []
+                for kind, ticket_id in done.get("tickets", []):
+                    words.append({"new": "new %s", "reopened": "answer on %s (opened again)"}.get(
+                        kind, "answer on %s") % td_code(ticket_id))
+                self.app.status("Bitpack Mail: %s. The confirmations are in its Inbox." % "; ".join(words))
+                last = done.get("tickets", [])[-1][1] if done.get("tickets") else None
+                if last and self.current is None:                       # nothing open: the ticket that got it
+                    if self.view not in ("open", "all"):
+                        self.view = "open"
+                        self.fill_views()
+                        self.fill_list()
+                    self.table.select(last)
+            elif not quiet:
+                self.app.status("Bitpack Mail checked: nothing new for %s." % self.store.mail_settings()["address"])
+
+        def mail_check(self, quiet=False, mode="cycle", settings=None, done=None):
+            """Starts a pass on the mailbox in its own thread (the window stays free); the result is read by
+            _mail_poll."""
+            if self._mail_thread is not None and self._mail_thread.is_alive():
+                if not quiet:
+                    self.app.status("The e-mail is being checked already.")
+                return False
+            m = self.store.mail_settings()
+            if mode == "cycle":
+                self._mail_next = time.time() + max(1, int(m["interval_minutes"] or 2)) * 60
+            self._mail_done = done
+            self._mail_thread = threading.Thread(target=td_mail_worker, args=(TD_DB_PATH, mode, self._mail_queue,
+                                                                             settings), daemon=True)
+            self._mail_thread.start()
+            if mode == "cycle":
+                self.st_mail.config(text="E-mail: checking...", fg=TD_BLACK)
+            self.root.after(300, self._mail_poll)
+            return True
+
+        def mail_check_now(self):
+            self.check_local_mail(quiet=False)
+            m = self.store.mail_settings()
+            if m["enabled"]:
+                self.mail_check()
+
+        def mail_kick(self):
+            """A reply was written: it is sent at once (and the mailbox is read in the same pass)."""
+            m = self.store.mail_settings()
+            if m and m["enabled"] and not self.mail_check(quiet=True):
+                self._mail_next = 0                                          # (after the pass that is running)
+
+        def _mail_poll(self):
+            try:
+                result = self._mail_queue.get_nowait()
+            except queue.Empty:
+                try:
+                    self.root.after(300, self._mail_poll)
+                except tk.TclError:
+                    pass
+                return
+            done, self._mail_done = self._mail_done, None
+            if done is not None:
+                done(result)
+                return
+            self._mail_result = result
+            if result.get("new") or result.get("replies"):
+                self.reload()
+                self.app.status("E-mail: %d new ticket(s), %d answer(s) from requesters." % (result.get("new", 0),
+                                                                                           result.get("replies", 0)))
+            elif result.get("sent") and self.current:
+                self.draw_stream()
+            self._mail_show()
+
+        def _mail_show(self):
+            try:
+                m = self.store.mail_settings()
+            except sqlite3.Error:
+                return
+            result = self._mail_result or {}
+            if not m or not m["enabled"]:
+                self.st_mail.config(text="E-mail: Bitpack Mail only", fg=TD_BLACK)
+                return
+            if result.get("errors") or (not result and m["last_error"]):
+                self.st_mail.config(text="E-mail: error (Setup > E-mail)", fg="#c00000")
+                return
+            when = (m["last_check"] or "")[11:16]
+            waiting = result.get("waiting") or 0
+            self.st_mail.config(text="E-mail: %s%s" % ("checked " + when if when else "on",
+                                                        ", %d to send" % waiting if waiting else ""), fg=TD_BLACK)
+
+        def help_mail(self):
+            messagebox.showinfo(TD_APP_NAME, "E-mail and attachments\n\n"
+                                "With Setup > E-mail on, the Ticket System reads the support mailbox every few minutes "
+                                "while it is open:\n"
+                                "- a new e-mail becomes a ticket (subject = title, text = description, its files are "
+                                "attached) and the sender gets a confirmation with the ticket number;\n"
+                                "- an e-mail with [T-00012] in its subject is an answer: it goes into that ticket's "
+                                "stream (a closed ticket gets a new, linked ticket);\n"
+                                "- a 'Reply to requester' is sent to the requester by e-mail, with its files, and the "
+                                "requester is told when the ticket is resolved.\n\n"
+                                "Files: Attach... next to Post, or in the New ticket form. Double-click a file in the "
+                                "stream to see it (pictures, PDF, Word, Excel, text); right-click to save it.",
+                                parent=self.root)
+
+        # ----- attachments ------------------------------------------------------------------------------------
+        def read_files(self, paths):
+            files = []
+            for path in paths:
+                size = os.path.getsize(path)
+                if size > TD_MAX_FILE:
+                    raise TDError("%s has %s: files up to %d MB can be attached." % (
+                        os.path.basename(path), td_size(size), TD_MAX_FILE // (1024 * 1024)))
+                with open(path, "rb") as fh:
+                    files.append((os.path.basename(path), fh.read()))
+            return files
+
+        def attach_files(self):
+            paths = filedialog.askopenfilenames(parent=self.root, title="Attach files to the message")
+            for path in paths or ():
+                if path not in self.pending_files:
+                    self.pending_files.append(path)
+            self.show_pending()
+
+        def show_pending(self):
+            if not self.pending_files:
+                self.pending_frame.pack_forget()
+                return
+            names = ", ".join(os.path.basename(p) for p in self.pending_files)
+            self.pending_label.config(text="Attached (%d): %s" % (len(self.pending_files), names[:110]))
+            self.pending_frame.pack(fill="x", padx=4, pady=(0, 2), before=self.compose_row)
+
+        def clear_pending(self):
+            self.pending_files = []
+            self.show_pending()
+
+        def thumbnail(self, a):
+            """A small picture of an image attachment (kept, the stream is drawn often), or None."""
+            if a["id"] in self._thumb_cache:
+                return self._thumb_cache[a["id"]]
+            picture = None
+            if os.path.splitext(a["name"])[1].lower() in TD_IMAGE_TYPES:
+                try:
+                    import io
+                    from PIL import Image, ImageTk
+                    data = self.store.attachment(a["id"])["data"]
+                    image = Image.open(io.BytesIO(bytes(data)))
+                    image.thumbnail((180, 120))
+                    picture = ImageTk.PhotoImage(image.convert("RGBA") if image.mode not in ("RGB", "RGBA")
+                                                 else image, master=self.root)
+                except Exception:
+                    picture = None
+            self._thumb_cache[a["id"]] = picture
+            return picture
+
+        def attachment_layout(self, files, room):
+            """[(attachment, x, y, w, h, picture)] placed in rows inside the room of a bubble; -> (places, height,
+            width used)"""
+            font = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1])
+            places, x, y, row_h, used = [], 0, 0, 0, 0
+            for a in files:
+                picture = self.thumbnail(a)
+                if picture is not None:
+                    w, h = picture.width() + 4, picture.height() + 4
+                else:
+                    w, h = min(room, font.measure("%s  (%s)" % (a["name"], td_size(a["size"]))) + 30), 22
+                if x and x + w > room:
+                    x, y, row_h = 0, y + row_h + 4, 0
+                places.append((a, x, y, w, h, picture))
+                x += w + 6
+                row_h = max(row_h, h)
+                used = max(used, x - 6)
+            return places, (y + row_h if places else 0), used
+
+        def draw_files(self, places, left, top):
+            c = self.stream
+            for a, x, y, w, h, picture in places:
+                tag = "att%d" % a["id"]
+                if picture is not None:
+                    c.create_rectangle(left + x, top + y, left + x + w, top + y + h, fill=TD_WHITE, outline=TD_SHADOW,
+                                       tags=(tag,))
+                    c.create_image(left + x + 2, top + y + 2, image=picture, anchor="nw", tags=(tag,))
+                else:
+                    c.create_rectangle(left + x, top + y, left + x + w, top + y + h, fill=TD_WHITE, outline=TD_SHADOW,
+                                       tags=(tag,))
+                    fx, fy = left + x + 5, top + y + 4                          # a small page with a folded corner
+                    c.create_polygon(fx, fy, fx + 7, fy, fx + 11, fy + 4, fx + 11, fy + 14, fx, fy + 14,
+                                     fill=TD_WHITE, outline=TD_BLACK, tags=(tag,))
+                    c.create_line(fx + 7, fy, fx + 7, fy + 4, fx + 11, fy + 4, fill=TD_BLACK, tags=(tag,))
+                    c.create_text(left + x + 22, top + y + h // 2, anchor="w", font=TD_FONT, fill=TD_NAVY,
+                                  text=self.table.fit("%s  (%s)" % (a["name"], td_size(a["size"])), w - 28), tags=(tag,))
+                for item in c.find_withtag(tag):
+                    self.stream_files[item] = a
+                c.tag_bind(tag, "<Double-Button-1>", lambda e, i=a["id"]: self.open_attachment(i))
+
+        def save_attachment(self, attachment_id, parent=None):
+            a = self.store.attachment(attachment_id)
+            if a is None:
+                return
+            path = filedialog.asksaveasfilename(parent=parent or self.root, title="Save the file",
+                                                initialfile=a["name"])
+            if not path:
+                return
+            try:
+                with open(path, "wb") as fh:
+                    fh.write(bytes(a["data"]))
+            except OSError as exc:
+                messagebox.showerror(TD_APP_NAME, "The file could not be saved:\n%s" % exc, parent=parent or self.root)
+                return
+            self.app.status("Saved: %s" % path)
+
+        def open_attachment(self, attachment_id):
+            """A window of its own that shows the file (pictures, PDF, Word, Excel, text); others can be saved."""
+            import io
+            a = self.store.attachment(attachment_id)
+            if a is None:
+                return
+            data, ext = bytes(a["data"]), os.path.splitext(a["name"])[1].lower()
+            win = W95Toplevel(self.root)
+            win.title("%s - %s" % (a["name"], TD_APP_NAME))
+            win.configure(bg=TD_FACE)
+            win.geometry("%dx%d" % (min(900, self.root.winfo_screenwidth() - 80),
+                                    min(680, self.root.winfo_screenheight() - 120)))
+            bottom = tk.Frame(win, bg=TD_FACE)
+            bottom.pack(side="bottom", fill="x", padx=6, pady=6)
+            td_label(bottom, "%s, %s, added %s by %s" % (a["name"], td_size(a["size"]), a["added"][:16],
+                                                       a["added_by"] or "-"), fg=TD_SHADOW).pack(side="left")
+            td_button(bottom, "Close", win.destroy, width=10).pack(side="right")
+            td_button(bottom, "Save As...", lambda: self.save_attachment(attachment_id, win), width=10).pack(
+                side="right", padx=4)
+            area = tk.Frame(win, bg=TD_FACE, bd=2, relief="sunken")
+            area.pack(fill="both", expand=True, padx=6, pady=(6, 0))
+            win.bind("<Escape>", lambda e: win.destroy())
+
+            def text_view(text, mono=False):
+                bar = td_scrollbar(area, "vertical", None)
+                view = tk.Text(area, font=("Courier New", 9) if mono else TD_FONT, bg=TD_WHITE, relief="flat", bd=0,
+                               wrap="none" if mono else "word", yscrollcommand=bar.set, padx=6, pady=4)
+                bar.config(command=view.yview)
+                bar.pack(side="right", fill="y")
+                view.pack(side="left", fill="both", expand=True)
+                view.insert("1.0", text)
+                view.config(state="disabled")
+
+            def picture_view(pages):
+                """pages: a list of PIL images (a picture: one page)."""
+                from PIL import ImageTk
+                top = tk.Frame(area, bg=TD_FACE)
+                top.pack(side="top", fill="x")
+                canvas = tk.Canvas(area, bg="#808080", highlightthickness=0)
+                canvas.pack(fill="both", expand=True)
+                state = {"page": 0}
+                info = td_label(top, "")
+
+                def show(event=None):
+                    image = pages[state["page"]]
+                    w, h = max(50, canvas.winfo_width() - 10), max(50, canvas.winfo_height() - 10)
+                    scale = min(1.0, w / float(image.width), h / float(image.height))
+                    shown = image.resize((max(1, int(image.width * scale)), max(1, int(image.height * scale))))
+                    canvas._picture = ImageTk.PhotoImage(shown, master=win)
+                    canvas.delete("all")
+                    canvas.create_image(canvas.winfo_width() // 2, canvas.winfo_height() // 2, image=canvas._picture)
+                    info.config(text="Page %d of %d" % (state["page"] + 1, len(pages)) if len(pages) > 1 else
+                                "%d x %d pixels" % (image.width, image.height))
+
+                def turn(step):
+                    state["page"] = max(0, min(len(pages) - 1, state["page"] + step))
+                    show()
+                if len(pages) > 1:
+                    td_button(top, "< Previous", lambda: turn(-1)).pack(side="left", padx=2, pady=2)
+                    td_button(top, "Next >", lambda: turn(1)).pack(side="left", padx=2, pady=2)
+                    win.bind("<Prior>", lambda e: turn(-1))
+                    win.bind("<Next>", lambda e: turn(1))
+                info.pack(side="left", padx=6)
+                canvas.bind("<Configure>", show)
+            try:
+                if ext in TD_IMAGE_TYPES:
+                    from PIL import Image
+                    picture = Image.open(io.BytesIO(data))
+                    picture.load()
+                    picture_view([picture.convert("RGBA") if picture.mode not in ("RGB", "RGBA") else picture])
+                elif ext == ".pdf":
+                    import fitz
+                    from PIL import Image
+                    document = fitz.open(stream=data, filetype="pdf")
+                    pages = []
+                    for page in document.pages(0, min(document.page_count, 30)):
+                        pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
+                        pages.append(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+                    document.close()
+                    if not pages:
+                        raise ValueError("the PDF has no pages")
+                    picture_view(pages)
+                elif ext == ".docx":
+                    import docx
+                    document = docx.Document(io.BytesIO(data))
+                    parts = [p.text for p in document.paragraphs]
+                    for table in document.tables:
+                        for row in table.rows:
+                            parts.append(" | ".join(cell.text for cell in row.cells))
+                    text_view("\n".join(parts))
+                elif ext in (".xlsx", ".xlsm"):
+                    import openpyxl
+                    book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+                    parts = []
+                    for sheet in book.worksheets[:5]:
+                        parts.append("=== %s ===" % sheet.title)
+                        for n, row in enumerate(sheet.iter_rows(values_only=True)):
+                            if n >= 300:
+                                parts.append("...")
+                                break
+                            parts.append("\t".join("" if v is None else str(v) for v in row))
+                        parts.append("")
+                    book.close()
+                    text_view("\n".join(parts), mono=True)
+                elif ext in TD_TEXT_TYPES or a["mime"].startswith("text/"):
+                    for codec in ("utf-8-sig", "cp1250", "latin-1"):
+                        try:
+                            text = data.decode(codec)
+                            break
+                        except UnicodeDecodeError:
+                            continue
+                    text_view(text[:500000], mono=ext not in (".txt", ".md", ".eml"))
+                else:
+                    raise LookupError("no preview")
+            except LookupError:
+                td_label(area, "There is no preview for this kind of file.\nSave it (Save As...) to open it with its "
+                               "program.", justify="center", anchor="center").pack(expand=True)
+            except Exception as exc:
+                for child in area.winfo_children():
+                    child.destroy()
+                td_label(area, "The file could not be shown (%s: %s).\nSave it (Save As...) to open it with its "
+                               "program." % (type(exc).__name__, exc), justify="center", anchor="center",
+                         wraplength=600).pack(expand=True)
+
+        # ----- Setup > E-mail ---------------------------------------------------------------------------------
+        def mail_dialog(self):
+            m = self.store.mail_settings()
+            win, body = td_dialog(self.root, "E-mail of the support")
+            enabled = tk.IntVar(value=m["enabled"])
+            td_checkbox(body, "On: the e-mails of this mailbox become tickets, the requesters get e-mails back",
+                        enabled).grid(row=0, column=0, columnspan=2, sticky="w")
+            fields = {}
+
+            def field(group, row, label, key, width=30, secret=False):
+                td_label(group, label).grid(row=row, column=0, sticky="w", pady=1, padx=(0, 6))
+                entry = td_entry(group, width, str(m[key]))
+                if secret:
+                    entry.config(show="*")
+                entry.grid(row=row, column=1, sticky="w", pady=1)
+                fields[key] = entry
+            box = td_group(body, "The support mailbox")
+            box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+            field(box, 0, "Address:", "address", 34)
+            field(box, 1, "Name in the e-mails:", "display_name", 34)
+            incoming = td_group(body, "Incoming (IMAP)")
+            incoming.grid(row=2, column=0, sticky="nsew", pady=(6, 0), padx=(0, 6))
+            field(incoming, 0, "Server:", "imap_host", 26)
+            field(incoming, 1, "Port:", "imap_port", 6)
+            imap_ssl = tk.IntVar(value=m["imap_ssl"])
+            td_checkbox(incoming, "SSL (port 993)", imap_ssl).grid(row=2, column=1, sticky="w")
+            field(incoming, 3, "User:", "imap_user", 26)
+            field(incoming, 4, "Password:", "imap_password", 26, secret=True)
+            field(incoming, 5, "Folder:", "imap_folder", 16)
+            outgoing = td_group(body, "Outgoing (SMTP)")
+            outgoing.grid(row=2, column=1, sticky="nsew", pady=(6, 0))
+            field(outgoing, 0, "Server:", "smtp_host", 26)
+            field(outgoing, 1, "Port:", "smtp_port", 6)
+            td_label(outgoing, "Security:").grid(row=2, column=0, sticky="w")
+            security = TDCombo(outgoing, [("SSL (port 465)", "ssl"), ("STARTTLS (port 587)", "starttls"),
+                                          ("None (port 25)", "none")], m["smtp_security"], width=20)
+            security.grid(row=2, column=1, sticky="w", pady=1)
+            field(outgoing, 3, "User:", "smtp_user", 26)
+            field(outgoing, 4, "Password:", "smtp_password", 26, secret=True)
+            td_label(outgoing, "Empty user: the one of IMAP.", fg=TD_SHADOW).grid(row=5, column=1, sticky="w")
+            sending = td_group(body, "What is sent and how often")
+            sending.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+            flags = {}
+            for i, (key, text) in enumerate((("send_ack", "A confirmation with the ticket number for every new ticket"),
+                                             ("send_replies", "'Reply to requester' messages, with their files"),
+                                             ("send_resolved", "A message to the requester when the ticket is resolved"))):
+                flags[key] = tk.IntVar(value=m[key])
+                td_checkbox(sending, text, flags[key]).grid(row=i, column=0, columnspan=4, sticky="w")
+            td_label(sending, "New tickets also to (comma between addresses):").grid(row=3, column=0, sticky="w")
+            fields["notify"] = td_entry(sending, 40, m["notify"])
+            fields["notify"].grid(row=3, column=1, sticky="w", pady=1)
+            td_label(sending, "Read the mailbox every").grid(row=4, column=0, sticky="w")
+            interval = td_spin(sending, 1, 120, m["interval_minutes"] or 2, width=5)
+            interval.grid(row=4, column=1, sticky="w")
+            ack = td_group(body, "The confirmation ({name}, {code}, {title}, {signature} are filled in)")
+            ack.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+            frame, ack_text = td_text(ack, 70, 6, m["ack_text"] or TD_MAIL_ACK)
+            frame.pack(fill="x")
+            status = td_label(body, "Last check: %s%s" % (m["last_check"] or "never", ("\nLast error: " + m["last_error"])
+                                                          if m["last_error"] else ""), fg=TD_SHADOW, justify="left",
+                              wraplength=620)
+            status.grid(row=5, column=0, columnspan=2, sticky="w", pady=(6, 0))
+
+            def values():
+                v = {key: entry.get().strip() for key, entry in fields.items()}
+                try:
+                    v["imap_port"] = int(v["imap_port"] or 993)
+                    v["smtp_port"] = int(v["smtp_port"] or 465)
+                    v["interval_minutes"] = max(1, int(float(interval.get())))
+                except ValueError:
+                    raise TDError("The ports and the minutes must be numbers.")
+                if "@" not in v["address"]:
+                    raise TDError("Write the address of the support mailbox (for example suport@muap.ro).")
+                v.update(enabled=enabled.get(), imap_ssl=imap_ssl.get(), smtp_security=security.get(),
+                         ack_text="" if ack_text.get("1.0", "end-1c").strip() == TD_MAIL_ACK.strip()
+                         else ack_text.get("1.0", "end-1c").strip())
+                v.update({key: var.get() for key, var in flags.items()})
+                v["imap_password"] = fields["imap_password"].get()
+                v["smtp_password"] = fields["smtp_password"].get()
+                return v
+
+            def test():
+                try:
+                    v = values()
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                if not v["imap_host"] and not v["smtp_host"]:
+                    messagebox.showwarning(TD_APP_NAME, "Write the IMAP and SMTP servers first.", parent=win)
+                    return
+                status.config(text="Testing the connection...", fg=TD_BLACK)
+
+                def answer(result):
+                    try:
+                        if win.winfo_exists():
+                            status.config(text=result.get("test") or "; ".join(result.get("errors", [])), fg=TD_BLACK)
+                    except tk.TclError:
+                        pass
+                if not self.mail_check(quiet=True, mode="test", settings=v, done=answer):
+                    status.config(text="The e-mail is being checked now: test again in a moment.")
+
+            def save():
+                try:
+                    v = values()
+                except TDError as exc:
+                    messagebox.showwarning(TD_APP_NAME, str(exc), parent=win)
+                    return
+                if v["enabled"] and not (v["imap_host"] and v["smtp_host"]):
+                    messagebox.showwarning(TD_APP_NAME, "To turn the e-mail on, write the IMAP and the SMTP server.",
+                                           parent=win)
+                    return
+                self.store.save_mail_settings(**v)
+                win.destroy()
+                self._mail_next = 0
+                self._mail_show()
+                self.app.status("E-mail settings saved." + (" The mailbox is read now." if v["enabled"] else ""))
+                if v["enabled"]:
+                    self.mail_check(quiet=True)
+            bar = tk.Frame(body, bg=TD_FACE)
+            bar.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            td_button(bar, "Test connection", test, width=14).pack(side="left", padx=2)
+            td_button(bar, "Save", save, width=10, bold=True).pack(side="right", padx=2)
+            td_button(bar, "Cancel", win.destroy, width=10).pack(side="right", padx=2)
+            win.bind("<Escape>", lambda e: win.destroy())
+            td_modal(win)
+            self.root.wait_window(win)
 
     def ticket_desk_95_main():
         root = tk.Tk()
