@@ -1050,6 +1050,8 @@ def bitpack_tool_tichetvar():
         "event_id INTEGER, to_addr TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, "
         "attachment_ids TEXT NOT NULL DEFAULT '', auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, "
         "sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '')",
+        "CREATE TABLE IF NOT EXISTS ticket_desk_ratings (ticket_id INTEGER PRIMARY KEY, rating INTEGER NOT NULL, "
+        "comment TEXT NOT NULL DEFAULT '', rated_at TEXT NOT NULL, via TEXT NOT NULL DEFAULT '')",
     ]
 
     TD_MAX_FILE = 25 * 1024 * 1024                                       # the largest attachment (bytes)
@@ -1355,6 +1357,20 @@ def bitpack_tool_tichetvar():
             return self.one("SELECT * FROM ticket_desk_attachments WHERE id = ?", (attachment_id,))
 
         # ----- e-mail -----------------------------------------------------------------------------------------
+        # ----- the ratings of the help -----------------------------------------------------------------------
+        def rating(self, ticket_id):
+            return self.one("SELECT * FROM ticket_desk_ratings WHERE ticket_id = ?", (ticket_id,))
+
+        def ratings_summary(self, days=30):
+            """(average, how many, {1: n, ... 5: n}) of the ratings of the last days."""
+            since = td_stamp(self.now() - dt.timedelta(days=days))
+            rows = self.q("SELECT rating, COUNT(*) AS n FROM ticket_desk_ratings WHERE rated_at >= ? GROUP BY rating",
+                          (since,))
+            spread = {r["rating"]: r["n"] for r in rows}
+            count = sum(spread.values())
+            average = (sum(k * v for k, v in spread.items()) / float(count)) if count else 0.0
+            return average, count, spread
+
         def mail_settings(self):
             return self.one("SELECT * FROM ticket_desk_mail WHERE id = 1")
 
@@ -1668,7 +1684,9 @@ def bitpack_tool_tichetvar():
         def close(self, ticket_id, note=""):
             t = self.store.ticket(ticket_id)
             self._need(t, ("Resolved",), "Close")
-            return self._update(ticket_id, "closed", note, status="Closed", closed_at=td_stamp(self.store.now()))
+            done = self._update(ticket_id, "closed", note, status="Closed", closed_at=td_stamp(self.store.now()))
+            self.mail_rate(done)
+            return done
 
         def reopen(self, ticket_id, note):
             """Resolved / Closed -> back to the level that resolved it (or the first level that is on)."""
@@ -1759,6 +1777,37 @@ def bitpack_tool_tichetvar():
             self.store.outbox_add(t["id"], event_id, to, "[%s] %s" % (td_code(t["id"]), t["title"]), body,
                                   attachment_ids)
             return True
+
+        def rate(self, ticket_id, rating, comment="", via="Bitpack Mail"):
+            """The requester's rating of the help (1 to 5), kept with the ticket and written in its history."""
+            t = self.store.ticket(ticket_id)
+            if t is None:
+                raise TDError("The ticket no longer exists.")
+            if t["status"] not in ("Resolved", "Closed"):
+                raise TDError("Only a resolved or closed ticket can be rated.")
+            rating = int(rating)
+            if not 1 <= rating <= 5:
+                raise TDError("The rating is a number from 1 to 5.")
+            comment = (comment or "").strip()[:1000]
+            with self.store.conn:
+                self.store.conn.execute("INSERT OR REPLACE INTO ticket_desk_ratings (ticket_id, rating, comment, rated_at, "
+                                        "via) VALUES (?, ?, ?, ?, ?)", (ticket_id, rating, comment,
+                                                                        td_stamp(self.store.now()), via))
+            return self._update(ticket_id, "rated", "%d/5%s" % (rating, (": " + comment) if comment else ""),
+                                actor=t["requester"])
+
+        def mail_rate(self, t):
+            """The closed ticket: the requester is asked how the help was."""
+            to = self.target_of(t)
+            m = self.mail_on("send_resolved", local=to.startswith("bitpack:"))
+            if m is None or not to:
+                return
+            body = ("Hello %s,\n\nTicket %s \"%s\" is closed. How was the help?\n\n"
+                    "In Bitpack Mail: open this message and press a number from 1 (poor) to 5 (excellent).\n"
+                    "By e-mail: answer with a number from 1 to 5 as the first word, and a comment if you like.\n\n"
+                    "Thank you,\n%s" % (t["requester"], td_code(t["id"]), t["title"], m["display_name"]))
+            self.store.outbox_add(t["id"], None, to, "[%s] Rate the help: %s" % (td_code(t["id"]), t["title"]), body,
+                                  auto=True)
 
         def mail_reopened(self, t):
             to = self.target_of(t)
@@ -2141,6 +2190,14 @@ def bitpack_tool_tichetvar():
         "reply" """
         found = re.search(r"\bT-(\d{1,7})\b", subject)
         ticket = store.ticket(int(found.group(1))) if found else None
+        if ticket is not None and ticket["status"] in ("Resolved", "Closed") and \
+                re.search(r"\b(rate|rating)\b", subject, re.I):
+            answer = (td_strip_quote(text) or text or "").strip()
+            score = re.match(r"([1-5])\b", answer)
+            if score:                                                   # "4 quick and kind": the rating of the help
+                desk.rate(ticket["id"], int(score.group(1)), answer[score.end():].strip(" .,:-"), via="e-mail")
+                store.mail_seen_add(message_id, ticket["id"])
+                return "rated"
         if ticket is not None and ticket["status"] != "Closed":
             answer = td_strip_quote(text) or text
             desk.add_message(ticket["id"], "from requester", answer or "(no text)", files, mail=False)
@@ -3023,7 +3080,7 @@ def bitpack_tool_tichetvar():
                 lines.append("   %s: %d" % (reason, n))
             lines += ["Sent back (open): %d" % ov["sent_back"], "Re-assigned (open): %d" % ov["reassigned"],
                       "Reopened (open): %d" % ov["reopened"]]
-            self.summary.config(text="\n".join(lines))
+            self.summary.config(text="\n".join(lines + self.rating_lines()))
 
         def on_view(self, event=None):
             sel = self.views.curselection()
@@ -3119,7 +3176,8 @@ def bitpack_tool_tichetvar():
                       ("Time on hold:", td_span(t["hold_seconds"] + (
                           (self.store.now() - td_parse(t["hold_since"])).total_seconds() if t["hold_since"] else 0))),
                       ("Counters:", "escalated %d, sent back %d, re-assigned %d, suspended %d, reopened %d" % (
-                          t["escalations"], t["returns"], t["reassignments"], t["holds"], t["reopens"]))]
+                          t["escalations"], t["returns"], t["reassignments"], t["holds"], t["reopens"]) +
+                       self.rating_text(t["id"]))]
             for (name, value), (n, v) in zip(self.d_info, values):
                 name.config(text=n)
                 value.config(text=v, fg=TD_PRIORITY_COLOURS[t["priority"]] if n == "Priority:" else TD_BLACK)
@@ -3441,6 +3499,7 @@ def bitpack_tool_tichetvar():
             facts = ["Open: %d" % ov["open"], "Over SLA: %d" % ov["overdue"], "Sent back (open): %d" % ov["sent_back"],
                      "Re-assigned (open): %d" % ov["reassigned"], "Reopened (open): %d" % ov["reopened"]]
             facts += ["On hold - %s: %d" % (r, n) for r, n in sorted(ov["hold"].items())]
+            facts += self.rating_lines()
             x = 10
             for fact in facts:
                 w = tkfont.Font(family=TD_FONT[0], size=TD_FONT[1]).measure(fact) + 16
@@ -3575,7 +3634,7 @@ def bitpack_tool_tichetvar():
                                     e["id"]))
                 else:
                     entries.append(("move", "", e["actor"], at, self.step_text(e),
-                                    e["note"] if k in ("triaged", "suspended", "resumed") else "", None, e["id"]))
+                                    e["note"] if k in ("triaged", "suspended", "resumed", "rated") else "", None, e["id"]))
             return entries
 
         def draw_stream(self):
@@ -4717,6 +4776,14 @@ def bitpack_tool_tichetvar():
             waiting = result.get("waiting") or 0
             self.st_mail.config(text="E-mail: %s%s" % ("checked " + when if when else "on",
                                                         ", %d to send" % waiting if waiting else ""), fg=TD_BLACK)
+
+        def rating_text(self, ticket_id):
+            r = self.store.rating(ticket_id)
+            return (", rated %d/5" % r["rating"]) if r else ""
+
+        def rating_lines(self):
+            average, count, _spread = self.store.ratings_summary(30)
+            return ["Rating (30 days): %.1f/5 from %d" % (average, count)] if count else ["Rating (30 days): none yet"]
 
         def help_mail(self):
             messagebox.showinfo(TD_APP_NAME, "E-mail and attachments\n\n"
@@ -12391,6 +12458,11 @@ def setup_database_ALL():
         subject TEXT NOT NULL, body TEXT NOT NULL, attachment_ids TEXT NOT NULL DEFAULT '',
         auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0,
         error TEXT NOT NULL DEFAULT '')''')
+        
+    # Ticket System: the requester's rating of the help (asked when the ticket is closed)
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_ratings (
+        ticket_id INTEGER PRIMARY KEY, rating INTEGER NOT NULL, comment TEXT NOT NULL DEFAULT '',
+        rated_at TEXT NOT NULL, via TEXT NOT NULL DEFAULT '')''')
     
     # Tabel pentru Personal Storage - files
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_storage_files'")
@@ -13879,6 +13951,11 @@ def setup_database_INSTANCE():
         subject TEXT NOT NULL, body TEXT NOT NULL, attachment_ids TEXT NOT NULL DEFAULT '',
         auto INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, sent_at TEXT, tries INTEGER NOT NULL DEFAULT 0,
         error TEXT NOT NULL DEFAULT '')''')
+    
+    # Ticket System: the requester's rating of the help (asked when the ticket is closed)
+    cursor.execute('''CREATE TABLE IF NOT EXISTS ticket_desk_ratings (
+        ticket_id INTEGER PRIMARY KEY, rating INTEGER NOT NULL, comment TEXT NOT NULL DEFAULT '',
+        rated_at TEXT NOT NULL, via TEXT NOT NULL DEFAULT '')''')
     
     # Tabel pentru Personal Storage - files
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_storage_files'")
@@ -144470,6 +144547,7 @@ def bitpack_tool_emailvariable():
                 separator()
                 tk.Button(toolbar, text="Signature", command=self.show_signature_editor, **btn_style).pack(side="left", padx=2)
                 self.back_to_email_btn = tk.Button(toolbar, text="Back to Email", command=self.show_email_content, **btn_style)
+                self._w95_find_bar(toolbar)                              # Find: in all the folders
                 #tk.Button(toolbar, text="To user handbook", command=self.rootmailoutlook.destroy, **btn_style).pack(side="left", padx=10)
 
                 main_frame = tk.Frame(self.rootmailoutlook, bg="#c0c0c0")
@@ -144763,6 +144841,7 @@ def bitpack_tool_emailvariable():
                             self.folder_labels[folder].config(text=f"  {folder}")
 
             def switch_folder(self, folder):
+                self._w95_find_reset()
                 self.current_folder = folder
                 self.folder_title_label.config(text=folder)
 
@@ -144841,6 +144920,8 @@ def bitpack_tool_emailvariable():
                     kind, headline = "received", "Your request was received"
                 elif "Resolved:" in subject:
                     kind, headline = "resolved", "Your ticket was resolved"
+                elif "Rate the help:" in subject:
+                    kind, headline = "rate", "How was the help?"
                 elif "Reopened:" in subject:
                     kind, headline = "reopened", "Your ticket is open again"
                 elif "New ticket:" in subject:
@@ -144903,6 +144984,38 @@ def bitpack_tool_emailvariable():
                         path.create_line(x1 + 2, 16, x1 + 16, 16, arrow="last", fill=NAVY if i < reached else SHADOW,
                                          width=2)
                 path.create_text(6, 38, anchor="w", font=FONT, fill=SHADOW, text="Where the ticket is now")
+                # the rating of the help (a closed ticket)
+                if kind == "rate":
+                    rated = self._w95_rating_of(t["id"])
+                    panel = tk.LabelFrame(card, text=" Your rating ", font=FONT, bg=FACE, fg=BLACK, bd=2,
+                                          relief="groove")
+                    panel.pack(fill="x", padx=10, pady=(0, 6))
+                    if rated:
+                        stars = tk.Canvas(panel, width=120, height=22, bg=FACE, highlightthickness=0)
+                        for i in range(5):
+                            x = 4 + i * 23
+                            stars.create_polygon(x + 9, 1, x + 12, 8, x + 19, 8, x + 13, 12, x + 15, 20, x + 9, 15,
+                                                 x + 3, 20, x + 5, 12, x - 1, 8, x + 6, 8,
+                                                 fill="#ffd000" if i < rated["rating"] else LIGHT, outline=BLACK)
+                        stars.pack(side="left", padx=8, pady=6)
+                        tk.Label(panel, text="You rated %d of 5%s. Thank you!" % (
+                            rated["rating"], (" - \"%s\"" % rated["comment"][:60]) if rated["comment"] else ""),
+                            font=FONT_B, bg=FACE, fg=BLACK, anchor="w").pack(side="left", padx=4)
+                    else:
+                        row = tk.Frame(panel, bg=FACE)
+                        row.pack(fill="x", padx=8, pady=(6, 2))
+                        tk.Label(row, text="Comment (if you like):", font=FONT, bg=FACE).pack(side="left")
+                        comment = tk.Entry(row, font=("MS Sans Serif", 9), bg=LIGHT, relief="sunken", bd=2)
+                        comment.pack(side="left", fill="x", expand=True, padx=(6, 0))
+                        buttons = tk.Frame(panel, bg=FACE)
+                        buttons.pack(fill="x", padx=8, pady=(4, 8))
+                        for value, word in ((1, "Poor"), (2, "Fair"), (3, "Good"), (4, "Very good"), (5, "Excellent")):
+                            cell = tk.Frame(buttons, bg=FACE)
+                            cell.pack(side="left", expand=True)
+                            tk.Button(cell, text=str(value), width=4, font=FONT_B, bg=FACE, relief="raised", bd=2,
+                                      highlightthickness=0, takefocus=0,
+                                      command=lambda v=value: self._w95_rate(t["id"], v, comment.get())).pack()
+                            tk.Label(cell, text=word, font=FONT, bg=FACE, fg=SHADOW).pack()
                 # the details, as they are now
                 box = tk.Frame(card, bg=LIGHT, bd=2, relief="sunken")
                 box.pack(fill="x", padx=10, pady=(0, 6))
@@ -144930,7 +145043,8 @@ def bitpack_tool_emailvariable():
                 # what next
                 hint = {"resolved": "Not solved? Reply to this message and keep %s in the subject: the ticket opens "
                                     "again for the support." % code,
-                        "team": "Open the Ticket System to triage %s." % code}.get(
+                        "team": "Open the Ticket System to triage %s." % code,
+                        "rate": "Your rating goes to the support with ticket %s." % code}.get(
                     kind, "To add details or files, use Reply and keep %s in the subject." % code)
                 foot = tk.Frame(card, bg=FACE)
                 foot.pack(fill="x", padx=10, pady=(0, 10))
@@ -144964,7 +145078,10 @@ def bitpack_tool_emailvariable():
             def _w95_reload(self):
                 """The folder read again; the message that was open stays open."""
                 shown = (self.current_email or {}).get("id") if getattr(self, "current_email", None) else None
-                self.load_emails_from_db(self.current_folder)
+                if getattr(self, "_w95_finding", ""):
+                    self._w95_find(self._w95_finding)                   # (Find stays)
+                else:
+                    self.load_emails_from_db(self.current_folder)
                 ids = [e.get("id") for e in self.emails]
                 if shown in ids:
                     index = ids.index(shown)
@@ -145301,6 +145418,138 @@ def bitpack_tool_emailvariable():
                     print("Mail Express -> Ticket System: %s" % exc)
                     return {}
 
+            # ----- the rating of the help ----------------------------------------------------------------------
+            def _w95_rating_of(self, ticket_id):
+                try:
+                    conn = sqlite3.connect(self.db_path, timeout=3)
+                    conn.row_factory = sqlite3.Row
+                    try:
+                        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = "
+                                            "'ticket_desk_ratings'").fetchone():
+                            return None
+                        row = conn.execute("SELECT rating, comment FROM ticket_desk_ratings WHERE ticket_id = ?",
+                                           (ticket_id,)).fetchone()
+                        return dict(row) if row else None
+                    finally:
+                        conn.close()
+                except sqlite3.Error:
+                    return None
+
+            def _w95_rate(self, ticket_id, value, comment=""):
+                """A button 1-5 of the card: the rating goes to the ticket (with the e-mail part of the Ticket System)."""
+                self._w95_to_ticket_system()                            # (asks the Ticket System for its e-mail part)
+                engine = getattr(type(self), "_w95_ticket_engine", None) or {}
+                if "TDStore" not in engine:
+                    messagebox.showwarning("Rating", "The Ticket System is not in this Bitpack: the rating was not kept.")
+                    return
+                store = engine["TDStore"](engine["db_path"])
+                try:
+                    engine["TDDesk"](store).rate(ticket_id, value, comment, via="Bitpack Mail")
+                except Exception as exc:
+                    messagebox.showwarning("Rating", "The rating was not kept:\n%s" % exc)
+                    return
+                finally:
+                    store.close()
+                selection = self.email_listbox.curselection()
+                if selection:
+                    self.show_email_preview(selection[0])
+                self.status_label.config(text="Thank you: ticket T-%05d was rated %d of 5." % (ticket_id, value))
+
+            # ----- Find: in every folder --------------------------------------------------------------------------
+            def _w95_find_bar(self, toolbar):
+                font = ("MS Sans Serif", 8)
+                tk.Button(toolbar, text="x", width=2, font=font, bg="#c0c0c0", relief="raised", bd=2, takefocus=0,
+                          highlightthickness=0, command=self._w95_find_clear).pack(side="right", padx=(2, 6))
+                self._w95_find_entry = tk.Entry(toolbar, font=("MS Sans Serif", 9), bg="#ffffff", relief="sunken",
+                                                bd=2, width=24)
+                self._w95_find_entry.pack(side="right")
+                tk.Label(toolbar, text="Find:", font=font, bg="#c0c0c0").pack(side="right", padx=(8, 3))
+                self._w95_finding = ""
+                self._w95_find_job = None
+
+                def typed(event=None):
+                    if event is not None and event.keysym == "Escape":
+                        self._w95_find_clear()
+                        return
+                    if self._w95_find_job is not None:
+                        self.rootmailoutlook.after_cancel(self._w95_find_job)
+                    self._w95_find_job = self.rootmailoutlook.after(350, self._w95_find_now)
+                self._w95_find_entry.bind("<KeyRelease>", typed)
+                self._w95_find_entry.bind("<Return>", lambda e: self._w95_find_now())
+                self._w95_find_entry.bind("<Button-1>", lambda e: self._w95_find_entry.focus_force(), add="+")
+
+            def _w95_find_now(self):
+                self._w95_find_job = None
+                text = self._w95_find_entry.get().strip()
+                if len(text) < 2:
+                    if self._w95_finding:
+                        self._w95_find_clear(keep_text=True)
+                    return
+                self._w95_find(text)
+
+            def _w95_find(self, text):
+                """The messages of all the folders with the text in the subject, the text, the sender or the recipient."""
+                if not self._w95_finding:
+                    self._w95_find_folder = self.current_folder
+                self._w95_finding = text
+                like = "%" + text.replace("%", "").replace("_", "") + "%"
+                conn = sqlite3.connect(self.db_path)
+                try:
+                    rows = conn.execute("SELECT * FROM emails WHERE subject LIKE ? OR body LIKE ? OR from_addr LIKE ? OR "
+                                        "to_addr LIKE ? ORDER BY id DESC LIMIT 500", (like, like, like, like)).fetchall()
+                    self.emails = []
+                    for row in rows:
+                        names = [a[0] for a in conn.execute("SELECT file_name FROM email_attachments WHERE email_id = ?",
+                                                            (row[0],))]
+                        self.emails.append({"id": row[0], "from": row[1], "to": row[2], "subject": row[3],
+                                            "date": row[4], "body": row[5], "folder": row[6], "is_favorite": row[7],
+                                            "attachments": names})
+                finally:
+                    conn.close()
+                self.refresh_emails()
+                folders = sorted({e["folder"] for e in self.emails if e.get("folder")})
+                try:
+                    self.folder_title_label.config(text="Find: \"%s\"" % text)
+                except (AttributeError, tk.TclError):
+                    pass
+                self.status_label.config(text="%d message(s) with \"%s\" in all folders%s" % (
+                    len(self.emails), text, (" (%s)" % ", ".join(folders)) if folders else ""))
+                self._w95_find_mark()
+
+            def _w95_find_mark(self):
+                """The words found, marked in the message shown."""
+                text = getattr(self, "_w95_finding", "")
+                body = self.email_body
+                try:
+                    body.tag_remove("w95find", "1.0", tk.END)
+                    if not text:
+                        return
+                    body.tag_configure("w95find", background="#ffff00")
+                    start = "1.0"
+                    while True:
+                        start = body.search(text, start, tk.END, nocase=True)
+                        if not start:
+                            break
+                        end = "%s+%dc" % (start, len(text))
+                        body.tag_add("w95find", start, end)
+                        start = end
+                except tk.TclError:
+                    pass
+
+            def _w95_find_reset(self):
+                """Out of Find (a folder was chosen): the field is emptied, nothing is read again."""
+                self._w95_finding = ""
+                entry = getattr(self, "_w95_find_entry", None)
+                if entry is not None:
+                    entry.delete(0, tk.END)
+
+            def _w95_find_clear(self, keep_text=False):
+                folder = getattr(self, "_w95_find_folder", None) or self.current_folder
+                self._w95_finding = ""
+                if not keep_text and getattr(self, "_w95_find_entry", None) is not None:
+                    self._w95_find_entry.delete(0, tk.END)
+                self.switch_folder(folder)
+
             def refresh_emails(self):
                 if not getattr(self, "_w95_watching", False):           # (the Inbox refreshes by itself)
                     self._w95_watching = True
@@ -145331,6 +145580,7 @@ def bitpack_tool_emailvariable():
                 if selection:
                     self.show_email_preview(selection[0])
                     self._w95_mark_read(selection[0])
+                    self._w95_find_mark()
 
             def on_email_double_click(self, event=None):
                 if self.current_folder == "Drafts":
